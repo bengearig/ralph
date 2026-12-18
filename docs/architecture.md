@@ -63,6 +63,9 @@ flowchart TB
             webhooks["Webhooks"]
             trackers["Task manager sync<br/>(Jira, ...)"]
         end
+        subgraph issueport["Issue tracker"]
+            ghissues["GitHub Issues"]
+        end
     end
 
     cfg["Configuration and composition root<br/>(chooses which adapters are active)"]
@@ -98,6 +101,8 @@ flowchart TB
     delivery --> events
     events --> webhooks
     events --> trackers
+    svc -- "read an issue" --> issueport
+    events -- "status comment and close" --> issueport
 
     planning --> storeport
     knowledge --> storeport
