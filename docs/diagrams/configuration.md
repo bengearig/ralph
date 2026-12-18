@@ -29,6 +29,8 @@ flowchart TD
         pr -- bitbucket_cloud --> a9["Bitbucket Cloud"]
         tm{"Task manager"}
         tm -- jira --> a10["Jira Cloud"]
+        it{"Issue tracker"}
+        it -- github --> a12["GitHub Issues"]
         nt{"Notifier"}
         nt -- webhooks --> a11["Webhooks"]
     end
