@@ -1,0 +1,145 @@
+# Architecture
+
+ralph is one application core with interchangeable edges. The CLI, the MCP servers, and the API server are thin
+interfaces over a single application layer. Everything that touches the outside world sits behind a port, so each
+adapter can be swapped by configuration. The written description of each system is in ralph's architecture document.
+
+## System overview
+
+```mermaid
+flowchart TB
+    subgraph clients["Clients"]
+        person["Person"]
+        harness["Agent harness<br/>(Claude Code first)"]
+        external["External systems<br/>(a future task manager app)"]
+    end
+
+    subgraph interfaces["Interfaces: thin adapters, no business rules"]
+        cli["CLI"]
+        mcpstdio["MCP server<br/>(stdio)"]
+        mcphttp["MCP server<br/>(HTTP)"]
+        api["API server<br/>(HTTP)"]
+    end
+
+    auth["Identity and access<br/>(hosted only)"]
+
+    subgraph core["Application core"]
+        svc["Application services<br/>(use cases shared by every interface)"]
+        projects["Projects<br/>(registry and active-project resolution)"]
+        planning["Planning<br/>initiatives, milestones, tasks, notes,<br/>task state machine, Stall Statute"]
+        knowledge["Knowledge base<br/>documents, imports, archive and promote"]
+        search["Search<br/>chunking, indexing, ranking"]
+        loopeng["Loop engine<br/>plan, iterate, stall, drift, reconcile"]
+        delivery["Delivery<br/>branches, commits, pull requests, merge"]
+        workflows["Workflow library<br/>(Receive, Articulate, ...)"]
+        planshare["Plan sharing<br/>export, import, shared database path"]
+        events["Events<br/>domain events and outbox"]
+    end
+
+    subgraph ports["Ports and their adapters"]
+        direction TB
+        subgraph storeport["Store"]
+            sqlite["SQLite"]
+            postgres["Postgres"]
+        end
+        subgraph embedport["Embedder"]
+            ollama["Local model"]
+            gcp["GCP embeddings"]
+            noembed["None: keyword search only"]
+        end
+        subgraph harnessport["Harness"]
+            claude["Claude Code"]
+            otherharness["More harnesses"]
+        end
+        subgraph execport["Loop executor"]
+            localexec["Local process<br/>(from the CLI)"]
+            hostedexec["Hosted worker<br/>(future)"]
+        end
+        subgraph vcsport["Source control and hosting"]
+            git["git"]
+            prhosts["Pull request hosts<br/>(GitHub, Bitbucket, ...)"]
+        end
+        subgraph notifyport["Notifier"]
+            webhooks["Webhooks"]
+            trackers["Task manager sync<br/>(Jira, ...)"]
+        end
+    end
+
+    cfg["Configuration and composition root<br/>(chooses which adapters are active)"]
+
+    person --> cli
+    person --> harness
+    harness --> mcpstdio
+    harness --> mcphttp
+    external --> api
+    webhooks -. "events out" .-> external
+
+    cli --> svc
+    mcpstdio --> svc
+    cli -. "remote mode" .-> api
+    mcpstdio -. "remote mode" .-> api
+    mcphttp --> auth
+    api --> auth
+    auth --> svc
+
+    svc --> projects
+    svc --> planning
+    svc --> knowledge
+    svc --> search
+    svc --> loopeng
+    svc --> delivery
+    workflows --> mcpstdio
+    workflows --> mcphttp
+    workflows --> claude
+
+    planning --> events
+    knowledge --> events
+    loopeng --> events
+    delivery --> events
+    events --> webhooks
+    events --> trackers
+
+    planning --> storeport
+    knowledge --> storeport
+    projects --> storeport
+    search --> storeport
+    search --> embedport
+    knowledge --> search
+    planshare --> planning
+    planshare --> storeport
+    planning --> search
+    loopeng --> planning
+    loopeng --> harnessport
+    loopeng --> execport
+    loopeng --> vcsport
+    delivery --> planning
+    delivery --> vcsport
+
+    cfg -. "wires" .-> interfaces
+    cfg -. "wires" .-> ports
+```
+
+## Deployment profiles
+
+```mermaid
+flowchart LR
+    subgraph local["Local"]
+        l1["CLI and stdio MCP"]
+        l2["SQLite in the repository"]
+        l3["Local embeddings model"]
+        l4["Loop in a local process"]
+    end
+    subgraph hosted["Hosted"]
+        h1["API and HTTP MCP"]
+        h2["Postgres"]
+        h3["GCP embeddings"]
+        h4["Loop in a hosted worker<br/>(future)"]
+    end
+    subgraph mixed["In between"]
+        m1["Any adapter from either side,<br/>chosen in configuration"]
+    end
+    local --- mixed --- hosted
+```
+
+Every feature on either side is optional. Selecting an adapter in configuration is the only thing that changes between
+profiles.
