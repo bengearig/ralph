@@ -29,7 +29,7 @@ erDiagram
         int project_id FK
         string slug UK "unique within the project"
         string title
-        string brief "the instructions exactly as received"
+        string brief "the text exactly as received"
         string parent_card "task manager card the initiative card attaches to"
         string sprint "task manager sprint for its milestone cards"
         datetime archived_at
@@ -144,6 +144,20 @@ erDiagram
         datetime synced_at
         string parent_key
     }
+    INITIATIVE_SOURCE {
+        int initiative_id PK, FK
+        string provider
+        string namespace
+        string repository
+        int issue_number
+        string url
+        string snapshot_hash "hash of the issue text last reviewed against the brief"
+        string revision "the issue's revision marker when last reviewed"
+        datetime checked_at "last drift check"
+        datetime drift_flagged_at "empty when there is no drift"
+        datetime created_at
+        datetime updated_at
+    }
     EVENT {
         int id PK
         int project_id FK
@@ -246,6 +260,7 @@ erDiagram
     INITIATIVE ||..o{ CARD : "has"
     MILESTONE ||..o{ CARD : "has"
     TASK ||..o{ CARD : "has"
+    INITIATIVE ||--o| INITIATIVE_SOURCE : "has at most one"
     EVENT ||--o{ WEBHOOK_DELIVERY : "is delivered as"
     WEBHOOK_SUBSCRIPTION ||--o{ WEBHOOK_DELIVERY : "receives"
     PRINCIPAL ||--o{ API_KEY : "authenticates with"
@@ -260,7 +275,7 @@ erDiagram
 
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records and the pull request record are columns of MILESTONE and TASK.
 - Search: CHUNK.
-- Integrations: CARD, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
+- Integrations: CARD, INITIATIVE_SOURCE, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
 - Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 

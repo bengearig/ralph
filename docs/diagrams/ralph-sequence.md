@@ -15,7 +15,7 @@ sequenceDiagram
     participant R as Pull request host
 
     Note over P,R: Receive
-    P->>H: Instructions
+    P->>H: Brief
     H->>I: initiative_create with the brief verbatim
     I->>A: Create the initiative
     A->>S: Insert the initiative
@@ -73,7 +73,7 @@ sequenceDiagram
     participant R as Pull request host
 
     Note over P,R: Receive and Articulate
-    P->>H: Instructions
+    P->>H: Brief
     H->>API: MCP tool call with an API key
     API->>Au: Authenticate the key
     Au-->>API: The principal and its project access
