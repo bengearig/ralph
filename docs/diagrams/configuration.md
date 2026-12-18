@@ -1,0 +1,40 @@
+# Configuration
+
+The configuration layers, how each feature selects its adapter, and what happens when a selected adapter is unavailable.
+
+```mermaid
+flowchart TD
+    subgraph layers["Layers, lowest to highest precedence"]
+        g1["Built-in defaults"] --> g2["Global config"] --> g3["Project config"] --> g4["Explicit --config file"] --> g5["RALPH_* environment variables"] --> g6["Command-line flags"]
+    end
+
+    g6 --> eff["Effective configuration, strictly decoded and validated"]
+    secrets["Environment variables named by configuration: tokens and API keys"] --> comp
+    eff --> comp["Composition root builds the application from the adapters it names"]
+
+    subgraph select["Each feature selects its adapter by name"]
+        st{"Store"}
+        st -- sqlite --> a1["SQLite store"]
+        st -- postgres --> a2["Postgres store"]
+        em{"Embedder"}
+        em -- local model --> a3["Local embedding model"]
+        em -- gcp --> a4["GCP embeddings"]
+        em -- none --> a5["No embeddings: keyword search only"]
+        hs{"Harness"}
+        hs -- claude_code --> a6["Claude Code"]
+        ex{"Loop executor"}
+        ex -- local process --> a7["Local process executor"]
+        pr{"Pull request host"}
+        pr -- github --> a8["GitHub"]
+        pr -- bitbucket_cloud --> a9["Bitbucket Cloud"]
+        tm{"Task manager"}
+        tm -- jira --> a10["Jira Cloud"]
+        nt{"Notifier"}
+        nt -- webhooks --> a11["Webhooks"]
+    end
+
+    comp --> select
+    select --> check{"Every selected adapter reachable, with its credentials present?"}
+    check -- yes --> run["The application runs"]
+    check -- no --> fail["Fail fast with a clear error and no silent fallback"]
+```

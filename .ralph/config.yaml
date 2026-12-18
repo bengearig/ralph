@@ -217,3 +217,18 @@
 #       TODO: To Do
 #       IN_PROGRESS: In Progress
 #       DONE: Done
+
+pr:
+  provider: github
+  base_branch: main
+  stale_base: sync
+  draft: false
+  github:
+    owner: bengearig
+    repo: ralph
+    token_env: RALPH_GITHUB_TOKEN_FOR_RALPH
+
+loop:
+  commit_template: "{{.Task.CardKeyPrefix}}{{.Task.ID}}: {{.Task.Title}}"
+  commit_card_trailer: true
+  branch_template: "ralph/{{.Milestone.CardKeyPrefix}}{{.Milestone.ID}}-{{.Milestone.Slug}}"

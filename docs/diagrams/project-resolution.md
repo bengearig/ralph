@@ -1,0 +1,33 @@
+# Project resolution
+
+How a request becomes a project: local use, a hosted request, and remote mode.
+
+```mermaid
+flowchart TD
+    subgraph local["Local: a repository with a local database"]
+        l1["Command or stdio MCP started in the repository"] --> l2["Find the nearest .ralph directory above the working directory"]
+        l2 --> l3{"Project exists in the database?"}
+        l3 -- no --> l4["Create the implicit project and bind this repository to it as its primary repository"]
+        l3 -- yes --> l5["Use that project"]
+        l4 --> l5
+    end
+
+    subgraph hosted["Hosted: an API or HTTP MCP request"]
+        h1["Request to /projects/{slug}/... with an API key"] --> h2{"API key valid?"}
+        h2 -- no --> h3["Reject: unauthenticated"]
+        h2 -- yes --> h4["Resolve the key to its principal"]
+        h4 --> h5{"Principal has access to the project named in the path?"}
+        h5 -- no --> h6["Reject: no such project or no access"]
+        h5 -- yes --> h7["Use that project"]
+    end
+
+    subgraph remote["Remote mode: a local clone bound to a hosted project"]
+        r1["Command or stdio MCP started in the clone"] --> r2["Read the hosted URL, the project slug, and the API key variable name from local configuration"]
+        r2 --> r3["Read the API key from that environment variable"]
+        r3 --> r4["Call the hosted API at /projects/{slug}/..."]
+    end
+
+    r4 --> h1
+    l5 --> scope["Every application call carries the project, and every store query is scoped to it"]
+    h7 --> scope
+```

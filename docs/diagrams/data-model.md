@@ -1,0 +1,267 @@
+# Data model
+
+The full intended data model, including the search, integration, and hosted entities.
+
+```mermaid
+erDiagram
+    %% Core planning
+    %% A milestone's status is derived from its tasks and is not stored.
+    %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
+    PROJECT {
+        int id PK
+        string slug UK
+        string name
+        int organization_id FK "future: null until organizations exist"
+        datetime created_at
+        datetime updated_at
+    }
+    REPOSITORY {
+        int id PK
+        int project_id FK
+        string name
+        string remote_url
+        string base_branch
+        boolean is_primary
+        datetime created_at
+    }
+    INITIATIVE {
+        int id PK
+        int project_id FK
+        string slug UK "unique within the project"
+        string title
+        string brief "the instructions exactly as received"
+        string parent_card "task manager card the initiative card attaches to"
+        string sprint "task manager sprint for its milestone cards"
+        datetime archived_at
+        datetime created_at
+        datetime updated_at
+    }
+    MILESTONE {
+        int id PK
+        int initiative_id FK
+        int repository_id FK "repository its branch and pull request live in"
+        string slug UK "unique within the initiative"
+        string title
+        string description
+        int position
+        string branch "git record"
+        string base_commit "git record"
+        string head_commit "git record"
+        string pr_provider "pull request record"
+        string pr_namespace "pull request record"
+        string pr_repository "pull request record"
+        int pr_number "pull request record"
+        datetime created_at
+        datetime updated_at
+    }
+    MILESTONE_DEPENDENCY {
+        int milestone_id PK, FK
+        int depends_on_id PK, FK
+        datetime created_at
+    }
+    TASK {
+        int id PK
+        int milestone_id FK
+        string title
+        string description
+        string acceptance_criteria
+        string status "PROPOSED, TODO, IN_PROGRESS, BLOCKED, DONE, CANCELLED"
+        int position
+        int failure_count
+        string blocked_reason
+        string commit_hash "git record"
+        datetime created_at
+        datetime updated_at
+    }
+    TASK_NOTE {
+        int id PK
+        int task_id FK
+        string kind "NOTE, ITERATION, KICKBACK"
+        string body
+        datetime created_at
+    }
+    DOCUMENT {
+        int id PK
+        int project_id FK
+        int initiative_id FK "null for a project-wide document"
+        int origin_initiative_id FK "set when a document was promoted"
+        string kind "brief, architecture, design, decision, reference, note"
+        string slug UK "unique within its scope"
+        string title
+        string body
+        datetime archived_at
+        datetime created_at
+        datetime updated_at
+    }
+    IMPORT_RECORD {
+        int id PK
+        int project_id FK
+        string path UK "project-relative path"
+        string content "snapshot when queued"
+        string content_hash
+        int size_bytes
+        string status "pending, done, skipped, deferred"
+        string note
+        datetime processed_at
+        datetime created_at
+        datetime updated_at
+    }
+    IMPORT_LINK {
+        int import_record_id PK, FK
+        int document_id PK, FK
+        string relation PK "created, updated, decision"
+    }
+    STORE_META {
+        string key PK
+        string value "for example the store identifier"
+    }
+
+    %% Search
+    CHUNK {
+        int id PK
+        int project_id FK
+        string owner_kind "initiative, milestone, task, document"
+        int owner_id
+        int initiative_id "for filtering"
+        int sequence
+        string text
+        string content_hash
+        string model "embedding model identity"
+        int dimensions
+        blob embedding
+    }
+
+    %% Integrations
+    CARD {
+        string kind PK
+        int entity_id PK
+        string provider PK
+        string card_key
+        string url
+        string content_hash "what was last pushed"
+        string last_error
+        datetime attempted_at
+        datetime synced_at
+        string parent_key
+    }
+    EVENT {
+        int id PK
+        int project_id FK
+        string type
+        int version
+        string resource_kind
+        string resource_id
+        string payload "json"
+        datetime created_at
+    }
+    WEBHOOK_SUBSCRIPTION {
+        int id PK
+        int project_id FK
+        string url
+        string signing_secret_ref "where the secret is kept, never the secret itself"
+        string event_types "empty means all"
+        boolean active
+        datetime created_at
+    }
+    WEBHOOK_DELIVERY {
+        int id PK
+        int event_id FK
+        int subscription_id FK
+        string status
+        int attempts
+        string last_error
+        datetime next_attempt_at
+        datetime delivered_at
+        datetime created_at
+    }
+
+    %% Hosted
+    PRINCIPAL {
+        int id PK
+        string name
+        string kind "api_key first, user later"
+        int user_account_id FK "future: null for API-key principals"
+        datetime created_at
+        datetime disabled_at
+    }
+    API_KEY {
+        int id PK
+        int principal_id FK
+        string name
+        string key_prefix "shown to identify the key"
+        string key_hash "the key itself is never stored"
+        datetime created_at
+        datetime last_used_at
+        datetime expires_at
+        datetime revoked_at
+    }
+    PROJECT_ACCESS {
+        int principal_id PK, FK
+        int project_id PK, FK
+        string role
+        datetime created_at
+    }
+
+    %% Future: users and organizations
+    USER_ACCOUNT {
+        int id PK
+        string email UK
+        string name
+        datetime created_at
+    }
+    ORGANIZATION {
+        int id PK
+        string slug UK
+        string name
+        datetime created_at
+    }
+    ORGANIZATION_MEMBER {
+        int organization_id PK, FK
+        int user_account_id PK, FK
+        string role
+        datetime created_at
+    }
+
+    PROJECT ||--o{ REPOSITORY : "binds"
+    PROJECT ||--o{ INITIATIVE : "owns"
+    PROJECT ||--o{ DOCUMENT : "owns"
+    PROJECT ||--o{ IMPORT_RECORD : "owns"
+    PROJECT ||--o{ EVENT : "emits"
+    PROJECT ||--o{ WEBHOOK_SUBSCRIPTION : "has"
+    PROJECT ||--o{ PROJECT_ACCESS : "grants"
+    INITIATIVE ||--o{ MILESTONE : "has"
+    REPOSITORY ||--o{ MILESTONE : "hosts the branch of"
+    MILESTONE ||--o{ TASK : "orders"
+    TASK ||--o{ TASK_NOTE : "records"
+    MILESTONE ||--o{ MILESTONE_DEPENDENCY : "waits on"
+    MILESTONE ||--o{ MILESTONE_DEPENDENCY : "is awaited by"
+    INITIATIVE |o--o{ DOCUMENT : "scopes"
+    INITIATIVE |o--o{ DOCUMENT : "is the origin of promoted"
+    IMPORT_RECORD ||--o{ IMPORT_LINK : "produced"
+    DOCUMENT ||--o{ IMPORT_LINK : "is linked from"
+    INITIATIVE ||..o{ CHUNK : "indexed as"
+    MILESTONE ||..o{ CHUNK : "indexed as"
+    TASK ||..o{ CHUNK : "indexed as"
+    DOCUMENT ||..o{ CHUNK : "indexed as"
+    INITIATIVE ||..o{ CARD : "has"
+    MILESTONE ||..o{ CARD : "has"
+    TASK ||..o{ CARD : "has"
+    EVENT ||--o{ WEBHOOK_DELIVERY : "is delivered as"
+    WEBHOOK_SUBSCRIPTION ||--o{ WEBHOOK_DELIVERY : "receives"
+    PRINCIPAL ||--o{ API_KEY : "authenticates with"
+    PRINCIPAL ||--o{ PROJECT_ACCESS : "holds"
+    ORGANIZATION |o--o{ PROJECT : "future: owns"
+    USER_ACCOUNT |o--o{ PRINCIPAL : "future: acts as"
+    ORGANIZATION ||--o{ ORGANIZATION_MEMBER : "future: has"
+    USER_ACCOUNT ||--o{ ORGANIZATION_MEMBER : "future: belongs through"
+```
+
+## Groups
+
+- Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records and the pull request record are columns of MILESTONE and TASK.
+- Search: CHUNK.
+- Integrations: CARD, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
+- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS.
+- Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
+
+Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
