@@ -53,7 +53,7 @@ func TestConventionsScript(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "x_test.go"), []byte(tc.body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			out, err := exec.Command("sh", script, dir).CombinedOutput()
+			out, err := exec.CommandContext(t.Context(), "sh", script, dir).CombinedOutput()
 			code := 0
 			if err != nil {
 				var exitErr *exec.ExitError

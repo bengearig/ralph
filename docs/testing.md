@@ -65,3 +65,17 @@ What to look for:
 - **Keep a test that asserts a timeout on its own short timeout.** Other tests set a short timeout only as a backstop,
   so one test sets a small timeout against a server that stalls and asserts the command returns promptly. That keeps
   the configured timeout covered without every test paying for it.
+
+## What CI checks
+
+Pull requests run these checks, defined in `.github/workflows`:
+
+- **build**, **vet** and **test** with the race detector (`go build ./...`, `go vet ./...`,
+  `go test -race -count=1 ./...`), plus the sleep check `scripts/check-test-conventions.sh`.
+- **cross-compile** without cgo for Linux, macOS and Windows on amd64 and arm64.
+- **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.
+- **signatures**, `scripts/check-signatures.sh`, which asks GitHub for each commit's verification verdict and fails
+  on any commit without a verified signature. The public key must be registered on the author's GitHub account as a
+  Signing key.
+
+Making these checks required to merge is branch protection, set in GitHub by a person; the workflows only report.
