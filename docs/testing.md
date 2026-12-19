@@ -1,0 +1,67 @@
+# Testing
+
+The suite is meant to stay fast enough to run before every commit. This page covers how to run it, how to see where the
+time goes, and the conventions that keep it quick.
+
+## Running tests
+
+```sh
+go test ./...                                # the whole suite
+go test ./internal/config                    # one package
+go test ./internal/config -run TestLoad      # tests whose name matches a regular expression
+go test -race ./...                          # with the race detector
+```
+
+Add `-count=1` to bypass the test cache, and `-v` to see each test's time. The race detector is several times slower,
+so use it on the packages you changed while iterating and on everything before a pull request.
+
+## Seeing where the time goes
+
+`scripts/slowest-tests.sh` runs `go test -count=1 -json` and prints the packages by elapsed time, then the slowest
+top-level tests. It needs `jq`, takes `-n COUNT` (default 15) and optional package arguments (default `./...`), and
+exits with the status of `go test`.
+
+```sh
+scripts/slowest-tests.sh -n 10 ./internal/cli
+```
+
+What to look for:
+
+- A test that takes about as long as a round number of seconds (a default timeout, a sleep) is waiting, not working.
+- Compare wall time with CPU time, for example with `time go test -count=1 ./internal/cli`. When the wall time is far
+  above the user plus system time, the package is waiting on something such as a timeout or a sleep. When both are
+  close to the wall time, it is doing real work, and the fix is to do less of it.
+- A package whose wall time is high but whose CPU use is a fraction of one core is usually bound by spawning
+  processes such as `git`, and benefits from parallel tests.
+- Packages run in parallel with each other, so a package's elapsed time in a whole-suite run is longer than when it is
+  run alone. Compare like with like.
+
+## Conventions
+
+- **No real network.** Use `httptest` or a fake. Never point a test at a port that may hang instead of refusing the
+  connection: a closed local port is not guaranteed to refuse, and on some machines it holds the connection until a
+  default timeout expires, so tests that only needed a failure wait for that timeout. Use a local server that answers
+  with an error.
+- **No fixed `time.Sleep` to wait for something.** Poll for the condition with a deadline. A fixed sleep is either too
+  long on every run or too short on a slow one. The narrow exception is a sleep that cannot be replaced by polling,
+  marked on the same line with `// allow-sleep: <reason>` and a non-empty reason.
+  `scripts/check-test-conventions.sh [ROOT]` finds every `time.Sleep(` in a `*_test.go` file without that comment and
+  exits 1 when it prints any. CI runs it in the `test` job.
+- **A helper that waits for completion must be safe to call after the result was already read.** Signal completion by
+  closing a channel and keep the result in a field, rather than sending one value that the first reader consumes. A
+  helper that waits on a channel a test has already drained always waits out its full limit. Have such a helper report
+  an error when the wait times out.
+- **Share environment once in `TestMain`, and call `t.Parallel()` in independent tests.** `t.Setenv` cannot be used in
+  a parallel test, so settings every test needs, such as the home directory and the git author and committer identity,
+  are set once in the package's `TestMain`. Every other test uses its own `t.TempDir()`, shares no mutable package
+  state, and calls `t.Parallel()` first. Run `go test -race -shuffle=on -count=3` on a package after making its tests
+  parallel to expose hidden sharing.
+- **The CLI takes its streams, environment and working directory in a runtime value.** Tests pass in their own values,
+  so they need no `t.Setenv`, no `os.Chdir`, and no capture of the process's standard streams, and they can run in
+  parallel.
+- **Keep `git` calls in helpers to what the assertion needs.** Tests that spawn `git` spend their time in process
+  startup, so a helper that runs several commands where one would do, or re-reads a ref the test already knows,
+  multiplies across every test that uses it.
+- **Keep a test that asserts a timeout on its own short timeout.** Other tests set a short timeout only as a backstop,
+  so one test sets a small timeout against a server that stalls and asserts the command returns promptly. That keeps
+  the configured timeout covered without every test paying for it.
