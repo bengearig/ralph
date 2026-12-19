@@ -33,18 +33,18 @@ func TestStoreMethodSet(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		"AddTaskNote", "Close", "CountStaleChunks", "CreateDocument", "CreateInitiative", "CreateMilestone",
+		"AddImportLink", "AddTaskNote", "Close", "CountStaleChunks", "CreateDocument", "CreateImport", "CreateInitiative", "CreateMilestone",
 		"CreateProject", "CreateRepository", "CreateTask", "DeleteDocument",
 		"DeleteInitiative", "DeleteMilestone", "DeleteRepository", "DeleteTask",
-		"DeleteTaskNote", "EmbeddedChunks", "GetDocument", "GetInitiative", "GetMeta", "GetMilestone",
+		"DeleteTaskNote", "EmbeddedChunks", "GetDocument", "GetImportByPath", "GetInitiative", "GetMeta", "GetMilestone",
 		"GetProject", "GetProjectBySlug", "GetRepository", "GetTask", "GetTaskNote",
-		"InTx", "KeywordSearch", "ListDependents", "ListDocuments", "ListInitiatives",
+		"InTx", "KeywordSearch", "ListDependents", "ListDocuments", "ListImportLinks", "ListImports", "ListInitiatives",
 		"ListMilestoneDependencies", "ListMilestones", "ListProjects",
 		"ListRepositories", "ListTaskNotes", "ListTasks", "OwnerChunks", "ReplaceChunks",
 		"SetDocumentArchived",
 		"SetDocumentScope", "SetEmbedding", "SetInitiativeArchived", "SetMetaIfAbsent",
 		"SetMilestoneDependencies", "SetMilestoneGit", "SetMilestonePullRequest",
-		"SetPrimaryRepository", "SetTaskCommit", "StaleChunks", "UpdateDocument", "UpdateInitiative",
+		"SetPrimaryRepository", "SetTaskCommit", "StaleChunks", "UpdateDocument", "UpdateImport", "UpdateInitiative",
 		"UpdateMilestone", "UpdateRepository", "UpdateTask",
 	}
 	sort.Strings(want)

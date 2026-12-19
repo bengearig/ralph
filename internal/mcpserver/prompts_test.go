@@ -32,7 +32,7 @@ func TestPromptsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := workflow.List()
-	if len(res.Prompts) != len(want) || len(want) != 4 {
+	if len(res.Prompts) != len(want) || len(want) != 5 {
 		t.Fatalf("got %d prompts, want %d", len(res.Prompts), len(want))
 	}
 	for _, w := range want {
@@ -67,6 +67,18 @@ func TestPromptsServed(t *testing.T) {
 	}
 	if text := promptText(t, got); !strings.Contains(text, "(none given)") {
 		t.Error("no-argument prompt lacks (none given)")
+	}
+
+	got, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "import", Arguments: map[string]string{"paths": "docs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp, err = workflow.Render("import", workflow.Data{Target: workflow.Neutral, Args: "docs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 1 || promptText(t, got) != exp {
+		t.Errorf("import with docs differs from Render")
 	}
 
 	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "nope"}); err == nil {

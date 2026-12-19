@@ -24,6 +24,6 @@ request → **H**uman review. The plan lives in ralph's store, reached through t
   promoted documents become project-wide and stay visible. A document can also be promoted on its own with
   `doc_promote`.
 
-Slash commands: `/{{.Namespace}}:receive`, `/{{.Namespace}}:articulate`, `/{{.Namespace}}:status`, `/{{.Namespace}}:search`. The loop
+Slash commands: `/{{.Namespace}}:receive`, `/{{.Namespace}}:articulate`, `/{{.Namespace}}:status`, `/{{.Namespace}}:search`, `/{{.Namespace}}:import`. The loop
 runs outside this session via `{{.Binary}} loop --milestone <ID>` or `{{.Binary}} loop --initiative <ID>`; a person merges a
 finished milestone with `{{.Binary}} milestone merge`.

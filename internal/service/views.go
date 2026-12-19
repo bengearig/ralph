@@ -253,3 +253,45 @@ func repositoryView(r domain.Repository) RepositoryView {
 		Primary:    r.Primary,
 	}
 }
+
+// ImportLinkView is a document an import produced or touched.
+type ImportLinkView struct {
+	Document string `json:"document"`
+	Relation string `json:"relation"`
+}
+
+// ImportView is an import record as callers see it; Content is set only when
+// the caller asked for it.
+type ImportView struct {
+	Path        string           `json:"path"`
+	Status      string           `json:"status"`
+	ContentHash string           `json:"content_hash"`
+	Size        int64            `json:"size"`
+	Note        string           `json:"note,omitempty"`
+	QueuedAt    string           `json:"queued_at"`
+	ProcessedAt string           `json:"processed_at,omitempty"`
+	Changed     bool             `json:"changed"`
+	Links       []ImportLinkView `json:"links"`
+	Content     string           `json:"content,omitempty"`
+}
+
+func importView(im domain.Import, links []ImportLinkView, withContent bool) ImportView {
+	if links == nil {
+		links = []ImportLinkView{}
+	}
+	v := ImportView{
+		Path:        im.Path,
+		Status:      string(im.Status),
+		ContentHash: im.ContentHash,
+		Size:        im.Size,
+		Note:        im.Note,
+		QueuedAt:    ts(im.QueuedAt),
+		ProcessedAt: tsIfSet(im.ProcessedAt),
+		Changed:     im.LastDoneHash != "" && im.LastDoneHash != im.ContentHash,
+		Links:       links,
+	}
+	if withContent {
+		v.Content = im.Content
+	}
+	return v
+}

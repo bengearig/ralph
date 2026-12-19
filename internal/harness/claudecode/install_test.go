@@ -378,7 +378,7 @@ func equalChanges(a, b []harness.Change) bool {
 func TestClaudeMDSectionUsesNames(t *testing.T) {
 	t.Parallel()
 	s := ClaudeMDSection()
-	for _, want := range []string{names.ToolName(""), "/" + names.CommandNamespace + ":receive", "`" + names.Binary + " loop"} {
+	for _, want := range []string{names.ToolName(""), "/" + names.CommandNamespace + ":receive", "/" + names.CommandNamespace + ":import", "`" + names.Binary + " loop"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("section lacks %q", want)
 		}
@@ -388,7 +388,7 @@ func TestClaudeMDSectionUsesNames(t *testing.T) {
 			t.Errorf("marker %q appears %d times", m, strings.Count(s, m))
 		}
 	}
-	if strings.Contains(s, "{{") || strings.Contains(s, "reconcile") || strings.Contains(s, "import") {
+	if strings.Contains(s, "{{") || strings.Contains(s, "reconcile") {
 		t.Errorf("section has leftovers: %q", s)
 	}
 }

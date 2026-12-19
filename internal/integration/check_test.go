@@ -122,7 +122,7 @@ func TestCheckStaleAndCustomized(t *testing.T) {
 	root := t.TempDir()
 	install(t, root, cfg)
 	cmds := ".claude/commands/" + names.CommandNamespace + "/"
-	for _, rel := range []string{cmds + "search.md", cmds + "status.md"} {
+	for _, rel := range []string{cmds + "import.md", cmds + "search.md", cmds + "status.md"} {
 		if err := os.Remove(filepath.Join(root, rel)); err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestCheckStaleAndCustomized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{cmds + "search.md", "CLAUDE.md"}; !reflect.DeepEqual(paths(res.Stale), want) {
+	if want := []string{cmds + "import.md", cmds + "search.md", "CLAUDE.md"}; !reflect.DeepEqual(paths(res.Stale), want) {
 		t.Errorf("stale = %v, want %v", paths(res.Stale), want)
 	}
 	if want := []string{cmds + "receive.md"}; !reflect.DeepEqual(paths(res.Customized), want) {

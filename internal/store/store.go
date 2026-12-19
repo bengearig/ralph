@@ -268,6 +268,26 @@ type Store interface {
 	// are not loaded.
 	KeywordSearch(ctx context.Context, query string, f ChunkFilter, limit int) ([]KeywordHit, error)
 
+	// CreateImport stores an import record. ProjectID is required and must
+	// exist (ErrNotFound otherwise); the path is unique in the project. A zero
+	// QueuedAt is set from the store clock. It sets ID and QueuedAt.
+	CreateImport(ctx context.Context, im *domain.Import) error
+	// GetImportByPath returns the project's import with the path.
+	GetImportByPath(ctx context.Context, projectID int64, path string) (domain.Import, error)
+	// UpdateImport addresses the row by ID and writes every column except ID,
+	// ProjectID and Path.
+	UpdateImport(ctx context.Context, im *domain.Import) error
+	// ListImports returns the project's imports ordered by path. Statuses, when
+	// non-empty, keeps only imports in one of them. The result is never nil.
+	ListImports(ctx context.Context, projectID int64, statuses []domain.ImportStatus) ([]domain.Import, error)
+	// AddImportLink ties the import to a document of the same project, else the
+	// error wraps domain.ErrInvalid; a missing import or document returns
+	// ErrNotFound. Adding an existing link is a no-op.
+	AddImportLink(ctx context.Context, importID, documentID int64, rel domain.ImportRelation) error
+	// ListImportLinks returns an import's links ordered by creation time,
+	// document ID, then relation. The result is never nil.
+	ListImportLinks(ctx context.Context, importID int64) ([]domain.ImportLink, error)
+
 	// GetMeta returns the metadata value, or ErrNotFound when the key is absent.
 	GetMeta(ctx context.Context, key string) (string, error)
 	// SetMetaIfAbsent keeps the value only when the key has none and returns the

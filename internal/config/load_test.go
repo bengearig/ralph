@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nharness:\n    default: claude_code\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nharness:\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -487,5 +487,27 @@ func TestInitUpdateSetting(t *testing.T) {
 	}
 	if _, err = load("RALPH_INIT__UPDATE=sometimes"); err == nil || !strings.Contains(err.Error(), "init.update") {
 		t.Errorf("sometimes: err = %v, want mention of init.update", err)
+	}
+}
+
+func TestImportSettings(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil || l.Config.Import.MaxFileBytes != 1048576 {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	file := writeFile(t, t.TempDir(), "extra.yaml", "import:\n  max_file_bytes: 2048\n")
+	l, err = Load(Sources{ExtraFile: file})
+	if err != nil || l.Config.Import.MaxFileBytes != 2048 {
+		t.Fatalf("file: %+v, %v", l, err)
+	}
+	l, err = Load(Sources{ExtraFile: file, Environ: []string{"RALPH_IMPORT__MAX_FILE_BYTES=4096"}})
+	if err != nil || l.Config.Import.MaxFileBytes != 4096 {
+		t.Fatalf("env: %+v, %v", l, err)
+	}
+	for _, v := range []string{"0", "-1"} {
+		if _, err = Load(Sources{Environ: []string{"RALPH_IMPORT__MAX_FILE_BYTES=" + v}}); err == nil || !strings.Contains(err.Error(), "import.max_file_bytes") {
+			t.Errorf("%s: err = %v, want mention of import.max_file_bytes", v, err)
+		}
 	}
 }
