@@ -47,7 +47,8 @@ func (s *Service) CreateDocument(ctx context.Context, in DocumentInput) (Documen
 		return DocumentView{}, err
 	}
 	var view DocumentView
-	err = s.InTx(ctx, func(tx *Service) error {
+	var owner store.Owner
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		d := domain.Document{
 			ProjectID: tx.projectID,
 			Kind:      kind,
@@ -71,9 +72,15 @@ func (s *Service) CreateDocument(ctx context.Context, in DocumentInput) (Documen
 		if err != nil {
 			return err
 		}
+		it := documentItem(d)
+		owner = it.Owner
+		if err := tx.chunk(ctx, it); err != nil {
+			return err
+		}
 		view = documentView(d, true, false)
 		return nil
 	})
+	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -146,7 +153,7 @@ func (s *Service) ListDocuments(ctx context.Context, f DocumentFilter) ([]Docume
 // blank title or an unknown kind.
 func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch) (DocumentView, error) {
 	var view DocumentView
-	err := s.InTx(ctx, func(tx *Service) error {
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		d, err := tx.ownDocument(ctx, id)
 		if err != nil {
 			return err
@@ -173,9 +180,13 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		if err := tx.store.UpdateDocument(ctx, &d); err != nil {
 			return err
 		}
+		if err := tx.chunk(ctx, documentItem(d)); err != nil {
+			return err
+		}
 		view, err = tx.documentViewOf(ctx, d)
 		return err
 	})
+	view.IndexWarning = warns[store.Owner{Kind: domain.KindDocument, ID: id}]
 	return view, err
 }
 
@@ -215,7 +226,7 @@ func (s *Service) ReturnDocument(ctx context.Context, id int64, slug string) (Do
 func (s *Service) moveDocument(ctx context.Context, id int64, slug string, promote bool) (DocumentView, error) {
 	what := domain.FormatID(domain.KindDocument, id)
 	var view DocumentView
-	err := s.InTx(ctx, func(tx *Service) error {
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		d, err := tx.ownDocument(ctx, id)
 		if err != nil {
 			return err
@@ -257,8 +268,12 @@ func (s *Service) moveDocument(ctx context.Context, id int64, slug string, promo
 		if err != nil {
 			return err
 		}
+		if err := tx.chunk(ctx, documentItem(moved)); err != nil {
+			return err
+		}
 		view, err = tx.documentViewOf(ctx, moved)
 		return err
 	})
+	view.IndexWarning = warns[store.Owner{Kind: domain.KindDocument, ID: id}]
 	return view, err
 }

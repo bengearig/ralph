@@ -26,7 +26,8 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 		return InitiativeView{}, err
 	}
 	var view InitiativeView
-	err := s.InTx(ctx, func(tx *Service) error {
+	var owner store.Owner
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		i := domain.Initiative{
 			ProjectID: tx.projectID,
 			Title:     strings.TrimSpace(in.Title),
@@ -39,9 +40,15 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 		if err != nil {
 			return err
 		}
+		it := initiativeItem(i)
+		owner = it.Owner
+		if err := tx.chunk(ctx, it); err != nil {
+			return err
+		}
 		view = initiativeView(i)
 		return nil
 	})
+	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -74,7 +81,7 @@ func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]Init
 // title is blank.
 func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePatch) (InitiativeView, error) {
 	var view InitiativeView
-	err := s.InTx(ctx, func(tx *Service) error {
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		i, err := tx.ownInitiative(ctx, id)
 		if err != nil {
 			return err
@@ -94,8 +101,12 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 		if err := tx.store.UpdateInitiative(ctx, &i); err != nil {
 			return err
 		}
+		if err := tx.chunk(ctx, initiativeItem(i)); err != nil {
+			return err
+		}
 		view = initiativeView(i)
 		return nil
 	})
+	view.IndexWarning = warns[store.Owner{Kind: domain.KindInitiative, ID: id}]
 	return view, err
 }
