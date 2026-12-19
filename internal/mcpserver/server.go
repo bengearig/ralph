@@ -55,7 +55,9 @@ func New(svc *service.Service, version string, log *slog.Logger, opts Options) *
 		Logger:       log,
 	})
 	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline}
-	t.register(s)
+	if err := t.register(s); err != nil {
+		panic(err)
+	}
 	return s
 }
 
@@ -110,7 +112,8 @@ const archivePolicy = "Archiving is reversible, unlike deleting; prefer it for w
 
 const forcePolicy = "Never pass force without the user's explicit approval. "
 
-func (t *tools) register(s *mcp.Server) {
+func (t *tools) register(s *mcp.Server) error {
 	mcp.AddTool(s, &mcp.Tool{Name: "status", Annotations: readOnly("Status"),
 		Description: "Summarize progress: per initiative, its milestones with derived status and task counts. Archived initiatives are hidden unless include_archived is set."}, t.status)
+	return t.registerPlanning(s)
 }
