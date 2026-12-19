@@ -7,3 +7,6 @@ storage:
   # Database file. Empty means ralph.db in the project's .ralph-next directory.
   # A relative path is taken from the project directory.
   path: ""
+project:
+  # Name of the project. Empty means the base name of the project directory.
+  name: ""

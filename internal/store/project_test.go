@@ -1,0 +1,156 @@
+package store_test
+
+import (
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlite"
+)
+
+func openProjectStore(t *testing.T, path string) *sqlite.Store {
+	t.Helper()
+	s, err := sqlite.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func newProjectStore(t *testing.T) *sqlite.Store {
+	t.Helper()
+	return openProjectStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+}
+
+func TestEnsureImplicitProjectCreates(t *testing.T) {
+	t.Parallel()
+	s := newProjectStore(t)
+	got, err := store.EnsureImplicitProject(t.Context(), s, "My Repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Project.ID == 0 || got.Project.Slug != "my-repo" || got.Project.Name != "My Repo" {
+		t.Errorf("project = %+v", got.Project)
+	}
+	r := got.Repository
+	if r.ID == 0 || r.ProjectID != got.Project.ID || r.Name != "My Repo" || r.BaseBranch != "main" || r.RemoteURL != "" || !r.Primary {
+		t.Errorf("repository = %+v", r)
+	}
+}
+
+func TestEnsureImplicitProjectIsIdempotent(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	first, err := store.EnsureImplicitProject(ctx, s, "My Repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.EnsureImplicitProject(ctx, s, "My Repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Project.ID != first.Project.ID || second.Repository.ID != first.Repository.ID {
+		t.Errorf("second = %+v, first = %+v", second, first)
+	}
+	projects, err := s.ListProjects(ctx)
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("ListProjects = %v, %v", projects, err)
+	}
+	repos, err := s.ListRepositories(ctx, first.Project.ID)
+	if err != nil || len(repos) != 1 {
+		t.Fatalf("ListRepositories = %v, %v", repos, err)
+	}
+}
+
+func TestEnsureImplicitProjectBlankName(t *testing.T) {
+	t.Parallel()
+	s := newProjectStore(t)
+	for _, name := range []string{"", "   "} {
+		if _, err := store.EnsureImplicitProject(t.Context(), s, name); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("name %q: err = %v, want ErrInvalid", name, err)
+		}
+	}
+	projects, err := s.ListProjects(t.Context())
+	if err != nil || len(projects) != 0 {
+		t.Errorf("ListProjects = %v, %v", projects, err)
+	}
+}
+
+func TestEnsureImplicitProjectSlugFallback(t *testing.T) {
+	t.Parallel()
+	s := newProjectStore(t)
+	got, err := store.EnsureImplicitProject(t.Context(), s, "###")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Project.Slug != "project" || got.Project.Name != "###" {
+		t.Errorf("project = %+v", got.Project)
+	}
+}
+
+func TestEnsureImplicitProjectSeveralProjects(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	for _, slug := range []string{"one", "two"} {
+		p := domain.Project{Slug: slug, Name: slug}
+		if err := s.CreateProject(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.EnsureImplicitProject(ctx, s, "My Repo"); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("err = %v, want ErrConflict", err)
+	}
+}
+
+func TestEnsureImplicitProjectNoPrimary(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	p := domain.Project{Slug: "solo", Name: "Solo"}
+	if err := s.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.EnsureImplicitProject(ctx, s, "My Repo"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestEnsureImplicitProjectRace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "ralph.db")
+	handles := []*sqlite.Store{openProjectStore(t, path), openProjectStore(t, path)}
+
+	const calls = 8
+	var wg sync.WaitGroup
+	ids := make([]int64, calls)
+	errs := make([]error, calls)
+	for i := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := store.EnsureImplicitProject(ctx, handles[i%len(handles)], "My Repo")
+			ids[i], errs[i] = got.Project.ID, err
+		}()
+	}
+	wg.Wait()
+
+	for i := range calls {
+		if errs[i] != nil {
+			t.Fatalf("call %d: %v", i, errs[i])
+		}
+		if ids[i] != ids[0] {
+			t.Errorf("call %d: project ID %d, want %d", i, ids[i], ids[0])
+		}
+	}
+	projects, err := handles[0].ListProjects(ctx)
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("ListProjects = %v, %v", projects, err)
+	}
+}

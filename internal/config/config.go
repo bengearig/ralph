@@ -19,7 +19,22 @@ var (
 // Config is the effective configuration.
 type Config struct {
 	Log     LogConfig     `koanf:"log" json:"log"`
+	Project ProjectConfig `koanf:"project" json:"project"`
 	Storage StorageConfig `koanf:"storage" json:"storage"`
+}
+
+// ProjectConfig names the project.
+type ProjectConfig struct {
+	Name string `koanf:"name" json:"name"`
+}
+
+// ProjectName returns the configured project name, trimmed, or the base name
+// of projectDir when it is empty.
+func (c *Config) ProjectName(projectDir string) string {
+	if n := strings.TrimSpace(c.Project.Name); n != "" {
+		return n
+	}
+	return filepath.Base(projectDir)
 }
 
 // StorageConfig locates the database.

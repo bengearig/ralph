@@ -213,7 +213,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "log:\n    format: json\n    level: info\nstorage:\n    path: \"\"\n"
+	want := "log:\n    format: json\n    level: info\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}

@@ -58,3 +58,36 @@ func TestStoragePath(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectName(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(string(filepath.Separator), "work", "My Repo")
+	tests := []struct {
+		name, setting, want string
+	}{
+		{"empty", "", "My Repo"},
+		{"blank", "   ", "My Repo"},
+		{"trimmed", "  custom  ", "custom"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Project: ProjectConfig{Name: tc.setting}}
+			if got := c.ProjectName(dir); got != tc.want {
+				t.Errorf("ProjectName(%q) = %q, want %q", tc.setting, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("project file", func(t *testing.T) {
+		t.Parallel()
+		file := writeFile(t, t.TempDir(), "project.yaml", "project:\n  name: From File\n")
+		l, err := Load(Sources{ProjectFile: file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := l.Config.ProjectName(dir); got != "From File" {
+			t.Errorf("ProjectName = %q, want %q", got, "From File")
+		}
+	})
+}
