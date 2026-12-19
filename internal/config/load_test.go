@@ -44,7 +44,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Config.Log.Level != "info" || l.Config.Log.Format != "text" {
+	if l.Config.Log.Level != "info" || l.Config.Log.Format != "text" || l.Config.Storage.Path != "" {
 		t.Errorf("got %+v", l.Config.Log)
 	}
 	if len(l.Layers) != 1 || l.Layers[0].Name != "defaults" || !l.Layers[0].Present {
@@ -213,7 +213,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "log:\n    format: json\n    level: info\n"
+	want := "log:\n    format: json\n    level: info\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}

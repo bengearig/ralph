@@ -1,0 +1,199 @@
+package sqlite
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/storetest"
+)
+
+func openStore(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func TestConformance(t *testing.T) {
+	t.Parallel()
+	factory := func(t *testing.T) store.Store {
+		return openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+	}
+	storetest.Run(t, factory)
+}
+
+func TestMigrations(t *testing.T) {
+	t.Parallel()
+	tables := []string{
+		"projects", "repositories", "initiatives", "milestones", "milestone_dependencies",
+		"tasks", "task_notes", "documents", "store_meta", "schema_migrations",
+	}
+
+	t.Run("fresh database reaches the highest version", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "ralph.db")
+		s := openStore(t, path)
+		ms, err := loadMigrations(migrationFS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var version, count int
+		if err := s.db.QueryRowContext(t.Context(), `SELECT MAX(version), COUNT(*) FROM schema_migrations`).Scan(&version, &count); err != nil {
+			t.Fatal(err)
+		}
+		if version != len(ms) || count != len(ms) {
+			t.Errorf("version %d with %d rows, want %d", version, count, len(ms))
+		}
+		for _, table := range tables {
+			var n int
+			if err := s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n); err != nil || n != 1 {
+				t.Errorf("table %s: count %d, err %v", table, n, err)
+			}
+		}
+	})
+
+	t.Run("reopening applies nothing", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "ralph.db")
+		first := openStore(t, path)
+		var applied string
+		if err := first.db.QueryRowContext(t.Context(), `SELECT applied_at FROM schema_migrations WHERE version = 1`).Scan(&applied); err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Close(); err != nil {
+			t.Fatal(err)
+		}
+		second := openStore(t, path)
+		var again string
+		var count int
+		if err := second.db.QueryRowContext(t.Context(), `SELECT applied_at, (SELECT COUNT(*) FROM schema_migrations) FROM schema_migrations WHERE version = 1`).Scan(&again, &count); err != nil {
+			t.Fatal(err)
+		}
+		if again != applied || count != 1 {
+			t.Errorf("applied_at %q then %q, %d rows", applied, again, count)
+		}
+	})
+
+	t.Run("newer database is refused", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "ralph.db")
+		s := openStore(t, path)
+		if _, err := s.db.ExecContext(t.Context(), `INSERT INTO schema_migrations (version, name, applied_at) VALUES (999, '0999_future.sql', 'x')`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Open(t.Context(), path)
+		if err == nil {
+			t.Fatal("Open succeeded on a newer database")
+		}
+		for _, want := range []string{"database schema version 999 is newer than this build supports", "upgrade " + names.Binary} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q lacks %q", err, want)
+			}
+		}
+	})
+
+	t.Run("loader checks the numbering", func(t *testing.T) {
+		t.Parallel()
+		file := &fstest.MapFile{Data: []byte("SELECT 1;")}
+		cases := []struct {
+			name    string
+			files   []string
+			wantErr string
+		}{
+			{"contiguous", []string{"0001_a.sql", "0002_b.sql"}, ""},
+			{"gap", []string{"0001_a.sql", "0003_c.sql"}, "without a gap"},
+			{"starts late", []string{"0002_b.sql"}, "want 1"},
+			{"duplicate", []string{"0001_a.sql", "0001_b.sql"}, "share number 1"},
+			{"bad name", []string{"init.sql"}, "NNNN_name.sql"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				fsys := fstest.MapFS{}
+				for _, f := range tc.files {
+					fsys[migrationDir+"/"+f] = file
+				}
+				ms, err := loadMigrations(fsys)
+				if tc.wantErr == "" {
+					if err != nil || len(ms) != len(tc.files) {
+						t.Fatalf("got %d migrations, err %v", len(ms), err)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want one containing %q", err, tc.wantErr)
+				}
+			})
+		}
+	})
+}
+
+func TestOpenRejectsBadPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, bad := range []string{"ralph.db?mode=ro", "ralph#.db"} {
+		if s, err := Open(t.Context(), filepath.Join(dir, bad)); err == nil {
+			_ = s.Close()
+			t.Errorf("Open(%q) succeeded", bad)
+		}
+	}
+	nested := filepath.Join(dir, "a", "b", "ralph.db")
+	openStore(t, nested)
+}
+
+func TestConcurrentHandles(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "ralph.db")
+	handles := []*Store{openStore(t, path), openStore(t, path)}
+	const workers, each = 8, 5
+	var wg sync.WaitGroup
+	errc := make(chan error, workers*each)
+	for w := range workers {
+		wg.Go(func() {
+			for n := range each {
+				p := domain.Project{Slug: fmt.Sprintf("p-%d-%d", w, n), Name: "Project"}
+				errc <- handles[w%len(handles)].CreateProject(t.Context(), &p)
+			}
+		})
+	}
+	wg.Wait()
+	close(errc)
+	for err := range errc {
+		if err != nil {
+			t.Errorf("CreateProject: %v", err)
+		}
+	}
+	list, err := handles[0].ListProjects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[int64]bool{}
+	for _, p := range list {
+		ids[p.ID] = true
+	}
+	if len(list) != workers*each || len(ids) != workers*each {
+		t.Fatalf("%d projects, %d distinct IDs, want %d", len(list), len(ids), workers*each)
+	}
+}
+
+func TestCloseInsideTransaction(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+	err := s.InTx(t.Context(), func(tx store.Store) error { return tx.Close() })
+	if err == nil {
+		t.Fatal("Close inside a transaction succeeded")
+	}
+}

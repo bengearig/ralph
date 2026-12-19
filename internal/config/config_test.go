@@ -1,8 +1,11 @@
 package config
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/names"
 )
 
 func TestValidateReportsEveryProblem(t *testing.T) {
@@ -32,4 +35,59 @@ func TestValidateAcceptsDefaults(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestStoragePath(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(string(filepath.Separator), "work", "proj")
+	abs := filepath.Join(string(filepath.Separator), "var", "ralph.db")
+	tests := []struct {
+		name, path, want string
+	}{
+		{"empty", "", filepath.Join(dir, names.ProjectDir, "ralph.db")},
+		{"relative", "data/plan.db", filepath.Join(dir, "data", "plan.db")},
+		{"absolute", abs, abs},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Storage: StorageConfig{Path: tc.path}}
+			if got := StoragePath(dir, c); got != tc.want {
+				t.Errorf("StoragePath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestProjectName(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(string(filepath.Separator), "work", "My Repo")
+	tests := []struct {
+		name, setting, want string
+	}{
+		{"empty", "", "My Repo"},
+		{"blank", "   ", "My Repo"},
+		{"trimmed", "  custom  ", "custom"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Project: ProjectConfig{Name: tc.setting}}
+			if got := c.ProjectName(dir); got != tc.want {
+				t.Errorf("ProjectName(%q) = %q, want %q", tc.setting, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("project file", func(t *testing.T) {
+		t.Parallel()
+		file := writeFile(t, t.TempDir(), "project.yaml", "project:\n  name: From File\n")
+		l, err := Load(Sources{ProjectFile: file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := l.Config.ProjectName(dir); got != "From File" {
+			t.Errorf("ProjectName = %q, want %q", got, "From File")
+		}
+	})
 }

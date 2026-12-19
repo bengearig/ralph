@@ -1,0 +1,123 @@
+package store_test
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bengearig/ralph/internal/store"
+)
+
+const testStoreIDAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+
+func TestGenerateStoreID(t *testing.T) {
+	t.Parallel()
+	seen := map[string]bool{}
+	for range 200 {
+		id, err := store.GenerateStoreID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(id) != 3 {
+			t.Fatalf("id %q has length %d", id, len(id))
+		}
+		for _, c := range id {
+			if !strings.ContainsRune(testStoreIDAlphabet, c) {
+				t.Fatalf("id %q has character %q outside the alphabet", id, c)
+			}
+		}
+		seen[id] = true
+	}
+	if len(seen) < 20 {
+		t.Errorf("only %d distinct values in 200", len(seen))
+	}
+}
+
+func TestStoreIDNotCreatedByRead(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	if _, err := store.StoreID(ctx, s); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("StoreID error = %v, want ErrNotFound", err)
+	}
+	if _, err := s.GetMeta(ctx, store.StoreIDMetaKey); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GetMeta error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestEnsureStoreIDIsStable(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	first, err := store.EnsureStoreID(ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == "" {
+		t.Fatal("empty identifier")
+	}
+	second, err := store.EnsureStoreID(ctx, s)
+	if err != nil || second != first {
+		t.Errorf("second = %q, %v; want %q", second, err, first)
+	}
+	read, err := store.StoreID(ctx, s)
+	if err != nil || read != first {
+		t.Errorf("StoreID = %q, %v; want %q", read, err, first)
+	}
+	meta, err := s.GetMeta(ctx, store.StoreIDMetaKey)
+	if err != nil || meta != first {
+		t.Errorf("GetMeta = %q, %v; want %q", meta, err, first)
+	}
+}
+
+func TestEnsureStoreIDRace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "ralph.db")
+	handles := []store.Store{openProjectStore(t, path), openProjectStore(t, path)}
+	const workers = 8
+	ids := make([]string, workers)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ids[i], errs[i] = store.EnsureStoreID(ctx, handles[i%len(handles)])
+		}()
+	}
+	wg.Wait()
+	for i := range workers {
+		if errs[i] != nil {
+			t.Fatalf("worker %d: %v", i, errs[i])
+		}
+		if ids[i] == "" || ids[i] != ids[0] {
+			t.Errorf("worker %d got %q, worker 0 got %q", i, ids[i], ids[0])
+		}
+	}
+}
+
+func TestEnsureStoreIDRollsBackWithTransaction(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	boom := errors.New("boom")
+	err := s.InTx(ctx, func(tx store.Store) error {
+		if _, err := store.EnsureStoreID(ctx, tx); err != nil {
+			return err
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("InTx error = %v, want boom", err)
+	}
+	if _, err := store.StoreID(ctx, s); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("StoreID after rollback = %v, want ErrNotFound", err)
+	}
+	id, err := store.EnsureStoreID(ctx, s)
+	if err != nil || id == "" {
+		t.Errorf("EnsureStoreID = %q, %v", id, err)
+	}
+}
