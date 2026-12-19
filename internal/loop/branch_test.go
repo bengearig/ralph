@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +24,9 @@ type branchEnv struct {
 // directory of a milestone M-1.
 func newBranchEnv(t *testing.T) *branchEnv {
 	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
 	e := newEnv(t)
 	gitCmd(t, e.dir, "init", "--quiet", "--initial-branch=main")
 	commitFile(t, e.dir, "README.md")
