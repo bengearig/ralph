@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/bengearig/ralph/internal/config"
@@ -113,3 +114,12 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 
 // Close releases the store.
 func (a *app) Close() error { return a.st.Close() }
+
+// withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
+func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags())
+	if err != nil {
+		return err
+	}
+	return errors.Join(fn(cmd.Context(), a), a.Close())
+}
