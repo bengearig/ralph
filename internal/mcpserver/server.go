@@ -58,6 +58,7 @@ func New(svc *service.Service, version string, log *slog.Logger, opts Options) *
 	if err := t.register(s); err != nil {
 		panic(err)
 	}
+	registerPrompts(s)
 	return s
 }
 
