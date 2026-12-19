@@ -1,0 +1,13 @@
+// Package errs holds the sentinel errors that decide the process exit code.
+package errs
+
+import "errors"
+
+var (
+	// ErrNotImplemented marks a capability that exists only as a stub. It exits with code 2.
+	ErrNotImplemented = errors.New("not implemented")
+	// ErrNeedsHuman marks work that needs a person. It exits with code 3.
+	ErrNeedsHuman = errors.New("needs a human")
+	// ErrInterrupted marks a run stopped by Ctrl-C or SIGTERM. It exits with code 130 and prints nothing.
+	ErrInterrupted = errors.New("interrupted")
+)

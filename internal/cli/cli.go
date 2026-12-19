@@ -1,0 +1,124 @@
+// Package cli builds ralph's command tree. Commands read the process only through Runtime.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/names"
+)
+
+// Runtime carries everything a command needs from the process.
+type Runtime struct {
+	In  io.Reader
+	Out io.Writer
+	Err io.Writer
+	// Environ is in os.Environ form.
+	Environ []string
+	WorkDir string
+	// ConfigDir returns the user configuration directory.
+	ConfigDir func() (string, error)
+}
+
+type app struct {
+	rt     Runtime
+	root   *cobra.Command
+	log    *slog.Logger
+	loaded *config.Loaded
+}
+
+// Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
+func Execute(ctx context.Context, rt Runtime, args []string) error {
+	return newApp(rt).execute(ctx, args)
+}
+
+func newApp(rt Runtime) *app {
+	a := &app{rt: rt}
+	a.log = slog.New(slog.NewTextHandler(rt.Err, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	root := &cobra.Command{
+		Use:           names.Binary,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.SetIn(rt.In)
+	root.SetOut(rt.Out)
+	root.SetErr(rt.Err)
+
+	f := root.PersistentFlags()
+	f.String("project-dir", "", "project directory (default: the working directory)")
+	f.String("config", "", "extra configuration file")
+	f.String("log-level", "", "log level: debug, info, warn, or error")
+	f.Bool("json", false, "write results as JSON")
+
+	root.AddCommand(a.versionCommand())
+	a.root = root
+	return a
+}
+
+func (a *app) execute(ctx context.Context, args []string) error {
+	a.root.SetArgs(args)
+	err := a.root.ExecuteContext(ctx)
+	if err != nil && errors.Is(err, context.Canceled) {
+		return errs.ErrInterrupted
+	}
+	return err
+}
+
+// load reads the configuration once per run and builds the logger from it.
+func (a *app) load() (*config.Loaded, error) {
+	if a.loaded != nil {
+		return a.loaded, nil
+	}
+	flags := a.root.Flags()
+	projectDir, err := flags.GetString("project-dir")
+	if err != nil {
+		return nil, err
+	}
+	if projectDir == "" {
+		projectDir = a.rt.WorkDir
+	}
+	extra, err := flags.GetString("config")
+	if err != nil {
+		return nil, err
+	}
+	src := config.Sources{
+		ProjectFile: config.ProjectPath(projectDir),
+		ExtraFile:   extra,
+		Environ:     a.rt.Environ,
+		Flags:       flags,
+	}
+	if a.rt.ConfigDir != nil {
+		dir, err := a.rt.ConfigDir()
+		if err != nil {
+			return nil, fmt.Errorf("locating user config directory: %w", err)
+		}
+		src.GlobalFile = config.GlobalPath(dir)
+	}
+	loaded, err := config.Load(src)
+	if err != nil {
+		return nil, err
+	}
+	a.loaded = loaded
+	a.log = newLogger(a.rt.Err, loaded.Config.Log)
+	return loaded, nil
+}
+
+func newLogger(w io.Writer, c config.LogConfig) *slog.Logger {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(c.Level)); err != nil {
+		level = slog.LevelWarn
+	}
+	opts := &slog.HandlerOptions{Level: level}
+	if c.Format == "json" {
+		return slog.New(slog.NewJSONHandler(w, opts))
+	}
+	return slog.New(slog.NewTextHandler(w, opts))
+}
