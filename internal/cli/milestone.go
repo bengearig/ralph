@@ -26,6 +26,7 @@ func (b *builder) milestoneCommand() *cobra.Command {
 	cmd.AddCommand(
 		b.milestoneCreateCommand(), b.milestoneListCommand(), b.milestoneShowCommand(),
 		b.milestoneUpdateCommand(), b.milestoneDeleteCommand(), b.milestoneReconcileCommand(),
+		b.milestoneMergeCommand(),
 	)
 	return cmd
 }
@@ -123,6 +124,7 @@ func (b *builder) milestoneShowCommand() *cobra.Command {
 				if tasks == nil {
 					tasks = []service.TaskView{}
 				}
+				withPullRequestURL(v.PullRequest)
 				if a.json {
 					return writeJSON(a.rt.Out, milestoneDetail{MilestoneView: v, Tasks: tasks})
 				}
@@ -259,6 +261,9 @@ func milestonePairs(v service.MilestoneView) []keyValue {
 	}
 	if v.Branch != "" {
 		pairs = append(pairs, keyValue{"Branch", v.Branch})
+	}
+	if v.PullRequest != nil {
+		pairs = append(pairs, keyValue{"Pull request", pullRequestLine(*v.PullRequest)})
 	}
 	if v.Archived {
 		pairs = append(pairs, keyValue{"Archived", "yes"})

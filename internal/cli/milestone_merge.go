@@ -1,0 +1,93 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/basebranch"
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
+)
+
+func (b *builder) milestoneMergeCommand() *cobra.Command {
+	var dryRun, deleteBranch bool
+	cmd := &cobra.Command{
+		Use:   "merge <id>",
+		Short: "Fast-forward a finished milestone into the base branch",
+		Long: fmt.Sprintf(`Fast-forwards the base branch to the milestone's branch, for a milestone whose
+pull request was not merged on the hosting service.
+
+The milestone must be DONE with no drift (see %[1]s milestone reconcile), and
+the working tree must be clean. Merging never creates a merge commit, never
+pushes, and never force-deletes. If a fast-forward is not possible, merge says
+why; rebase the branch onto the base branch first. The base branch is left
+checked out. It takes no action while a loop is running.
+
+--delete-branch removes the milestone's branch after a successful merge, with
+git's safe delete only; if git refuses, the branch is kept and a warning says
+so. --dry-run runs every check and prints what would happen, changing nothing.
+
+Merging is a person's action, so there is no MCP tool for it.
+
+Exit codes: 0 on success or when the milestone is already merged, 3 when it
+needs a person, 1 on errors.`, names.Binary),
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindMilestone, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.mergeMilestone(ctx, id, basebranch.MergeOptions{DeleteBranch: deleteBranch, DryRun: dryRun})
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would happen and change nothing")
+	cmd.Flags().BoolVar(&deleteBranch, "delete-branch", false, "after merging, delete the milestone's branch (safe delete only)")
+	return cmd
+}
+
+func (a *app) mergeMilestone(ctx context.Context, id int64, opts basebranch.MergeOptions) error {
+	res, err := basebranch.Merge(ctx, a.svc, a.cfg, a.projectDir, id, opts)
+	if err != nil {
+		return err
+	}
+	for _, w := range res.Warnings {
+		_, _ = fmt.Fprintf(a.rt.Err, "warning: %s\n", w)
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, res)
+	}
+	if res.AlreadyMerged {
+		_, err := fmt.Fprintf(a.rt.Out, "%s is already merged into %s\n", res.Milestone, res.BaseBranch)
+		return err
+	}
+	verb := "merged"
+	if res.DryRun {
+		verb = "would merge"
+	}
+	if _, err := fmt.Fprintf(a.rt.Out, "%s %s into %s: %s..%s\n", verb, res.Milestone, res.BaseBranch, shortHash(res.From), shortHash(res.To)); err != nil {
+		return err
+	}
+	var branchLine string
+	switch {
+	case res.DryRun && opts.DeleteBranch:
+		branchLine = "would delete branch " + res.Branch
+	case res.DryRun:
+		branchLine = "would keep branch " + res.Branch
+	case res.BranchDeleted:
+		branchLine = "deleted branch " + res.Branch
+	default:
+		branchLine = "branch " + res.Branch + " kept"
+	}
+	if _, err := fmt.Fprintln(a.rt.Out, branchLine); err != nil {
+		return err
+	}
+	if res.DryRun {
+		_, err := fmt.Fprintln(a.rt.Out, "dry run: nothing changed")
+		return err
+	}
+	return nil
+}

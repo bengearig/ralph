@@ -1,0 +1,206 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/pr"
+	_ "github.com/bengearig/ralph/internal/pr/bitbucketcloud" // registers the bitbucket_cloud provider
+	_ "github.com/bengearig/ralph/internal/pr/github"         // registers the github provider
+	"github.com/bengearig/ralph/internal/pullrequest"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+// newPRProvider builds the configured pull request provider; tests replace it.
+var newPRProvider = pr.Open
+
+func (b *builder) prCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "pr",
+		Short: "Open pull requests for milestones",
+	}
+	cmd.AddCommand(b.prCreateCommand(), b.prUnlinkCommand())
+	return cmd
+}
+
+func (b *builder) prCreateCommand() *cobra.Command {
+	var milestone string
+	var dryRun, force bool
+	cmd := &cobra.Command{
+		Use:   "create --milestone M-n",
+		Short: "Open the pull request for a milestone's branch",
+		Long: fmt.Sprintf(`Pushes the milestone's branch to git.remote (never forced), opens the pull
+request for it, and records it on the milestone.
+
+If the milestone already records a pull request, pr create prints "exists" and
+the link and does nothing else; use %[1]s pr unlink to open another. Otherwise
+it pushes the branch (a failed push exits with code 3 and opens nothing), then
+asks the provider for an open pull request from the branch into the base
+branch: if there is one it is recorded and printed as "adopted", and if not a
+new one is created, recorded, and printed as "opened". Rerunning after a
+failure is safe.
+
+--dry-run pushes nothing, calls no provider API, and shows the request that
+would be sent, plus the recorded pull request when there is one.
+
+The milestone's branch must match its recorded git state: otherwise pr create
+refuses (exit code 3) and points at %[1]s milestone reconcile. --dry-run
+reports the drift instead of refusing.
+
+It also refuses (exit code 3) while a milestone this one depends on is not
+merged, and while the local base branch is behind or diverged from its remote
+(git.stale_base sync fast-forwards a behind branch instead); --force skips
+both checks, and --dry-run reports them as warnings.
+
+It also refuses (exit code 3) while the milestone is not ready: a loop is
+running in the project, the milestone's branch is checked out with uncommitted
+changes, a DONE task has no recorded commit (when loop.commit_per_task is on),
+or the milestone is not DONE. Every reason is listed. Wait for the loop to
+finish and rerun, or pass --force; --dry-run reports the reasons as warnings.
+A milestone that already records a pull request is not checked.`, names.Binary),
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			id, err := parseID(domain.KindMilestone, milestone)
+			if err != nil {
+				return fmt.Errorf("--milestone: %w", err)
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.prCreate(ctx, id, pullrequest.Options{DryRun: dryRun, Force: force})
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1 (required)")
+	f.BoolVar(&force, "force", false, "skip the unmerged-dependency check, the stale-base check, and the readiness check")
+	f.BoolVar(&dryRun, "dry-run", false, "show what would happen without pushing or calling the provider")
+	_ = cmd.MarkFlagRequired("milestone")
+	return cmd
+}
+
+func (b *builder) prUnlinkCommand() *cobra.Command {
+	var milestone string
+	cmd := &cobra.Command{
+		Use:   "unlink --milestone M-n",
+		Short: "Forget a milestone's recorded pull request",
+		Long: `Clears the pull request recorded for a milestone, so pr create can open a new
+one, for example after the old one was declined or closed. It changes nothing
+on the hosting service and needs no provider, token, or network.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			id, err := parseID(domain.KindMilestone, milestone)
+			if err != nil {
+				return fmt.Errorf("--milestone: %w", err)
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.prUnlink(ctx, id)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1 (required)")
+	_ = cmd.MarkFlagRequired("milestone")
+	return cmd
+}
+
+func (a *app) prCreate(ctx context.Context, id int64, opts pullrequest.Options) error {
+	res, err := pullrequest.Open(ctx, pullrequest.Deps{
+		Service: a.svc, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
+	}, id, opts)
+	if err != nil {
+		return err
+	}
+	if opts.DryRun {
+		return a.writePRDryRun(res)
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			Outcome     string                   `json:"outcome"`
+			Pushed      bool                     `json:"pushed"`
+			Remote      string                   `json:"remote"`
+			PullRequest *service.PullRequestView `json:"pull_request"`
+		}{res.Outcome, res.Pushed, res.Remote, res.PullRequest})
+	}
+	_, err = fmt.Fprintf(a.rt.Out, "%s %s\n", res.Outcome, pullRequestLine(*res.PullRequest))
+	return err
+}
+
+func (a *app) writePRDryRun(res pullrequest.Result) error {
+	if a.json {
+		return writeJSON(a.rt.Out, res)
+	}
+	if res.ValidationError != "" {
+		a.warn("provider is not ready:\n" + res.ValidationError)
+	}
+	for _, ws := range [][]string{res.BaseWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
+		for _, w := range ws {
+			a.warn(w)
+		}
+	}
+	driftLine := "not checked"
+	if res.DriftError != "" {
+		a.warn("drift check failed: " + res.DriftError)
+	} else if res.Drift != nil {
+		driftLine = fmt.Sprintf("%s (%s)", res.Drift.State, res.Drift.Summary())
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "provider: %s\ntitle:    %s\nbranches: %s → %s\ndrift:    %s\ndraft:    %t\npush:     %s %s (not pushed in a dry run)\n",
+		res.Provider, res.Request.Title, res.Request.SourceBranch, res.Request.DestinationBranch, driftLine, res.Request.Draft, res.Remote, res.Branch)
+	if res.PullRequest != nil {
+		fmt.Fprintf(&sb, "pull request: %s (already recorded; nothing would be pushed or opened)\n", pullRequestLine(*res.PullRequest))
+	}
+	if res.Drift != nil && !res.Drift.Clean() {
+		sb.WriteString("\n")
+		writeDriftReport(&sb, *res.Drift, res.Remote)
+	}
+	fmt.Fprintf(&sb, "\n%s", res.Request.Body)
+	_, err := fmt.Fprint(a.rt.Out, sb.String())
+	return err
+}
+
+func (a *app) prUnlink(ctx context.Context, id int64) error {
+	removed, err := a.svc.ClearMilestonePullRequest(ctx, id)
+	if err != nil {
+		return err
+	}
+	var view *service.PullRequestView
+	if !removed.IsZero() {
+		view = withPullRequestURL(&service.PullRequestView{
+			Provider: removed.Provider, Namespace: removed.Namespace, Repository: removed.Repository, Number: removed.Number,
+		})
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			Milestone string                   `json:"milestone"`
+			Unlinked  *service.PullRequestView `json:"unlinked"`
+		}{domain.FormatID(domain.KindMilestone, id), view})
+	}
+	if view == nil {
+		_, err = fmt.Fprintln(a.rt.Out, "nothing to unlink")
+		return err
+	}
+	_, err = fmt.Fprintf(a.rt.Out, "unlinked %s\n", pullRequestLine(*view))
+	return err
+}
+
+// withPullRequestURL fills in v's URL from its provider when it has none.
+func withPullRequestURL(v *service.PullRequestView) *service.PullRequestView {
+	if v != nil && v.URL == "" {
+		if u, ok := pr.Link(v.Provider, v.Namespace, v.Repository, v.Number); ok {
+			v.URL = u
+		}
+	}
+	return v
+}
+
+// pullRequestLine names a pull request by its URL, or by provider and number
+// when the provider has no link builder.
+func pullRequestLine(v service.PullRequestView) string {
+	if v.URL != "" {
+		return v.URL
+	}
+	return fmt.Sprintf("%s %s/%s#%d", v.Provider, v.Namespace, v.Repository, v.Number)
+}

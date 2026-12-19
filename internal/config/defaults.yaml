@@ -36,6 +36,33 @@ git:
   # refuse | sync. What to do when the local base branch is behind the
   # remote's.
   stale_base: refuse
+pr:
+  # github | bitbucket_cloud. Has no default: set it before a pull request can
+  # be opened.
+  provider: ""
+  # Open pull requests as drafts.
+  draft: true
+  # Per request.
+  timeout: 30s
+  github:
+    # Owner and repo override the repository's remote URL; set both or neither.
+    owner: ""
+    repo: ""
+    # Name of the environment variable holding the token; the secret itself
+    # never goes in settings.
+    token_env: RALPH_GITHUB_TOKEN
+  bitbucket_cloud:
+    # Workspace and repo_slug override the repository's remote URL; set both or
+    # neither.
+    workspace: ""
+    repo_slug: ""
+    # basic | bearer. basic sends the account email and an API token; bearer
+    # sends the token alone.
+    auth: basic
+    # Names of the environment variables holding the account email and the
+    # token; the secrets themselves never go in settings.
+    email_env: RALPH_BITBUCKET_EMAIL
+    token_env: RALPH_BITBUCKET_TOKEN
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph-next:receive
   # creates a new initiative's milestones and tasks. When false, the outline is
