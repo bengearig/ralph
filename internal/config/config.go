@@ -4,16 +4,22 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/names"
 )
 
+const minChunkChars = 100
+
 var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
+
+	embeddingProviders = []string{"ollama", "none"}
 )
 
 // Config is the effective configuration.
@@ -22,6 +28,37 @@ type Config struct {
 	Project ProjectConfig `koanf:"project" json:"project"`
 	Storage StorageConfig `koanf:"storage" json:"storage"`
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
+
+	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
+	Search     SearchConfig     `koanf:"search" json:"search"`
+}
+
+// SearchConfig controls search.
+type SearchConfig struct {
+	Limit int `koanf:"limit" json:"limit"`
+}
+
+// EmbeddingsConfig controls how entity text is embedded for search.
+type EmbeddingsConfig struct {
+	Provider string        `koanf:"provider" json:"provider"`
+	Timeout  time.Duration `koanf:"timeout" json:"timeout"`
+	Chunk    ChunkConfig   `koanf:"chunk" json:"chunk"`
+	Ollama   OllamaConfig  `koanf:"ollama" json:"ollama"`
+}
+
+// OllamaConfig locates the Ollama server and model used when the provider is
+// ollama.
+type OllamaConfig struct {
+	BaseURL        string `koanf:"base_url" json:"base_url"`
+	Model          string `koanf:"model" json:"model"`
+	QueryPrefix    string `koanf:"query_prefix" json:"query_prefix"`
+	DocumentPrefix string `koanf:"document_prefix" json:"document_prefix"`
+}
+
+// ChunkConfig sizes the pieces entity text is split into.
+type ChunkConfig struct {
+	MaxChars     int `koanf:"max_chars" json:"max_chars"`
+	OverlapChars int `koanf:"overlap_chars" json:"overlap_chars"`
 }
 
 // LoopConfig controls the loop.
@@ -80,6 +117,27 @@ func (c *Config) Validate() error {
 	check("log.format", c.Log.Format, logFormats)
 	if c.Loop.StallThreshold < 0 {
 		errs = append(errs, fmt.Errorf("loop.stall_threshold: %d is not valid; it must not be negative", c.Loop.StallThreshold))
+	}
+	if c.Embeddings.Chunk.MaxChars < minChunkChars {
+		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
+	}
+	if o := c.Embeddings.Chunk.OverlapChars; o < 0 || o >= c.Embeddings.Chunk.MaxChars {
+		errs = append(errs, fmt.Errorf("embeddings.chunk.overlap_chars: %d is not valid; it must be at least 0 and less than embeddings.chunk.max_chars (%d)", o, c.Embeddings.Chunk.MaxChars))
+	}
+	check("embeddings.provider", c.Embeddings.Provider, embeddingProviders)
+	if c.Embeddings.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("embeddings.timeout: %s is not valid; it must be positive", c.Embeddings.Timeout))
+	}
+	if c.Embeddings.Provider == "ollama" {
+		if u, err := url.Parse(c.Embeddings.Ollama.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("embeddings.ollama.base_url: %q is not valid; it must be an http or https URL with a host", c.Embeddings.Ollama.BaseURL))
+		}
+		if strings.TrimSpace(c.Embeddings.Ollama.Model) == "" {
+			errs = append(errs, errors.New("embeddings.ollama.model: must not be blank"))
+		}
+	}
+	if c.Search.Limit < 1 {
+		errs = append(errs, fmt.Errorf("search.limit: %d is not valid; it must be at least 1", c.Search.Limit))
 	}
 	return errors.Join(errs...)
 }

@@ -24,6 +24,7 @@ type InitiativeView struct {
 	UpdatedAt         string   `json:"updated_at"`
 	ArchivedAt        string   `json:"archived_at,omitempty"`
 	PromotedDocuments []string `json:"promoted_documents,omitempty"`
+	IndexWarning      string   `json:"index_warning,omitempty"`
 }
 
 // MilestoneView is a milestone as callers see it.
@@ -44,6 +45,7 @@ type MilestoneView struct {
 	UpdatedAt    string           `json:"updated_at"`
 	Archived     bool             `json:"archived,omitempty"`
 	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
+	IndexWarning string           `json:"index_warning,omitempty"`
 }
 
 // PullRequestView is a milestone's recorded pull request; URL is empty when it
@@ -73,6 +75,7 @@ type TaskView struct {
 	CreatedAt          string     `json:"created_at"`
 	UpdatedAt          string     `json:"updated_at"`
 	Archived           bool       `json:"archived,omitempty"`
+	IndexWarning       string     `json:"index_warning,omitempty"`
 }
 
 // NoteView is a task note as callers see it.
@@ -96,6 +99,7 @@ type DocumentView struct {
 	UpdatedAt          string `json:"updated_at"`
 	ArchivedAt         string `json:"archived_at,omitempty"`
 	Archived           bool   `json:"archived,omitempty"`
+	IndexWarning       string `json:"index_warning,omitempty"`
 }
 
 // StatusView is the project's progress across initiatives.

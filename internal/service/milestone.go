@@ -38,7 +38,8 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 		return MilestoneView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
 	}
 	var view MilestoneView
-	err := s.InTx(ctx, func(tx *Service) error {
+	var owner store.Owner
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		if err := tx.CheckInitiativeWritable(ctx, in.InitiativeID); err != nil {
 			return err
 		}
@@ -63,6 +64,11 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 		if err != nil {
 			return err
 		}
+		it := milestoneItem(m)
+		owner = it.Owner
+		if err := tx.chunk(ctx, it); err != nil {
+			return err
+		}
 		if len(in.DependsOn) > 0 {
 			if err := tx.setDependencies(ctx, m.ID, in.DependsOn); err != nil {
 				return err
@@ -71,6 +77,7 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 		view, err = tx.milestoneViewOf(ctx, m, false)
 		return err
 	})
+	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -132,7 +139,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 // 1 or invalid dependencies.
 func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatch) (MilestoneView, error) {
 	var view MilestoneView
-	err := s.InTx(ctx, func(tx *Service) error {
+	warns, err := s.inTx(ctx, func(tx *Service) error {
 		m, _, err := tx.ownMilestone(ctx, id)
 		if err != nil {
 			return err
@@ -158,6 +165,9 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		if err := tx.store.UpdateMilestone(ctx, &m); err != nil {
 			return err
 		}
+		if err := tx.chunk(ctx, milestoneItem(m)); err != nil {
+			return err
+		}
 		if p.DependsOn != nil {
 			if err := tx.setDependencies(ctx, id, *p.DependsOn); err != nil {
 				return err
@@ -166,6 +176,7 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		view, err = tx.milestoneViewOf(ctx, m, false)
 		return err
 	})
+	view.IndexWarning = warns[store.Owner{Kind: domain.KindMilestone, ID: id}]
 	return view, err
 }
 

@@ -14,3 +14,27 @@ loop:
   # Consecutive failed iterations after which a task is blocked instead of
   # returning to TODO. 0 disables the check.
   stall_threshold: 3
+embeddings:
+  # ollama | none. With none the index holds chunks without embeddings and
+  # search is keyword-only.
+  provider: ollama
+  # Per-request limit for embedding calls.
+  timeout: 30s
+  chunk:
+    # Documents are split on markdown headings, then packed up to this many
+    # characters per chunk.
+    max_chars: 2000
+    # Characters repeated between consecutive pieces of an oversized section.
+    overlap_chars: 200
+  ollama:
+    base_url: http://localhost:11434
+    model: nomic-embed-text
+    # Text prepended to search queries and to stored content before embedding.
+    # "auto" uses the prefixes the model's authors specify (none for unknown
+    # models); any other value, including "", is used as-is. Changing
+    # document_prefix makes stored embeddings stale until `ralph-next index` runs.
+    query_prefix: auto
+    document_prefix: auto
+search:
+  # Maximum results a search returns when no limit is given.
+  limit: 10

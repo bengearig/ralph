@@ -1,11 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/embed/fake"
+	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
@@ -38,6 +42,41 @@ func newService(t *testing.T, st store.Store, projectID int64) *Service {
 		t.Fatalf("New: %v", err)
 	}
 	return svc
+}
+
+// indexedEnv is a service over real SQLite with an index built from the fake
+// embedder and a small chunker.
+type indexedEnv struct {
+	svc   *Service
+	st    store.Store
+	fake  *fake.Embedder
+	log   *bytes.Buffer
+	index *search.Index
+}
+
+func newIndexedService(t *testing.T) indexedEnv {
+	t.Helper()
+	return newIndexedServiceOver(t, openTestStore(t))
+}
+
+func newIndexedServiceOver(t *testing.T, st store.Store) indexedEnv {
+	t.Helper()
+	implicit, err := store.EnsureImplicitProject(t.Context(), st, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := indexedEnv{st: st, fake: fake.New(), log: &bytes.Buffer{}}
+	env.index = &search.Index{Embedder: env.fake, Chunker: search.Chunker{MaxChars: 200, OverlapChars: 20}}
+	svc, err := New(st, Options{
+		ProjectID: implicit.Project.ID,
+		Log:       slog.New(slog.NewTextHandler(env.log, nil)),
+		Index:     env.index,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	env.svc = svc
+	return env
 }
 
 func mustCreate(t *testing.T, err error) {
