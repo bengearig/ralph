@@ -65,7 +65,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.searchCommand(), a.indexCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.searchCommand(), a.indexCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.updateCommand(),
 	)
 	a.root = root
 	return a
