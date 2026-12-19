@@ -10,6 +10,8 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -131,4 +133,57 @@ func TestOpenApp(t *testing.T) {
 			t.Errorf("project name = %q, want Custom", a.project.Project.Name)
 		}
 	})
+}
+
+func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rt, _, _ := testRuntime(t)
+	initProject(t, rt)
+	a, err := openApp(ctx, rt, globalFlags(t, rt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	ini, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Brief", Brief: "Do the work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	iniID, err := domain.ParseID(domain.KindInitiative, ini.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := a.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: iniID, Title: "Milestone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msID, err := domain.ParseID(domain.KindMilestone, ms.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := a.svc.CreateTask(ctx, service.TaskInput{MilestoneID: msID, Title: "Task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID, err := domain.ParseID(domain.KindTask, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lock, err := looplock.Acquire(looplock.Path(rt.WorkDir), "milestone "+ms.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.svc.DeleteTask(ctx, taskID, false); !errors.Is(err, looplock.ErrLoopRunning) {
+		t.Fatalf("DeleteTask while locked = %v, want ErrLoopRunning", err)
+	}
+	if _, err := a.svc.GetTask(ctx, taskID); err != nil {
+		t.Errorf("task gone after refused delete: %v", err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.svc.DeleteTask(ctx, taskID, false); err != nil {
+		t.Errorf("DeleteTask after release: %v", err)
+	}
 }
