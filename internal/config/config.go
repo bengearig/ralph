@@ -40,6 +40,18 @@ const (
 	StaleBaseSync   = "sync"
 )
 
+// Values of pr.provider.
+const (
+	PRGitHub         = "github"
+	PRBitbucketCloud = "bitbucket_cloud"
+)
+
+// Values of pr.bitbucket_cloud.auth.
+const (
+	BitbucketAuthBasic  = "basic"
+	BitbucketAuthBearer = "bearer"
+)
+
 var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
@@ -47,6 +59,8 @@ var (
 	embeddingProviders = []string{"ollama", "none"}
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
+	prProviders        = []string{PRGitHub, PRBitbucketCloud}
+	bitbucketAuths     = []string{BitbucketAuthBasic, BitbucketAuthBearer}
 )
 
 // Config is the effective configuration.
@@ -57,6 +71,7 @@ type Config struct {
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Git     GitConfig     `koanf:"git" json:"git"`
+	PR      PRConfig      `koanf:"pr" json:"pr"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
 	Steps   Steps         `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
@@ -73,6 +88,32 @@ type GitConfig struct {
 	CommitTrailer  bool   `koanf:"commit_trailer" json:"commit_trailer"`
 	Remote         string `koanf:"remote" json:"remote"`
 	StaleBase      string `koanf:"stale_base" json:"stale_base"`
+}
+
+// PRConfig controls opening pull requests.
+type PRConfig struct {
+	Provider       string               `koanf:"provider" json:"provider"`
+	Draft          bool                 `koanf:"draft" json:"draft"`
+	Timeout        time.Duration        `koanf:"timeout" json:"timeout"`
+	GitHub         GitHubConfig         `koanf:"github" json:"github"`
+	BitbucketCloud BitbucketCloudConfig `koanf:"bitbucket_cloud" json:"bitbucket_cloud"`
+}
+
+// GitHubConfig locates the GitHub repository and names the token variable.
+type GitHubConfig struct {
+	Owner    string `koanf:"owner" json:"owner"`
+	Repo     string `koanf:"repo" json:"repo"`
+	TokenEnv string `koanf:"token_env" json:"token_env"`
+}
+
+// BitbucketCloudConfig locates the Bitbucket Cloud repository and names the
+// credential variables.
+type BitbucketCloudConfig struct {
+	Workspace string `koanf:"workspace" json:"workspace"`
+	RepoSlug  string `koanf:"repo_slug" json:"repo_slug"`
+	Auth      string `koanf:"auth" json:"auth"`
+	EmailEnv  string `koanf:"email_env" json:"email_env"`
+	TokenEnv  string `koanf:"token_env" json:"token_env"`
 }
 
 // ImportConfig controls ralph import.
@@ -260,6 +301,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("git.remote: %q is not valid; it must be non-blank and contain no whitespace", c.Git.Remote))
 	}
 	check("git.stale_base", c.Git.StaleBase, staleBases)
+	errs = append(errs, c.PR.validate()...)
 	if c.Embeddings.Chunk.MaxChars < minChunkChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
 	}
@@ -300,4 +342,39 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("import.max_file_bytes: %d is not valid; it must be at least 1", c.Import.MaxFileBytes))
 	}
 	return errors.Join(errs...)
+}
+
+func (p PRConfig) validate() []error {
+	var errs []error
+	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	if p.Provider != "" && !slices.Contains(prProviders, p.Provider) {
+		bad("pr.provider: %q is not valid; allowed values: %s", p.Provider, strings.Join(prProviders, ", "))
+	}
+	if p.Timeout <= 0 {
+		bad("pr.timeout: %s is not valid; it must be positive", p.Timeout)
+	}
+	b := p.BitbucketCloud
+	if !slices.Contains(bitbucketAuths, b.Auth) {
+		bad("pr.bitbucket_cloud.auth: %q is not valid; allowed values: %s", b.Auth, strings.Join(bitbucketAuths, ", "))
+	}
+	if (strings.TrimSpace(p.GitHub.Owner) == "") != (strings.TrimSpace(p.GitHub.Repo) == "") {
+		bad("pr.github: set both pr.github.owner and pr.github.repo, or neither")
+	}
+	if (strings.TrimSpace(b.Workspace) == "") != (strings.TrimSpace(b.RepoSlug) == "") {
+		bad("pr.bitbucket_cloud: set both pr.bitbucket_cloud.workspace and pr.bitbucket_cloud.repo_slug, or neither")
+	}
+	switch p.Provider {
+	case PRGitHub:
+		if strings.TrimSpace(p.GitHub.TokenEnv) == "" {
+			bad("pr.github.token_env: must name an environment variable")
+		}
+	case PRBitbucketCloud:
+		if strings.TrimSpace(b.TokenEnv) == "" {
+			bad("pr.bitbucket_cloud.token_env: must name an environment variable")
+		}
+		if b.Auth == BitbucketAuthBasic && strings.TrimSpace(b.EmailEnv) == "" {
+			bad("pr.bitbucket_cloud.email_env: must name an environment variable")
+		}
+	}
+	return errs
 }
