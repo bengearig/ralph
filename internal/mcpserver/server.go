@@ -115,5 +115,9 @@ const forcePolicy = "Never pass force without the user's explicit approval. "
 func (t *tools) register(s *mcp.Server) error {
 	mcp.AddTool(s, &mcp.Tool{Name: "status", Annotations: readOnly("Status"),
 		Description: "Summarize progress: per initiative, its milestones with derived status and task counts. Archived initiatives are hidden unless include_archived is set."}, t.status)
-	return t.registerPlanning(s)
+	if err := t.registerPlanning(s); err != nil {
+		return err
+	}
+	t.registerTasks(s)
+	return nil
 }
