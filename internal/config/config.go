@@ -28,6 +28,7 @@ type Config struct {
 	Project ProjectConfig `koanf:"project" json:"project"`
 	Storage StorageConfig `koanf:"storage" json:"storage"`
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
+	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
@@ -59,6 +60,11 @@ type OllamaConfig struct {
 type ChunkConfig struct {
 	MaxChars     int `koanf:"max_chars" json:"max_chars"`
 	OverlapChars int `koanf:"overlap_chars" json:"overlap_chars"`
+}
+
+// ReceiveConfig controls the Receive workflow.
+type ReceiveConfig struct {
+	ConfirmOutline bool `koanf:"confirm_outline" json:"confirm_outline"`
 }
 
 // LoopConfig controls the loop.

@@ -214,7 +214,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -383,5 +383,36 @@ func TestOllamaSettings(t *testing.T) {
 	}
 	if _, err := load(t, "embeddings:\n  provider: none\n  ollama:\n    model: \"\"\n"); err != nil {
 		t.Errorf("blank model with provider none: %v", err)
+	}
+}
+
+func TestReceiveConfirmOutline(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	if err != nil || l.Config.Receive.ConfirmOutline {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = load(t, "receive:\n  confirm_outline: true\n")
+	if err != nil || !l.Config.Receive.ConfirmOutline {
+		t.Fatalf("file: %+v, %v", l, err)
+	}
+	l, err = load(t, "receive:\n  confirm_outline: false\n", "RALPH_RECEIVE__CONFIRM_OUTLINE=true")
+	if err != nil || !l.Config.Receive.ConfirmOutline {
+		t.Fatalf("env: %+v, %v", l, err)
+	}
+	if _, err = load(t, "receive:\n  confirm_outline: maybe\n"); err == nil {
+		t.Fatal("non-boolean in file: want an error")
+	}
+	if _, err = load(t, "", "RALPH_RECEIVE__CONFIRM_OUTLINE=maybe"); err == nil {
+		t.Fatal("non-boolean in env: want an error")
 	}
 }

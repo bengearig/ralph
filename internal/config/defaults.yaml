@@ -14,6 +14,11 @@ loop:
   # Consecutive failed iterations after which a task is blocked instead of
   # returning to TODO. 0 disables the check.
   stall_threshold: 3
+receive:
+  # Ask for approval, in the harness's plan mode, before /ralph-next:receive
+  # creates a new initiative's milestones and tasks. When false, the outline is
+  # created right away and then shown. Revisions always ask.
+  confirm_outline: false
 embeddings:
   # ollama | none. With none the index holds chunks without embeddings and
   # search is keyword-only.
