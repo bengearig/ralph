@@ -214,7 +214,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    provider: ollama\n    timeout: 30s\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -342,5 +342,46 @@ func TestEmbeddingsSettings(t *testing.T) {
 	_, err = load(t, "embeddings:\n  provider: openai\n  timeout: 0s\nsearch:\n  limit: 0\n")
 	if err == nil || !strings.Contains(err.Error(), "embeddings.provider") || !strings.Contains(err.Error(), "embeddings.timeout") || !strings.Contains(err.Error(), "search.limit") {
 		t.Errorf("all problems: err = %v", err)
+	}
+}
+
+func TestOllamaSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	want := OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text", QueryPrefix: "auto", DocumentPrefix: "auto"}
+	if err != nil || l.Config.Embeddings.Ollama != want {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = load(t, "", "RALPH_EMBEDDINGS__OLLAMA__MODEL=mxbai-embed-large")
+	if err != nil || l.Config.Embeddings.Ollama.Model != "mxbai-embed-large" {
+		t.Fatalf("env: %+v, %v", l, err)
+	}
+	l, err = load(t, "embeddings:\n  ollama:\n    document_prefix: \"\"\n")
+	if err != nil || l.Config.Embeddings.Ollama.DocumentPrefix != "" {
+		t.Fatalf("empty prefix: %+v, %v", l, err)
+	}
+
+	for name, tc := range map[string]struct{ file, key string }{
+		"no scheme":   {"embeddings:\n  ollama:\n    base_url: localhost:11434\n", "embeddings.ollama.base_url"},
+		"ftp":         {"embeddings:\n  ollama:\n    base_url: ftp://x\n", "embeddings.ollama.base_url"},
+		"no host":     {"embeddings:\n  ollama:\n    base_url: http://\n", "embeddings.ollama.base_url"},
+		"blank model": {"embeddings:\n  ollama:\n    model: \"  \"\n", "embeddings.ollama.model"},
+		"empty model": {"embeddings:\n  ollama:\n    model: \"\"\n", "embeddings.ollama.model"},
+	} {
+		if _, err := load(t, tc.file); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: err = %v, want mention of %s", name, err, tc.key)
+		}
+	}
+	if _, err := load(t, "embeddings:\n  provider: none\n  ollama:\n    model: \"\"\n"); err != nil {
+		t.Errorf("blank model with provider none: %v", err)
 	}
 }

@@ -26,6 +26,15 @@ embeddings:
     max_chars: 2000
     # Characters repeated between consecutive pieces of an oversized section.
     overlap_chars: 200
+  ollama:
+    base_url: http://localhost:11434
+    model: nomic-embed-text
+    # Text prepended to search queries and to stored content before embedding.
+    # "auto" uses the prefixes the model's authors specify (none for unknown
+    # models); any other value, including "", is used as-is. Changing
+    # document_prefix makes stored embeddings stale until `ralph-next index` runs.
+    query_prefix: auto
+    document_prefix: auto
 search:
   # Maximum results a search returns when no limit is given.
   limit: 10
