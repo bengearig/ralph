@@ -1,0 +1,251 @@
+package service
+
+import (
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
+)
+
+// Views are the wire shapes shared by CLI JSON output and later MCP results.
+// IDs use display form (T-12) so agents and humans quote the same strings.
+
+// ListOptions are the options shared by list operations.
+type ListOptions struct {
+	IncludeArchived bool
+}
+
+// InitiativeView is an initiative as callers see it.
+type InitiativeView struct {
+	ID                string   `json:"id"`
+	Slug              string   `json:"slug"`
+	Title             string   `json:"title"`
+	Brief             string   `json:"brief"`
+	CreatedAt         string   `json:"created_at"`
+	UpdatedAt         string   `json:"updated_at"`
+	ArchivedAt        string   `json:"archived_at,omitempty"`
+	PromotedDocuments []string `json:"promoted_documents,omitempty"`
+}
+
+// MilestoneView is a milestone as callers see it.
+type MilestoneView struct {
+	ID           string           `json:"id"`
+	InitiativeID string           `json:"initiative_id"`
+	Slug         string           `json:"slug"`
+	Title        string           `json:"title"`
+	Description  string           `json:"description"`
+	Position     int              `json:"position"`
+	Status       string           `json:"status"`
+	TaskCounts   map[string]int   `json:"task_counts"`
+	DependsOn    []string         `json:"depends_on,omitempty"`
+	Branch       string           `json:"branch,omitempty"`
+	BaseCommit   string           `json:"base_commit,omitempty"`
+	HeadCommit   string           `json:"head_commit,omitempty"`
+	CreatedAt    string           `json:"created_at"`
+	UpdatedAt    string           `json:"updated_at"`
+	Archived     bool             `json:"archived,omitempty"`
+	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
+}
+
+// PullRequestView is a milestone's recorded pull request; URL is empty when it
+// is not known.
+type PullRequestView struct {
+	Provider   string `json:"provider"`
+	Namespace  string `json:"namespace"`
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	URL        string `json:"url,omitempty"`
+}
+
+// TaskView is a task as callers see it.
+type TaskView struct {
+	ID                 string     `json:"id"`
+	MilestoneID        string     `json:"milestone_id"`
+	Title              string     `json:"title"`
+	Description        string     `json:"description"`
+	AcceptanceCriteria string     `json:"acceptance_criteria"`
+	Status             string     `json:"status"`
+	AllowedNext        []string   `json:"allowed_next"`
+	Position           int        `json:"position"`
+	FailureCount       int        `json:"failure_count"`
+	BlockedReason      string     `json:"blocked_reason,omitempty"`
+	Commit             string     `json:"commit,omitempty"`
+	Notes              []NoteView `json:"notes,omitempty"`
+	CreatedAt          string     `json:"created_at"`
+	UpdatedAt          string     `json:"updated_at"`
+	Archived           bool       `json:"archived,omitempty"`
+}
+
+// NoteView is a task note as callers see it.
+type NoteView struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+}
+
+// DocumentView is a document as callers see it; Body is set only when asked for.
+type DocumentView struct {
+	ID                 string `json:"id"`
+	InitiativeID       string `json:"initiative_id,omitempty"`
+	OriginInitiativeID string `json:"origin_initiative_id,omitempty"`
+	Kind               string `json:"kind"`
+	Slug               string `json:"slug"`
+	Title              string `json:"title"`
+	Body               string `json:"body,omitempty"`
+	CreatedAt          string `json:"created_at"`
+	UpdatedAt          string `json:"updated_at"`
+	ArchivedAt         string `json:"archived_at,omitempty"`
+	Archived           bool   `json:"archived,omitempty"`
+}
+
+// StatusView is the project's progress across initiatives.
+type StatusView struct {
+	Initiatives []InitiativeStatus `json:"initiatives"`
+}
+
+// InitiativeStatus is one initiative's progress.
+type InitiativeStatus struct {
+	ID         string          `json:"id"`
+	Title      string          `json:"title"`
+	TaskCounts map[string]int  `json:"task_counts"`
+	Milestones []MilestoneView `json:"milestones"`
+	Documents  int             `json:"documents"`
+}
+
+// DeleteView reports a delete: the target and the rows removed per kind; zero
+// counts are omitted.
+type DeleteView struct {
+	ID      string         `json:"id"`
+	Kind    string         `json:"kind"`
+	Deleted map[string]int `json:"deleted"`
+	// Dependents lists milestones outside the deleted set that depend on one inside it ("M-5 depends on M-2").
+	Dependents []string `json:"dependents,omitempty"`
+}
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func tsIfSet(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return ts(t)
+}
+
+func initiativeView(i domain.Initiative) InitiativeView {
+	return InitiativeView{
+		ID:         domain.FormatID(domain.KindInitiative, i.ID),
+		Slug:       i.Slug,
+		Title:      i.Title,
+		Brief:      i.Brief,
+		CreatedAt:  ts(i.CreatedAt),
+		UpdatedAt:  ts(i.UpdatedAt),
+		ArchivedAt: tsIfSet(i.ArchivedAt),
+	}
+}
+
+// milestoneView leaves DependsOn for the caller, which holds the dependencies.
+func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) MilestoneView {
+	counts := map[string]int{}
+	for _, t := range tasks {
+		counts[string(t.Status)]++
+	}
+	v := MilestoneView{
+		ID:           domain.FormatID(domain.KindMilestone, m.ID),
+		InitiativeID: domain.FormatID(domain.KindInitiative, m.InitiativeID),
+		Slug:         m.Slug,
+		Title:        m.Title,
+		Description:  m.Description,
+		Position:     m.Position,
+		Status:       domain.MilestoneStatus(tasks),
+		TaskCounts:   counts,
+		Branch:       m.Git.Branch,
+		BaseCommit:   m.Git.BaseCommit,
+		HeadCommit:   m.Git.HeadCommit,
+		CreatedAt:    ts(m.CreatedAt),
+		UpdatedAt:    ts(m.UpdatedAt),
+		Archived:     archived,
+	}
+	if r := m.PullRequest; !r.IsZero() {
+		v.PullRequest = &PullRequestView{Provider: r.Provider, Namespace: r.Namespace, Repository: r.Repository, Number: r.Number}
+	}
+	return v
+}
+
+func taskView(t domain.Task, notes []domain.TaskNote, archived bool) TaskView {
+	next := make([]string, 0, 4)
+	for _, s := range t.Status.AllowedNext() {
+		next = append(next, string(s))
+	}
+	v := TaskView{
+		ID:                 domain.FormatID(domain.KindTask, t.ID),
+		MilestoneID:        domain.FormatID(domain.KindMilestone, t.MilestoneID),
+		Title:              t.Title,
+		Description:        t.Description,
+		AcceptanceCriteria: t.AcceptanceCriteria,
+		Status:             string(t.Status),
+		AllowedNext:        next,
+		Position:           t.Position,
+		FailureCount:       t.FailureCount,
+		BlockedReason:      t.BlockedReason,
+		Commit:             t.Commit,
+		CreatedAt:          ts(t.CreatedAt),
+		UpdatedAt:          ts(t.UpdatedAt),
+		Archived:           archived,
+	}
+	for _, n := range notes {
+		v.Notes = append(v.Notes, NoteView{ID: domain.FormatID(domain.KindNote, n.ID), Kind: string(n.Kind), Body: n.Body, CreatedAt: ts(n.CreatedAt)})
+	}
+	return v
+}
+
+// documentView reports a document archived when it is archived itself or
+// initiativeArchived says its initiative is.
+func documentView(d domain.Document, withBody, initiativeArchived bool) DocumentView {
+	v := DocumentView{
+		ID:         domain.FormatID(domain.KindDocument, d.ID),
+		Kind:       string(d.Kind),
+		Slug:       d.Slug,
+		Title:      d.Title,
+		CreatedAt:  ts(d.CreatedAt),
+		UpdatedAt:  ts(d.UpdatedAt),
+		ArchivedAt: tsIfSet(d.ArchivedAt),
+		Archived:   !d.ArchivedAt.IsZero() || initiativeArchived,
+	}
+	if d.InitiativeID != nil {
+		v.InitiativeID = domain.FormatID(domain.KindInitiative, *d.InitiativeID)
+	}
+	if d.OriginInitiativeID != nil {
+		v.OriginInitiativeID = domain.FormatID(domain.KindInitiative, *d.OriginInitiativeID)
+	}
+	if withBody {
+		v.Body = d.Body
+	}
+	return v
+}
+
+// RepositoryView is a repository as callers see it.
+type RepositoryView struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	RemoteURL  string `json:"remote_url"`
+	BaseBranch string `json:"base_branch"`
+	Primary    bool   `json:"primary"`
+}
+
+// ProjectView is the service's project with its repositories, primary first.
+type ProjectView struct {
+	ID           string           `json:"id"`
+	Slug         string           `json:"slug"`
+	Name         string           `json:"name"`
+	Repositories []RepositoryView `json:"repositories"`
+}
+
+func repositoryView(r domain.Repository) RepositoryView {
+	return RepositoryView{
+		ID:         domain.FormatID(domain.KindRepository, r.ID),
+		Name:       r.Name,
+		RemoteURL:  r.RemoteURL,
+		BaseBranch: r.BaseBranch,
+		Primary:    r.Primary,
+	}
+}

@@ -18,6 +18,8 @@ func TestFormatID(t *testing.T) {
 		{KindInitiative, 1, "I-1"},
 		{KindDocument, 4, "D-4"},
 		{KindNote, 9, "N-9"},
+		{KindProject, 2, "P-2"},
+		{KindRepository, 5, "R-5"},
 		{Kind("other"), 2, "?-2"},
 	} {
 		if got := FormatID(tc.kind, tc.id); got != tc.want {
@@ -39,6 +41,19 @@ func TestParseID(t *testing.T) {
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("ParseID(task, %q) error = %v, want ErrInvalid", in, err)
 		}
+	}
+}
+
+func TestParseIDProjectAndRepository(t *testing.T) {
+	t.Parallel()
+	if got, err := ParseID(KindProject, "p-7"); err != nil || got != 7 {
+		t.Errorf("ParseID(project, p-7) = %d, %v; want 7", got, err)
+	}
+	if got, err := ParseID(KindRepository, "R-3"); err != nil || got != 3 {
+		t.Errorf("ParseID(repository, R-3) = %d, %v; want 3", got, err)
+	}
+	if _, err := ParseID(KindRepository, "P-3"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("ParseID(repository, P-3) error = %v, want ErrInvalid", err)
 	}
 }
 

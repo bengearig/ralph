@@ -1,0 +1,282 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+// milestoneDetail is a milestone with its tasks.
+type milestoneDetail struct {
+	service.MilestoneView
+	Tasks []service.TaskView `json:"tasks"`
+}
+
+func (b *builder) milestoneCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "milestone",
+		Short: "Manage milestones",
+	}
+	cmd.AddCommand(
+		b.milestoneCreateCommand(), b.milestoneListCommand(), b.milestoneShowCommand(),
+		b.milestoneUpdateCommand(), b.milestoneDeleteCommand(),
+	)
+	return cmd
+}
+
+func (b *builder) milestoneCreateCommand() *cobra.Command {
+	var slug, description string
+	var position int
+	var dependsOn []string
+	cmd := &cobra.Command{
+		Use:   "create <initiative> <title>",
+		Short: "Add a milestone to an initiative",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			initiative, err := parseID(domain.KindInitiative, args[0])
+			if err != nil {
+				return err
+			}
+			deps, err := parseMilestoneIDs(dependsOn)
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.CreateMilestone(ctx, service.MilestoneInput{
+					InitiativeID: initiative, Title: args[1], Slug: slug, Description: description,
+					Position: position, DependsOn: deps,
+				})
+				if err != nil {
+					return err
+				}
+				return a.writeMilestone(v)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&slug, "slug", "", "slug (default: derived from title)")
+	f.StringVar(&description, "description", "", "what this milestone delivers")
+	f.IntVar(&position, "position", 0, "order within the initiative (default: last)")
+	f.StringSliceVar(&dependsOn, "depends-on", nil, "milestones this one depends on, e.g. M-15,M-16 (repeatable)")
+	return cmd
+}
+
+func (b *builder) milestoneListCommand() *cobra.Command {
+	var initiative string
+	var archived bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List milestones with derived status",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var initiativeID int64
+			if cmd.Flags().Changed("initiative") {
+				id, err := parseID(domain.KindInitiative, initiative)
+				if err != nil {
+					return err
+				}
+				initiativeID = id
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+				if err != nil {
+					return err
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, views)
+				}
+				return writeMilestoneTable(a.rt.Out, views)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&initiative, "initiative", "", "only this initiative")
+	f.BoolVar(&archived, "archived", false, "include archived initiatives and documents, and their contents")
+	return cmd
+}
+
+func (b *builder) milestoneShowCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id>",
+		Short: "Show a milestone and its tasks",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindMilestone, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.GetMilestone(ctx, id)
+				if err != nil {
+					return err
+				}
+				tasks, err := a.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
+				if err != nil {
+					return err
+				}
+				if tasks == nil {
+					tasks = []service.TaskView{}
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, milestoneDetail{MilestoneView: v, Tasks: tasks})
+				}
+				if err := writeKeyValues(a.rt.Out, milestonePairs(v)); err != nil {
+					return err
+				}
+				if v.Description != "" {
+					if _, err := fmt.Fprintf(a.rt.Out, "\n%s\n", v.Description); err != nil {
+						return err
+					}
+				}
+				if len(tasks) == 0 {
+					return nil
+				}
+				if _, err := fmt.Fprintln(a.rt.Out, "\nTasks:"); err != nil {
+					return err
+				}
+				rows := make([][]string, len(tasks))
+				for i, t := range tasks {
+					rows[i] = []string{t.ID, fmt.Sprint(t.Position), t.Status, t.Title}
+				}
+				return writeTable(a.rt.Out, []string{"ID", "POS", "STATUS", "TITLE"}, rows)
+			})
+		},
+	}
+}
+
+func (b *builder) milestoneUpdateCommand() *cobra.Command {
+	var title, description string
+	var position int
+	var dependsOn []string
+	var noDependsOn bool
+	cmd := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Edit a milestone",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindMilestone, args[0])
+			if err != nil {
+				return err
+			}
+			f := cmd.Flags()
+			var patch service.MilestonePatch
+			if f.Changed("title") {
+				patch.Title = &title
+			}
+			if f.Changed("description") {
+				patch.Description = &description
+			}
+			if f.Changed("position") {
+				patch.Position = &position
+			}
+			if f.Changed("depends-on") && noDependsOn {
+				return fmt.Errorf("%w: --depends-on and --no-depends-on cannot be used together", domain.ErrInvalid)
+			}
+			if f.Changed("depends-on") || noDependsOn {
+				deps, err := parseMilestoneIDs(dependsOn)
+				if err != nil {
+					return err
+				}
+				if deps == nil {
+					deps = []int64{}
+				}
+				patch.DependsOn = &deps
+			}
+			if patch == (service.MilestonePatch{}) {
+				return fmt.Errorf("%w: pass at least one of --title, --description, --position, --depends-on or --no-depends-on",
+					domain.ErrInvalid)
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.UpdateMilestone(ctx, id, patch)
+				if err != nil {
+					return err
+				}
+				return a.writeMilestone(v)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&title, "title", "", "new title")
+	f.StringVar(&description, "description", "", "new description")
+	f.IntVar(&position, "position", 0, "new position")
+	f.StringSliceVar(&dependsOn, "depends-on", nil, "replace the milestones this one depends on, e.g. M-15,M-16 (repeatable)")
+	f.BoolVar(&noDependsOn, "no-depends-on", false, "remove all dependencies")
+	return cmd
+}
+
+func (b *builder) milestoneDeleteCommand() *cobra.Command {
+	var opts deleteOptions
+	cmd := &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete a milestone; with --force its tasks go too",
+		Long: "Delete a milestone. Without --force it must have no tasks; with --force its tasks and their notes are deleted too.\n\n" +
+			"To drop work you may want back, prefer \"task status <id> CANCELLED\"; delete is for mistakes.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindMilestone, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return runDelete(ctx, a, domain.KindMilestone, id, opts, a.svc.DeleteMilestone)
+			})
+		},
+	}
+	opts.addFlags(cmd.Flags())
+	return cmd
+}
+
+// parseMilestoneIDs parses milestone IDs, ignoring blank entries.
+func parseMilestoneIDs(items []string) ([]int64, error) {
+	var ids []int64
+	for _, item := range items {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		id, err := parseID(domain.KindMilestone, item)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func milestonePairs(v service.MilestoneView) []keyValue {
+	pairs := []keyValue{
+		{"ID", v.ID}, {"Initiative", v.InitiativeID}, {"Title", v.Title}, {"Slug", v.Slug},
+		{"Position", fmt.Sprint(v.Position)}, {"Status", v.Status},
+		{"Tasks", orNone(formatCounts(v.TaskCounts))},
+	}
+	if len(v.DependsOn) > 0 {
+		pairs = append(pairs, keyValue{"Depends on", strings.Join(v.DependsOn, ", ")})
+	}
+	if v.Branch != "" {
+		pairs = append(pairs, keyValue{"Branch", v.Branch})
+	}
+	if v.Archived {
+		pairs = append(pairs, keyValue{"Archived", "yes"})
+	}
+	return pairs
+}
+
+func (a *app) writeMilestone(v service.MilestoneView) error {
+	if a.json {
+		return writeJSON(a.rt.Out, v)
+	}
+	return writeKeyValues(a.rt.Out, milestonePairs(v))
+}
+
+func writeMilestoneTable(w io.Writer, views []service.MilestoneView) error {
+	rows := make([][]string, len(views))
+	for i, v := range views {
+		rows[i] = []string{v.ID, v.InitiativeID, fmt.Sprint(v.Position), v.Status, strings.Join(v.DependsOn, ","), v.Title}
+	}
+	return writeTable(w, []string{"ID", "INITIATIVE", "POS", "STATUS", "DEPENDS ON", "TITLE"}, rows)
+}

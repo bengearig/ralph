@@ -9,7 +9,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 )
 
-func (a *app) configCommand() *cobra.Command {
+func (a *builder) configCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Inspect how configuration is resolved",
@@ -19,7 +19,7 @@ func (a *app) configCommand() *cobra.Command {
 }
 
 // loadLogged loads configuration and logs how many layers contributed.
-func (a *app) loadLogged() (*config.Loaded, error) {
+func (a *builder) loadLogged() (*config.Loaded, error) {
 	loaded, err := a.load()
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func (a *app) loadLogged() (*config.Loaded, error) {
 	return loaded, nil
 }
 
-func (a *app) configPathCommand() *cobra.Command {
+func (a *builder) configPathCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "path",
 		Short: "List the configuration layers and whether each is present",
@@ -70,7 +70,7 @@ func (a *app) configPathCommand() *cobra.Command {
 	}
 }
 
-func (a *app) configShowCommand() *cobra.Command {
+func (a *builder) configShowCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
 		Short: "Print the effective configuration",

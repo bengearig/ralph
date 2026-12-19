@@ -1,0 +1,143 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// The own* methods load a row and return store.ErrNotFound when it belongs to
+// another project, so a row's existence is never revealed.
+
+func (s *Service) ownInitiative(ctx context.Context, id int64) (domain.Initiative, error) {
+	i, err := s.store.GetInitiative(ctx, id)
+	if err != nil {
+		return domain.Initiative{}, err
+	}
+	if i.ProjectID != s.projectID {
+		return domain.Initiative{}, store.ErrNotFound
+	}
+	return i, nil
+}
+
+func (s *Service) ownMilestone(ctx context.Context, id int64) (domain.Milestone, domain.Initiative, error) {
+	m, err := s.store.GetMilestone(ctx, id)
+	if err != nil {
+		return domain.Milestone{}, domain.Initiative{}, err
+	}
+	i, err := s.ownInitiative(ctx, m.InitiativeID)
+	if err != nil {
+		return domain.Milestone{}, domain.Initiative{}, err
+	}
+	return m, i, nil
+}
+
+func (s *Service) ownTask(ctx context.Context, id int64) (domain.Task, domain.Milestone, domain.Initiative, error) {
+	t, err := s.store.GetTask(ctx, id)
+	if err != nil {
+		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, err
+	}
+	m, i, err := s.ownMilestone(ctx, t.MilestoneID)
+	if err != nil {
+		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, err
+	}
+	return t, m, i, nil
+}
+
+func (s *Service) ownDocument(ctx context.Context, id int64) (domain.Document, error) {
+	d, err := s.store.GetDocument(ctx, id)
+	if err != nil {
+		return domain.Document{}, err
+	}
+	if d.ProjectID != s.projectID {
+		return domain.Document{}, store.ErrNotFound
+	}
+	return d, nil
+}
+
+func (s *Service) ownNote(ctx context.Context, id int64) (domain.TaskNote, domain.Task, error) {
+	n, err := s.store.GetTaskNote(ctx, id)
+	if err != nil {
+		return domain.TaskNote{}, domain.Task{}, err
+	}
+	t, _, _, err := s.ownTask(ctx, n.TaskID)
+	if err != nil {
+		return domain.TaskNote{}, domain.Task{}, err
+	}
+	return n, t, nil
+}
+
+// requireWritable returns ErrArchived when the row is archived or sits under
+// an archived initiative. A document is also refused when it is archived
+// itself.
+func (s *Service) requireWritable(ctx context.Context, kind domain.Kind, id int64) error {
+	switch kind {
+	case domain.KindInitiative:
+		return s.initiativeWritable(ctx, id)
+	case domain.KindMilestone:
+		m, err := s.store.GetMilestone(ctx, id)
+		if err != nil {
+			return err
+		}
+		return s.initiativeWritable(ctx, m.InitiativeID)
+	case domain.KindTask:
+		t, err := s.store.GetTask(ctx, id)
+		if err != nil {
+			return err
+		}
+		return s.requireWritable(ctx, domain.KindMilestone, t.MilestoneID)
+	case domain.KindNote:
+		n, err := s.store.GetTaskNote(ctx, id)
+		if err != nil {
+			return err
+		}
+		return s.requireWritable(ctx, domain.KindTask, n.TaskID)
+	case domain.KindDocument:
+		d, err := s.store.GetDocument(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !d.ArchivedAt.IsZero() {
+			what := domain.FormatID(domain.KindDocument, d.ID)
+			return &archivedError{fmt.Sprintf("%s is archived; unarchive it first (%s doc unarchive %s)", what, names.Binary, what)}
+		}
+		if d.InitiativeID != nil {
+			return s.initiativeWritable(ctx, *d.InitiativeID)
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: cannot check whether a %s is archived", domain.ErrInvalid, kind)
+}
+
+func (s *Service) initiativeWritable(ctx context.Context, id int64) error {
+	i, err := s.store.GetInitiative(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !i.ArchivedAt.IsZero() {
+		what := domain.FormatID(domain.KindInitiative, id)
+		return &archivedError{fmt.Sprintf("%s is archived; unarchive it first (%s initiative unarchive %s)", what, names.Binary, what)}
+	}
+	return nil
+}
+
+// CheckInitiativeWritable returns an error wrapping ErrArchived when the
+// initiative is archived, so callers can fail before a multi-step write.
+func (s *Service) CheckInitiativeWritable(ctx context.Context, id int64) error {
+	if _, err := s.ownInitiative(ctx, id); err != nil {
+		return err
+	}
+	return s.requireWritable(ctx, domain.KindInitiative, id)
+}
+
+// CheckMilestoneWritable returns an error wrapping ErrArchived when the
+// milestone's initiative is archived.
+func (s *Service) CheckMilestoneWritable(ctx context.Context, id int64) error {
+	if _, _, err := s.ownMilestone(ctx, id); err != nil {
+		return err
+	}
+	return s.requireWritable(ctx, domain.KindMilestone, id)
+}

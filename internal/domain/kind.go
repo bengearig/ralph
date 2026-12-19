@@ -16,6 +16,8 @@ const (
 	KindTask       Kind = "task"
 	KindDocument   Kind = "document"
 	KindNote       Kind = "note"
+	KindProject    Kind = "project"
+	KindRepository Kind = "repository"
 )
 
 // Prefix returns the display ID prefix of k, or "?" for an unknown kind.
@@ -31,6 +33,10 @@ func (k Kind) Prefix() string {
 		return "D"
 	case KindNote:
 		return "N"
+	case KindProject:
+		return "P"
+	case KindRepository:
+		return "R"
 	}
 	return "?"
 }

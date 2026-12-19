@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
@@ -25,9 +26,11 @@ type Runtime struct {
 	WorkDir string
 	// ConfigDir returns the user configuration directory.
 	ConfigDir func() (string, error)
+	// IsTerminal reports whether r is an interactive terminal; nil checks for a character device.
+	IsTerminal func(r io.Reader) bool
 }
 
-type app struct {
+type builder struct {
 	rt     Runtime
 	root   *cobra.Command
 	log    *slog.Logger
@@ -36,11 +39,11 @@ type app struct {
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
 func Execute(ctx context.Context, rt Runtime, args []string) error {
-	return newApp(rt).execute(ctx, args)
+	return newBuilder(rt).execute(ctx, args)
 }
 
-func newApp(rt Runtime) *app {
-	a := &app{rt: rt}
+func newBuilder(rt Runtime) *builder {
+	a := &builder{rt: rt}
 	a.log = slog.New(slog.NewTextHandler(rt.Err, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	root := &cobra.Command{
@@ -58,12 +61,15 @@ func newApp(rt Runtime) *app {
 	f.String("log-level", "", "log level: debug, info, warn, or error")
 	f.Bool("json", false, "write results as JSON")
 
-	root.AddCommand(a.versionCommand(), a.configCommand())
+	root.AddCommand(
+		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.milestoneCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.projectCommand(),
+	)
 	a.root = root
 	return a
 }
 
-func (a *app) execute(ctx context.Context, args []string) error {
+func (a *builder) execute(ctx context.Context, args []string) error {
 	a.root.SetArgs(args)
 	err := a.root.ExecuteContext(ctx)
 	if err != nil && errors.Is(err, context.Canceled) {
@@ -73,7 +79,7 @@ func (a *app) execute(ctx context.Context, args []string) error {
 }
 
 // load reads the configuration once per run and builds the logger from it.
-func (a *app) load() (*config.Loaded, error) {
+func (a *builder) load() (*config.Loaded, error) {
 	if a.loaded != nil {
 		return a.loaded, nil
 	}
@@ -85,6 +91,17 @@ func (a *app) load() (*config.Loaded, error) {
 	if projectDir == "" {
 		projectDir = a.rt.WorkDir
 	}
+	loaded, err := loadConfig(a.rt, projectDir, flags)
+	if err != nil {
+		return nil, err
+	}
+	a.loaded = loaded
+	a.log = newLogger(a.rt.Err, loaded.Config.Log)
+	return loaded, nil
+}
+
+// loadConfig merges every configuration layer for projectDir.
+func loadConfig(rt Runtime, projectDir string, flags *pflag.FlagSet) (*config.Loaded, error) {
 	extra, err := flags.GetString("config")
 	if err != nil {
 		return nil, err
@@ -92,23 +109,17 @@ func (a *app) load() (*config.Loaded, error) {
 	src := config.Sources{
 		ProjectFile: config.ProjectPath(projectDir),
 		ExtraFile:   extra,
-		Environ:     a.rt.Environ,
+		Environ:     rt.Environ,
 		Flags:       flags,
 	}
-	if a.rt.ConfigDir != nil {
-		dir, err := a.rt.ConfigDir()
+	if rt.ConfigDir != nil {
+		dir, err := rt.ConfigDir()
 		if err != nil {
 			return nil, fmt.Errorf("locating user config directory: %w", err)
 		}
 		src.GlobalFile = config.GlobalPath(dir)
 	}
-	loaded, err := config.Load(src)
-	if err != nil {
-		return nil, err
-	}
-	a.loaded = loaded
-	a.log = newLogger(a.rt.Err, loaded.Config.Log)
-	return loaded, nil
+	return config.Load(src)
 }
 
 func newLogger(w io.Writer, c config.LogConfig) *slog.Logger {
