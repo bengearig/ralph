@@ -222,3 +222,30 @@ func documentView(d domain.Document, withBody, initiativeArchived bool) Document
 	}
 	return v
 }
+
+// RepositoryView is a repository as callers see it.
+type RepositoryView struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	RemoteURL  string `json:"remote_url"`
+	BaseBranch string `json:"base_branch"`
+	Primary    bool   `json:"primary"`
+}
+
+// ProjectView is the service's project with its repositories, primary first.
+type ProjectView struct {
+	ID           string           `json:"id"`
+	Slug         string           `json:"slug"`
+	Name         string           `json:"name"`
+	Repositories []RepositoryView `json:"repositories"`
+}
+
+func repositoryView(r domain.Repository) RepositoryView {
+	return RepositoryView{
+		ID:         domain.FormatID(domain.KindRepository, r.ID),
+		Name:       r.Name,
+		RemoteURL:  r.RemoteURL,
+		BaseBranch: r.BaseBranch,
+		Primary:    r.Primary,
+	}
+}
