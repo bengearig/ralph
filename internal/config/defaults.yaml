@@ -11,9 +11,16 @@ project:
   # Name of the project. Empty means the base name of the project directory.
   name: ""
 loop:
+  # Hard cap on iterations in one loop run.
+  max_iterations: 50
   # Consecutive failed iterations after which a task is blocked instead of
   # returning to TODO. 0 disables the check.
   stall_threshold: 3
+  # Commit after each completed task.
+  commit_per_task: true
+  # Path to a custom iteration prompt template; empty uses the built-in one. A
+  # relative path is taken from the project directory.
+  prompt_template: ""
 git:
   # Go text/template for a milestone's branch name, with .Initiative and
   # .Milestone, each having .ID, .Slug and .Title.
@@ -62,6 +69,23 @@ harness:
   # Name of the agent harness ralph installs into projects and drives. The
   # registered harnesses are listed by the commands that use this setting.
   default: claude_code
+  claude_code:
+    # The claude executable.
+    binary: claude
+    # Empty uses the harness's own default model.
+    model: ""
+    # Passed as --permission-mode to headless loop runs.
+    permission_mode: auto
+    # Spending cap per loop iteration in USD, passed as --max-budget-usd.
+    # 0 means no cap.
+    max_budget_usd: 0
+    # Appended verbatim to every invocation.
+    extra_args: []
+# Per-step overrides. Empty values inherit from the harness section.
+steps:
+  loop:
+    harness: ""
+    model: ""
 init:
   # auto | manual. auto brings ralph's integration files up to date by itself
   # when a newer ralph needs it; manual only warns and leaves init to you.

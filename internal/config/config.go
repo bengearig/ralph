@@ -23,6 +23,17 @@ const (
 	InitUpdateManual = "manual"
 )
 
+// HarnessClaudeCode names the Claude Code harness.
+const HarnessClaudeCode = "claude_code"
+
+// Step is a phase of the workflow that can run on its own harness and model.
+type Step string
+
+// Steps that can be configured.
+const (
+	StepLoop Step = "loop"
+)
+
 // Values of git.stale_base.
 const (
 	StaleBaseRefuse = "refuse"
@@ -47,6 +58,7 @@ type Config struct {
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Git     GitConfig     `koanf:"git" json:"git"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
+	Steps   Steps         `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
 	Import  ImportConfig  `koanf:"import" json:"import"`
 
@@ -70,7 +82,67 @@ type ImportConfig struct {
 
 // HarnessConfig selects the agent harness.
 type HarnessConfig struct {
-	Default string `koanf:"default" json:"default"`
+	Default    string           `koanf:"default" json:"default"`
+	ClaudeCode ClaudeCodeConfig `koanf:"claude_code" json:"claude_code"`
+}
+
+// ClaudeCodeConfig controls the Claude Code harness.
+type ClaudeCodeConfig struct {
+	Binary         string   `koanf:"binary" json:"binary"`
+	Model          string   `koanf:"model" json:"model"`
+	PermissionMode string   `koanf:"permission_mode" json:"permission_mode"`
+	MaxBudgetUSD   float64  `koanf:"max_budget_usd" json:"max_budget_usd"`
+	ExtraArgs      []string `koanf:"extra_args" json:"extra_args"`
+}
+
+// Steps holds the per-step harness and model overrides.
+type Steps struct {
+	Loop StepConfig `koanf:"loop" json:"loop"`
+}
+
+// StepConfig overrides the harness and model for one step; empty values
+// inherit.
+type StepConfig struct {
+	Harness string `koanf:"harness" json:"harness"`
+	Model   string `koanf:"model" json:"model"`
+}
+
+// Step returns the overrides configured for step.
+func (s Steps) Step(step Step) (StepConfig, error) {
+	switch step {
+	case StepLoop:
+		return s.Loop, nil
+	}
+	return StepConfig{}, fmt.Errorf("unknown step %q", step)
+}
+
+// StepResolution is the effective harness and model for a step.
+type StepResolution struct {
+	Step    Step   `json:"step"`
+	Harness string `json:"harness"`
+	Model   string `json:"model,omitempty"`
+}
+
+// ResolveStep applies the step's overrides on top of harness.default and the
+// resolved harness's own model.
+func (c *Config) ResolveStep(step Step) (StepResolution, error) {
+	sc, err := c.Steps.Step(step)
+	if err != nil {
+		return StepResolution{}, err
+	}
+	r := StepResolution{Step: step, Harness: sc.Harness, Model: sc.Model}
+	if r.Harness == "" {
+		r.Harness = c.Harness.Default
+	}
+	if r.Model == "" {
+		switch r.Harness {
+		case HarnessClaudeCode:
+			r.Model = c.Harness.ClaudeCode.Model
+		default:
+			return StepResolution{}, fmt.Errorf("unknown harness %q", r.Harness)
+		}
+	}
+	return r, nil
 }
 
 // InitConfig controls ralph init.
@@ -114,7 +186,10 @@ type ReceiveConfig struct {
 
 // LoopConfig controls the loop.
 type LoopConfig struct {
-	StallThreshold int `koanf:"stall_threshold" json:"stall_threshold"`
+	MaxIterations  int    `koanf:"max_iterations" json:"max_iterations"`
+	StallThreshold int    `koanf:"stall_threshold" json:"stall_threshold"`
+	CommitPerTask  bool   `koanf:"commit_per_task" json:"commit_per_task"`
+	PromptTemplate string `koanf:"prompt_template" json:"prompt_template"`
 }
 
 // ProjectConfig names the project.
@@ -169,6 +244,9 @@ func (c *Config) Validate() error {
 	if c.Loop.StallThreshold < 0 {
 		errs = append(errs, fmt.Errorf("loop.stall_threshold: %d is not valid; it must not be negative", c.Loop.StallThreshold))
 	}
+	if c.Loop.MaxIterations < 1 {
+		errs = append(errs, fmt.Errorf("loop.max_iterations: %d is not valid; it must be at least 1", c.Loop.MaxIterations))
+	}
 	checkTemplate := func(key, value string) {
 		if strings.TrimSpace(value) == "" {
 			errs = append(errs, fmt.Errorf("%s: must not be blank", key))
@@ -202,6 +280,12 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Harness.Default) == "" {
 		errs = append(errs, errors.New("harness.default: must not be blank"))
+	}
+	if strings.TrimSpace(c.Harness.ClaudeCode.Binary) == "" {
+		errs = append(errs, errors.New("harness.claude_code.binary: must not be blank"))
+	}
+	if c.Harness.ClaudeCode.MaxBudgetUSD < 0 {
+		errs = append(errs, fmt.Errorf("harness.claude_code.max_budget_usd: %g is not valid; it must not be negative", c.Harness.ClaudeCode.MaxBudgetUSD))
 	}
 	check("init.update", c.Init.Update, initUpdates)
 	for _, p := range c.Init.Ignore {
