@@ -20,6 +20,7 @@ type Service struct {
 	stallThreshold int
 	loopGuard      func(ctx context.Context, action, target string, milestoneIDs []int64) error
 	index          *search.Index
+	searchLimit    int
 	// embeds is set on a Service bound to a transaction; the outermost
 	// operation drains it after its commit.
 	embeds *embedQueue
@@ -39,6 +40,9 @@ type Options struct {
 	LoopGuard func(ctx context.Context, action, target string, milestoneIDs []int64) error
 	// Index chunks and embeds text on every write; nil turns indexing off.
 	Index *search.Index
+	// SearchLimit is the number of hits a search returns when it names no
+	// limit; zero means 10.
+	SearchLimit int
 }
 
 // New returns a Service for opts.ProjectID. It returns an error wrapping
@@ -58,6 +62,7 @@ func New(st store.Store, opts Options) (*Service, error) {
 		stallThreshold: opts.StallThreshold,
 		loopGuard:      opts.LoopGuard,
 		index:          opts.Index,
+		searchLimit:    opts.SearchLimit,
 	}, nil
 }
 
