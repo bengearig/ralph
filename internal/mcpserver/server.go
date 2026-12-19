@@ -119,5 +119,6 @@ func (t *tools) register(s *mcp.Server) error {
 		return err
 	}
 	t.registerTasks(s)
+	t.registerKnowledge(s)
 	return nil
 }
