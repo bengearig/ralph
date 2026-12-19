@@ -1,0 +1,213 @@
+// Package store defines the persistence port every store adapter implements.
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
+)
+
+var (
+	// ErrNotFound is returned when a row, or a parent a create refers to, does
+	// not exist, and by GetMeta when the key is absent.
+	ErrNotFound = errors.New("not found")
+
+	// ErrConflict is returned when a write would break a uniqueness scope (a
+	// slug, a repository name, a stable ID) or a deletion guard (a primary
+	// repository, or one a milestone references).
+	ErrConflict = errors.New("conflict")
+)
+
+// InitiativeFilter selects initiatives. ProjectID is required and non-zero.
+type InitiativeFilter struct {
+	ProjectID int64
+	// ExcludeArchived drops archived initiatives.
+	ExcludeArchived bool
+}
+
+// MilestoneFilter selects milestones. ProjectID is required and non-zero.
+type MilestoneFilter struct {
+	ProjectID int64
+	// InitiativeID zero means every initiative of the project.
+	InitiativeID int64
+	// ExcludeArchived drops milestones of archived initiatives.
+	ExcludeArchived bool
+}
+
+// TaskFilter selects tasks. ProjectID is required and non-zero.
+type TaskFilter struct {
+	ProjectID int64
+	// InitiativeID zero means every initiative of the project.
+	InitiativeID int64
+	// MilestoneID zero means every milestone.
+	MilestoneID int64
+	// Statuses, when non-empty, keeps only tasks in one of these statuses.
+	Statuses []domain.Status
+	// ExcludeArchived drops tasks of archived initiatives.
+	ExcludeArchived bool
+}
+
+// DocumentFilter selects documents. ProjectID is required and non-zero.
+type DocumentFilter struct {
+	ProjectID int64
+	// InitiativeID, when non-zero and ProjectOnly is false, selects that
+	// initiative's documents.
+	InitiativeID int64
+	// ProjectOnly selects project-wide documents.
+	ProjectOnly bool
+	// Kind zero means any kind.
+	Kind domain.DocKind
+	// ExcludeArchived drops archived documents and documents of archived
+	// initiatives.
+	ExcludeArchived bool
+}
+
+// Store is the persistence port. Unless stated otherwise: a create validates
+// the entity first (a failure wraps domain.ErrInvalid and writes nothing), sets
+// ID, CreatedAt and UpdatedAt from the store clock in UTC, fills an empty
+// StableID, updates the struct passed in, returns ErrNotFound for a missing
+// parent and ErrConflict for a duplicate within a uniqueness scope; an update or
+// setter on a missing row returns ErrNotFound; every list filter needs a
+// non-zero ProjectID, else the error wraps domain.ErrInvalid. Times read back
+// are UTC with nanosecond precision. An adapter is safe for use from several
+// processes on one database.
+type Store interface {
+	// CreateProject stores a project. The slug is unique in the database.
+	CreateProject(ctx context.Context, p *domain.Project) error
+	// GetProject returns the project with the ID.
+	GetProject(ctx context.Context, id int64) (domain.Project, error)
+	// GetProjectBySlug returns the project with the slug.
+	GetProjectBySlug(ctx context.Context, slug string) (domain.Project, error)
+	// ListProjects returns every project in ascending ID order.
+	ListProjects(ctx context.Context) ([]domain.Project, error)
+
+	// CreateRepository binds a repository to a project; the name is unique in
+	// the project. The first repository of a project is stored as primary
+	// whatever its flag says; creating a primary clears the previous one in the
+	// same transaction.
+	CreateRepository(ctx context.Context, r *domain.Repository) error
+	// GetRepository returns the repository with the ID.
+	GetRepository(ctx context.Context, id int64) (domain.Repository, error)
+	// ListRepositories returns a project's repositories in ascending ID order.
+	ListRepositories(ctx context.Context, projectID int64) ([]domain.Repository, error)
+	// UpdateRepository writes the name, remote URL and base branch, and sets
+	// UpdatedAt. It never changes the ID, StableID, CreatedAt or project.
+	UpdateRepository(ctx context.Context, r *domain.Repository) error
+	// SetPrimaryRepository makes the repository its project's primary and
+	// clears the previous primary in the same transaction.
+	SetPrimaryRepository(ctx context.Context, id int64) error
+	// DeleteRepository deletes a repository. It returns ErrConflict when a
+	// milestone references the repository or it is the project's primary.
+	DeleteRepository(ctx context.Context, id int64) error
+
+	// CreateInitiative stores an initiative; the slug is unique in the project.
+	CreateInitiative(ctx context.Context, i *domain.Initiative) error
+	// GetInitiative returns the initiative with the ID.
+	GetInitiative(ctx context.Context, id int64) (domain.Initiative, error)
+	// ListInitiatives returns the filtered initiatives in ascending ID order.
+	ListInitiatives(ctx context.Context, f InitiativeFilter) ([]domain.Initiative, error)
+	// UpdateInitiative writes the slug, title and brief, and sets UpdatedAt.
+	UpdateInitiative(ctx context.Context, i *domain.Initiative) error
+	// SetInitiativeArchived sets the archive time; a zero time clears it.
+	// UpdatedAt is unchanged.
+	SetInitiativeArchived(ctx context.Context, id int64, at time.Time) error
+	// DeleteInitiative deletes the initiative with its milestones, tasks, notes
+	// and initiative documents. A project-wide document whose origin is this
+	// initiative keeps existing with the origin cleared. Guards belong to the
+	// service layer.
+	DeleteInitiative(ctx context.Context, id int64) error
+
+	// CreateMilestone stores a milestone; the slug is unique in the initiative.
+	// A set RepositoryID must belong to the initiative's project, else the error
+	// wraps domain.ErrInvalid.
+	CreateMilestone(ctx context.Context, m *domain.Milestone) error
+	// GetMilestone returns the milestone with the ID.
+	GetMilestone(ctx context.Context, id int64) (domain.Milestone, error)
+	// ListMilestones returns the filtered milestones ordered by initiative ID,
+	// position, then ID.
+	ListMilestones(ctx context.Context, f MilestoneFilter) ([]domain.Milestone, error)
+	// UpdateMilestone writes the repository, slug, title, description and
+	// position, and sets UpdatedAt. It never changes the git or pull request
+	// record.
+	UpdateMilestone(ctx context.Context, m *domain.Milestone) error
+	// SetMilestoneGit records the milestone's git state. UpdatedAt is unchanged.
+	SetMilestoneGit(ctx context.Context, id int64, g domain.MilestoneGit) error
+	// SetMilestonePullRequest records the pull request; a zero record clears
+	// it. UpdatedAt is unchanged.
+	SetMilestonePullRequest(ctx context.Context, id int64, rec domain.PullRequestRecord) error
+	// DeleteMilestone deletes the milestone with its tasks, notes and
+	// dependency edges in both directions.
+	DeleteMilestone(ctx context.Context, id int64) error
+	// SetMilestoneDependencies replaces the whole set of milestones this one
+	// depends on; an empty slice clears it and duplicates are stored once. A
+	// self-dependency wraps domain.ErrInvalid; a missing milestone on either
+	// side returns ErrNotFound. Cycles are the service's concern.
+	SetMilestoneDependencies(ctx context.Context, milestoneID int64, dependsOn []int64) error
+	// ListMilestoneDependencies maps each dependent milestone to the milestones
+	// it depends on, ascending, for the milestones of one initiative, or of the
+	// whole project when initiativeID is 0.
+	ListMilestoneDependencies(ctx context.Context, projectID, initiativeID int64) (map[int64][]int64, error)
+	// ListDependents returns the milestones that depend on the milestone, in
+	// ascending order.
+	ListDependents(ctx context.Context, milestoneID int64) ([]int64, error)
+
+	// CreateTask stores a task under its milestone.
+	CreateTask(ctx context.Context, t *domain.Task) error
+	// GetTask returns the task with the ID.
+	GetTask(ctx context.Context, id int64) (domain.Task, error)
+	// ListTasks returns the filtered tasks ordered by initiative ID, milestone
+	// position, task position, then ID.
+	ListTasks(ctx context.Context, f TaskFilter) ([]domain.Task, error)
+	// UpdateTask writes the title, description, acceptance criteria, status,
+	// position, failure count and blocked reason, and sets UpdatedAt. It never
+	// changes the commit.
+	UpdateTask(ctx context.Context, t *domain.Task) error
+	// SetTaskCommit records the task's commit hash. UpdatedAt is unchanged.
+	SetTaskCommit(ctx context.Context, id int64, hash string) error
+	// DeleteTask deletes the task with its notes.
+	DeleteTask(ctx context.Context, id int64) error
+	// AddTaskNote stores a note under its task.
+	AddTaskNote(ctx context.Context, n *domain.TaskNote) error
+	// GetTaskNote returns the note with the ID.
+	GetTaskNote(ctx context.Context, id int64) (domain.TaskNote, error)
+	// ListTaskNotes returns a task's notes in ascending ID order.
+	ListTaskNotes(ctx context.Context, taskID int64) ([]domain.TaskNote, error)
+	// DeleteTaskNote deletes the note.
+	DeleteTaskNote(ctx context.Context, id int64) error
+
+	// CreateDocument stores a document. The slug is unique within its scope: the
+	// project for a project-wide document, the initiative for an initiative
+	// document.
+	CreateDocument(ctx context.Context, d *domain.Document) error
+	// GetDocument returns the document with the ID.
+	GetDocument(ctx context.Context, id int64) (domain.Document, error)
+	// ListDocuments returns the filtered documents in ascending ID order.
+	ListDocuments(ctx context.Context, f DocumentFilter) ([]domain.Document, error)
+	// UpdateDocument writes the kind, slug, title and body, and sets UpdatedAt.
+	UpdateDocument(ctx context.Context, d *domain.Document) error
+	// SetDocumentArchived sets the archive time; a zero time clears it.
+	// UpdatedAt is unchanged.
+	SetDocumentArchived(ctx context.Context, id int64, at time.Time) error
+	// SetDocumentScope moves the document to the initiative, or project-wide
+	// when initiativeID is nil, with the given origin initiative, and sets the
+	// slug when it is not empty. It bumps UpdatedAt and returns ErrConflict when
+	// the slug is taken in the new scope.
+	SetDocumentScope(ctx context.Context, id int64, initiativeID, originInitiativeID *int64, slug string) error
+	// DeleteDocument deletes the document.
+	DeleteDocument(ctx context.Context, id int64) error
+
+	// GetMeta returns the metadata value, or ErrNotFound when the key is absent.
+	GetMeta(ctx context.Context, key string) (string, error)
+	// SetMetaIfAbsent keeps the value only when the key has none and returns the
+	// value now kept. It is safe when several processes race on one database.
+	SetMetaIfAbsent(ctx context.Context, key, value string) (string, error)
+
+	// InTx runs fn atomically with a Store bound to the transaction: it commits
+	// when fn returns nil and rolls back when fn returns an error, returning that
+	// error. A nested InTx joins the outer transaction.
+	InTx(ctx context.Context, fn func(Store) error) error
+	// Close releases the store. Closing inside a transaction is an error.
+	Close() error
+}
