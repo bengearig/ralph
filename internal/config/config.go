@@ -4,8 +4,11 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/bengearig/ralph/internal/names"
 )
 
 var (
@@ -15,7 +18,27 @@ var (
 
 // Config is the effective configuration.
 type Config struct {
-	Log LogConfig `koanf:"log" json:"log"`
+	Log     LogConfig     `koanf:"log" json:"log"`
+	Storage StorageConfig `koanf:"storage" json:"storage"`
+}
+
+// StorageConfig locates the database.
+type StorageConfig struct {
+	Path string `koanf:"path" json:"path"`
+}
+
+// StoragePath returns the database file: the default inside the project's
+// state directory when unset, else the configured path joined to projectDir
+// when relative.
+func StoragePath(projectDir string, c *Config) string {
+	switch p := c.Storage.Path; {
+	case p == "":
+		return filepath.Join(projectDir, names.ProjectDir, "ralph.db")
+	case filepath.IsAbs(p):
+		return p
+	default:
+		return filepath.Join(projectDir, p)
+	}
 }
 
 // LogConfig controls logging.
