@@ -264,13 +264,19 @@ func (b *builder) initiativeDeleteCommand() *cobra.Command {
 
 // readBrief returns the brief given by --brief or --brief-file and whether either was passed.
 func (b *builder) readBrief(cmd *cobra.Command, brief, file string) (string, bool, error) {
+	return b.readText(cmd, "brief", brief, "brief-file", file)
+}
+
+// readText returns the text given by the inline flag or by the file flag (a path, or - for stdin)
+// and whether either was passed. Passing both is a usage error.
+func (b *builder) readText(cmd *cobra.Command, name, text, fileName, file string) (string, bool, error) {
 	f := cmd.Flags()
-	briefSet, fileSet := f.Changed("brief"), f.Changed("brief-file")
+	textSet, fileSet := f.Changed(name), f.Changed(fileName)
 	switch {
-	case briefSet && fileSet:
-		return "", false, fmt.Errorf("%w: --brief and --brief-file cannot be used together", domain.ErrInvalid)
-	case briefSet:
-		return brief, true, nil
+	case textSet && fileSet:
+		return "", false, fmt.Errorf("%w: --%s and --%s cannot be used together", domain.ErrInvalid, name, fileName)
+	case textSet:
+		return text, true, nil
 	case !fileSet:
 		return "", false, nil
 	}
@@ -286,7 +292,7 @@ func (b *builder) readBrief(cmd *cobra.Command, brief, file string) (string, boo
 		data, err = os.ReadFile(path)
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("reading the brief: %w", err)
+		return "", false, fmt.Errorf("reading the %s: %w", name, err)
 	}
 	return string(data), true, nil
 }
