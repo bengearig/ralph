@@ -1,0 +1,43 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/mcpserver"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/version"
+)
+
+func (b *builder) mcpCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "mcp",
+		Short: "Serve the project's store to an agent harness over MCP (stdio)",
+		Long: `Runs an MCP server on stdin/stdout for the project in the current directory.
+Agent harnesses launch it themselves; ` + "`" + names.Binary + " init`" + ` registers it with Claude Code.
+Logs go to stderr because stdout carries the protocol.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			fresh := b.freshness(cmd)
+			if fresh.warning != "" {
+				_, _ = fmt.Fprintln(b.rt.Err, fresh.warning)
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				srv := mcpserver.New(a.svc, version.Get().Version, newLogger(a.rt.Err, a.cfg.Log), mcpserver.Options{
+					ConfirmOutline: a.cfg.Receive.ConfirmOutline,
+					Notice:         instructionNotice(fresh),
+				})
+				return srv.Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(a.rt.In), Writer: nopWriteCloser{a.rt.Out}})
+			})
+		},
+	}
+}
+
+// nopWriteCloser leaves the process's standard output open when the session ends.
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }

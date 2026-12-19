@@ -1,0 +1,316 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+type idIn struct {
+	ID string `json:"id" jsonschema:"entity ID, for example I-1, M-2, T-3, or D-4"`
+}
+
+type deleteIn struct {
+	ID    string `json:"id" jsonschema:"entity ID, for example M-2"`
+	Force bool   `json:"force,omitempty" jsonschema:"delete despite the cascade or task progress; only with the user's explicit approval"`
+}
+
+func parseIDs(k domain.Kind, field string, raw []string) ([]int64, error) {
+	ids := []int64{}
+	for _, r := range raw {
+		id, err := domain.ParseID(k, r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", field, err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+type initiativeCreateIn struct {
+	Title string `json:"title" jsonschema:"short title for the initiative"`
+	Brief string `json:"brief,omitempty" jsonschema:"the instructions exactly as received"`
+	Slug  string `json:"slug,omitempty" jsonschema:"optional slug; derived from title when omitted"`
+}
+
+// initiativeCreateOut adds MCP-only guidance to the shared view.
+type initiativeCreateOut struct {
+	service.InitiativeView
+	ConfirmOutline bool `json:"confirm_outline" jsonschema:"true: ask the user to approve the outline before creating milestones and tasks; false: show the outline and create it right away"`
+}
+
+func (t *tools) initiativeCreate(ctx context.Context, _ *mcp.CallToolRequest, in initiativeCreateIn) (*mcp.CallToolResult, initiativeCreateOut, error) {
+	v, err := t.svc.CreateInitiative(ctx, service.InitiativeInput{Title: in.Title, Brief: in.Brief, Slug: in.Slug})
+	if err != nil {
+		return nil, initiativeCreateOut{}, toolError(err)
+	}
+	return nil, initiativeCreateOut{InitiativeView: v, ConfirmOutline: t.confirmOutline}, nil
+}
+
+type initiativeListIn struct {
+	IncludeArchived bool `json:"include_archived,omitempty" jsonschema:"also include archived initiatives and documents, and their contents"`
+}
+
+type initiativeList struct {
+	Initiatives []service.InitiativeView `json:"initiatives"`
+}
+
+func (t *tools) initiativeList(ctx context.Context, _ *mcp.CallToolRequest, in initiativeListIn) (*mcp.CallToolResult, initiativeList, error) {
+	all, err := t.svc.ListInitiatives(ctx, service.ListOptions{IncludeArchived: in.IncludeArchived})
+	return nil, initiativeList{Initiatives: all}, toolError(err)
+}
+
+func (t *tools) initiativeGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, service.InitiativeView, error) {
+	id, err := domain.ParseID(domain.KindInitiative, in.ID)
+	if err != nil {
+		return nil, service.InitiativeView{}, err
+	}
+	v, err := t.svc.GetInitiative(ctx, id)
+	return nil, v, toolError(err)
+}
+
+type initiativeUpdateIn struct {
+	ID    string  `json:"id" jsonschema:"initiative ID, for example I-1"`
+	Title *string `json:"title,omitempty" jsonschema:"new title"`
+	Brief *string `json:"brief,omitempty" jsonschema:"new brief, replacing the old one"`
+}
+
+func (t *tools) initiativeUpdate(ctx context.Context, _ *mcp.CallToolRequest, in initiativeUpdateIn) (*mcp.CallToolResult, service.InitiativeView, error) {
+	id, err := domain.ParseID(domain.KindInitiative, in.ID)
+	if err != nil {
+		return nil, service.InitiativeView{}, err
+	}
+	v, err := t.svc.UpdateInitiative(ctx, id, service.InitiativePatch{Title: in.Title, Brief: in.Brief})
+	return nil, v, toolError(err)
+}
+
+func (t *tools) initiativeDelete(ctx context.Context, _ *mcp.CallToolRequest, in deleteIn) (*mcp.CallToolResult, service.DeleteView, error) {
+	id, err := domain.ParseID(domain.KindInitiative, in.ID)
+	if err != nil {
+		return nil, service.DeleteView{}, err
+	}
+	v, err := t.svc.DeleteInitiative(ctx, id, in.Force)
+	return nil, v, toolError(err)
+}
+
+// promoteChoice is the promote parameter: an array of document IDs, or "all" or "none".
+type promoteChoice struct {
+	items []string
+}
+
+func (p *promoteChoice) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		p.items = []string{s}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(b, &list); err != nil {
+		return fmt.Errorf("%w: promote must be an array of document IDs, \"all\", or \"none\"", domain.ErrInvalid)
+	}
+	p.items = list
+	return nil
+}
+
+func promoteSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Description: "which of the initiative's documents to promote to project-wide: an array of document IDs, or \"all\", or \"none\"",
+		OneOf: []*jsonschema.Schema{
+			{Type: "array", Items: &jsonschema.Schema{Type: "string"}},
+			{Type: "string", Enum: []any{"all", "none"}},
+		},
+	}
+}
+
+type initiativeArchiveIn struct {
+	ID      string        `json:"id" jsonschema:"initiative ID, for example I-1"`
+	Promote promoteChoice `json:"promote,omitempty"`
+}
+
+func initiativeArchiveSchema() (*jsonschema.Schema, error) {
+	return jsonschema.For[initiativeArchiveIn](&jsonschema.ForOptions{
+		TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[promoteChoice](): promoteSchema()},
+	})
+}
+
+func (t *tools) initiativeArchive(ctx context.Context, _ *mcp.CallToolRequest, in initiativeArchiveIn) (*mcp.CallToolResult, service.InitiativeView, error) {
+	id, err := domain.ParseID(domain.KindInitiative, in.ID)
+	if err != nil {
+		return nil, service.InitiativeView{}, err
+	}
+	choice, err := service.ParseDocumentChoice(in.Promote.items)
+	if err != nil {
+		return nil, service.InitiativeView{}, err
+	}
+	v, err := t.svc.ArchiveInitiative(ctx, id, choice)
+	var need *service.DocumentChoiceError
+	if errors.As(err, &need) {
+		return nil, v, promoteHint(need)
+	}
+	return nil, v, toolError(err)
+}
+
+func promoteHint(e *service.DocumentChoiceError) error {
+	suggested := `promote: []`
+	if ids := e.SuggestedIDs(); ids != "" {
+		suggested = `promote: ["` + strings.ReplaceAll(ids, ",", `", "`) + `"]`
+	}
+	hint := "\nRerun initiative_archive with the user's choice: " + suggested + " (the suggestion), promote: \"all\", or promote: \"none\". Ask the user if unsure."
+	return fmt.Errorf("%w%s", e, hint)
+}
+
+func (t *tools) initiativeUnarchive(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, service.InitiativeView, error) {
+	id, err := domain.ParseID(domain.KindInitiative, in.ID)
+	if err != nil {
+		return nil, service.InitiativeView{}, err
+	}
+	v, err := t.svc.UnarchiveInitiative(ctx, id)
+	return nil, v, toolError(err)
+}
+
+type milestoneCreateIn struct {
+	InitiativeID string   `json:"initiative_id" jsonschema:"initiative ID, for example I-1"`
+	Title        string   `json:"title" jsonschema:"milestone title"`
+	Description  string   `json:"description,omitempty" jsonschema:"what the milestone delivers and how it will be reviewed"`
+	Position     int      `json:"position,omitempty" jsonschema:"order within the initiative; defaults to last"`
+	Slug         string   `json:"slug,omitempty" jsonschema:"optional slug, used in the branch name; derived from title when omitted"`
+	DependsOn    []string `json:"depends_on,omitempty" jsonschema:"IDs of milestones this one depends on, for example M-15; may be in other initiatives; cycles are refused"`
+}
+
+func (t *tools) milestoneCreate(ctx context.Context, _ *mcp.CallToolRequest, in milestoneCreateIn) (*mcp.CallToolResult, service.MilestoneView, error) {
+	iID, err := domain.ParseID(domain.KindInitiative, in.InitiativeID)
+	if err != nil {
+		return nil, service.MilestoneView{}, err
+	}
+	deps, err := parseIDs(domain.KindMilestone, "depends_on", in.DependsOn)
+	if err != nil {
+		return nil, service.MilestoneView{}, err
+	}
+	v, err := t.svc.CreateMilestone(ctx, service.MilestoneInput{
+		InitiativeID: iID, Title: in.Title, Description: in.Description, Position: in.Position, Slug: in.Slug, DependsOn: deps,
+	})
+	return nil, v, toolError(err)
+}
+
+type milestoneListIn struct {
+	InitiativeID    string `json:"initiative_id,omitempty" jsonschema:"only this initiative"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"also include archived initiatives and documents, and their contents"`
+}
+
+type milestoneList struct {
+	Milestones []service.MilestoneView `json:"milestones"`
+}
+
+func (t *tools) milestoneList(ctx context.Context, _ *mcp.CallToolRequest, in milestoneListIn) (*mcp.CallToolResult, milestoneList, error) {
+	iID, err := parseOptionalID(domain.KindInitiative, in.InitiativeID)
+	if err != nil {
+		return nil, milestoneList{}, err
+	}
+	ms, err := t.svc.ListMilestones(ctx, iID, service.ListOptions{IncludeArchived: in.IncludeArchived})
+	return nil, milestoneList{Milestones: ms}, toolError(err)
+}
+
+type milestoneDetail struct {
+	service.MilestoneView
+	Tasks []service.TaskView `json:"tasks"`
+}
+
+func (t *tools) milestoneGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, milestoneDetail, error) {
+	id, err := domain.ParseID(domain.KindMilestone, in.ID)
+	if err != nil {
+		return nil, milestoneDetail{}, err
+	}
+	m, err := t.svc.GetMilestone(ctx, id)
+	if err != nil {
+		return nil, milestoneDetail{}, toolError(err)
+	}
+	tasks, err := t.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
+	return nil, milestoneDetail{MilestoneView: m, Tasks: tasks}, toolError(err)
+}
+
+type milestoneUpdateIn struct {
+	ID          string    `json:"id" jsonschema:"milestone ID, for example M-1"`
+	Title       *string   `json:"title,omitempty" jsonschema:"new title"`
+	Description *string   `json:"description,omitempty" jsonschema:"new description"`
+	Position    *int      `json:"position,omitempty" jsonschema:"new position, at least 1"`
+	DependsOn   *[]string `json:"depends_on,omitempty" jsonschema:"IDs of milestones this one depends on, for example M-15; omit to leave unchanged, [] to clear, otherwise replaces the whole set; may be in other initiatives; cycles are refused"`
+}
+
+func (t *tools) milestoneUpdate(ctx context.Context, _ *mcp.CallToolRequest, in milestoneUpdateIn) (*mcp.CallToolResult, service.MilestoneView, error) {
+	id, err := domain.ParseID(domain.KindMilestone, in.ID)
+	if err != nil {
+		return nil, service.MilestoneView{}, err
+	}
+	var deps *[]int64
+	if in.DependsOn != nil {
+		ids, err := parseIDs(domain.KindMilestone, "depends_on", *in.DependsOn)
+		if err != nil {
+			return nil, service.MilestoneView{}, err
+		}
+		deps = &ids
+	}
+	v, err := t.svc.UpdateMilestone(ctx, id, service.MilestonePatch{Title: in.Title, Description: in.Description, Position: in.Position, DependsOn: deps})
+	return nil, v, toolError(err)
+}
+
+func (t *tools) milestoneDelete(ctx context.Context, _ *mcp.CallToolRequest, in deleteIn) (*mcp.CallToolResult, service.DeleteView, error) {
+	id, err := domain.ParseID(domain.KindMilestone, in.ID)
+	if err != nil {
+		return nil, service.DeleteView{}, err
+	}
+	v, err := t.svc.DeleteMilestone(ctx, id, in.Force)
+	return nil, v, toolError(err)
+}
+
+func (t *tools) registerPlanning(s *mcp.Server) error {
+	archiveSchema, err := initiativeArchiveSchema()
+	if err != nil {
+		return fmt.Errorf("initiative_archive schema: %w", err)
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_create", Annotations: write("Create initiative"),
+		Description: "Record a newly received set of instructions as an initiative. Put the instructions verbatim in brief. " +
+			"The result's confirm_outline says whether Receive must ask the user before creating the outline."}, t.initiativeCreate)
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_list", Annotations: readOnly("List initiatives"),
+		Description: "List initiatives. Archived ones are hidden unless include_archived is set."}, t.initiativeList)
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_get", Annotations: readOnly("Get initiative"),
+		Description: "Get an initiative with its brief."}, t.initiativeGet)
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_update", Annotations: write("Update initiative"),
+		Description: "Edit an initiative's title or brief. Omitted fields are unchanged."}, t.initiativeUpdate)
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_delete", Annotations: destructive("Delete initiative"),
+		Description: deletePolicy + forcePolicy + "Cascades to the initiative's milestones, their tasks and notes, and its documents. " +
+			"Refused without force when the initiative has milestones or documents, and while a loop is running on one of its milestones."}, t.initiativeDelete)
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_archive", Annotations: write("Archive initiative"), InputSchema: archiveSchema,
+		Description: archivePolicy + "Archives the initiative: it and its milestones, tasks, and documents are hidden from lists, status, and search " +
+			"and become read-only. Its initiative-scoped documents stay hidden unless promoted to project-wide: pass promote as an array of document IDs, " +
+			"\"all\", or \"none\". Refused, changing nothing, when the initiative has such documents and no promote was given; the error lists them with a suggested selection " +
+			"(design and decision documents), so ask the user, then rerun with promote. The result's promoted_documents lists what was promoted. " +
+			"Refused while a loop is running on one of its milestones."}, t.initiativeArchive)
+	mcp.AddTool(s, &mcp.Tool{Name: "initiative_unarchive", Annotations: write("Unarchive initiative"),
+		Description: "Reverse initiative_archive, making the initiative and its contents visible and editable again. " +
+			"Refused while a loop is running on one of its milestones."}, t.initiativeUnarchive)
+
+	mcp.AddTool(s, &mcp.Tool{Name: "milestone_create", Annotations: write("Create milestone"),
+		Description: "Add a milestone to an initiative. Each milestone becomes one branch and one pull request, so keep it independently reviewable. depends_on lists milestones (M-n, possibly in other initiatives) that must finish first; cycles are refused."}, t.milestoneCreate)
+	mcp.AddTool(s, &mcp.Tool{Name: "milestone_list", Annotations: readOnly("List milestones"),
+		Description: "List milestones with derived status and task counts, optionally for one initiative. Milestones of archived initiatives are hidden unless include_archived is set."}, t.milestoneList)
+	mcp.AddTool(s, &mcp.Tool{Name: "milestone_get", Annotations: readOnly("Get milestone"),
+		Description: "Get a milestone with its tasks in loop order."}, t.milestoneGet)
+	mcp.AddTool(s, &mcp.Tool{Name: "milestone_update", Annotations: write("Update milestone"),
+		Description: "Edit a milestone's title, description, position, or dependencies. Omitted fields are unchanged. depends_on replaces the whole set (milestones may be in other initiatives; cycles are refused); an empty array clears it."}, t.milestoneUpdate)
+	mcp.AddTool(s, &mcp.Tool{Name: "milestone_delete", Annotations: destructive("Delete milestone"),
+		Description: deletePolicy + forcePolicy + "Cascades to the milestone's tasks and their notes. " +
+			"Refused without force when the milestone has tasks, and while a loop is running on it."}, t.milestoneDelete)
+	return nil
+}

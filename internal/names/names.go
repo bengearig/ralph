@@ -7,3 +7,16 @@ const (
 	ProjectDir = ".ralph-next"
 	GlobalDir  = "ralph-next"
 )
+
+const (
+	MCPServerName    = Binary
+	CommandNamespace = Binary
+
+	ClaudeMDBegin = "<!-- " + CommandNamespace + ":begin -->"
+	ClaudeMDEnd   = "<!-- " + CommandNamespace + ":end -->"
+)
+
+// ToolName returns the name Claude Code gives one of the MCP server's tools.
+func ToolName(tool string) string {
+	return "mcp__" + MCPServerName + "__" + tool
+}

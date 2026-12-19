@@ -11,7 +11,7 @@ import (
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	c := &Config{Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}}
+	c := &Config{Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code"}, Init: InitConfig{Update: "auto"}}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("expected an error")
@@ -32,7 +32,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateAcceptsDefaults(t *testing.T) {
 	t.Parallel()
-	c := &Config{Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}}
+	c := &Config{Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code"}, Init: InitConfig{Update: "auto"}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}

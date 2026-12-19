@@ -50,6 +50,8 @@ func newBuilder(rt Runtime) *builder {
 		Use:           names.Binary,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+
+		PersistentPreRunE: a.checkFreshness,
 	}
 	root.SetIn(rt.In)
 	root.SetOut(rt.Out)
@@ -63,7 +65,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.projectCommand(), a.searchCommand(), a.indexCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.searchCommand(), a.indexCommand(),
 	)
 	a.root = root
 	return a

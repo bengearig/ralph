@@ -1,0 +1,125 @@
+// Package mcpserver exposes the service layer as MCP tools so an agent
+// harness can read and write initiatives, documents, milestones, and tasks.
+package mcpserver
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+const instructions = names.Binary + ` stores the plan for work following the RALPH method:
+Receive instructions → Articulate a solution → Loop over tasks → Pull request → Human review.
+
+- An initiative holds one set of received instructions (its brief) plus its documents and milestones.
+- Documents capture architecture, design, decisions, and reference material, project-wide or per initiative.
+- A milestone is an ordered group of tasks and becomes one branch and one pull request.
+- Receive plans at a high level: milestones and unplanned PROPOSED tasks (a title and maybe a summary).
+  Articulate works out each task's details with the user and promotes it.
+- Tasks start PROPOSED. Promote a task to TODO only when it has a description and acceptance criteria
+  that a fresh agent with no other context could implement and verify.
+- The loop works TODO tasks in position order. Use BLOCKED (with a reason) or PROPOSED to kick work back
+  instead of guessing. IDs look like I-1, M-2, T-3, D-4.
+- Search before writing new documents or tasks, to build on what already exists.
+- Deleting is for mistakes such as duplicates and needs the user's agreement; CANCELLED is the normal way to drop work.
+- Archived initiatives and documents are hidden and read-only; list them with include_archived.
+- The workflows are available as MCP prompts of the same names; run one when the user asks for that phase.`
+
+// Options configures tool behavior that comes from configuration.
+type Options struct {
+	// ConfirmOutline is receive.confirm_outline: whether Receive asks before creating a new initiative's outline.
+	ConfirmOutline bool
+	// Notice is appended to the server instructions, after a blank line, when non-empty.
+	Notice string
+}
+
+// New builds an MCP server over svc. A nil log discards the SDK's logs.
+func New(svc *service.Service, version string, log *slog.Logger, opts Options) *mcp.Server {
+	ins := instructions
+	if opts.Notice != "" {
+		ins += "\n\n" + opts.Notice
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: names.MCPServerName, Title: "RALPH workflow store", Version: version}, &mcp.ServerOptions{
+		Instructions: ins,
+		Logger:       log,
+	})
+	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline}
+	if err := t.register(s); err != nil {
+		panic(err)
+	}
+	registerPrompts(s)
+	return s
+}
+
+type tools struct {
+	svc            *service.Service
+	confirmOutline bool
+}
+
+// toolError rewrites service errors into guidance an agent can act on.
+func toolError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrNotFound):
+		return fmt.Errorf("%w (find valid IDs with initiative_list, milestone_list, task_list, or doc_list)", err)
+	case errors.Is(err, store.ErrConflict):
+		return fmt.Errorf("%w (choose a different slug or omit it to derive one)", err)
+	case errors.Is(err, service.ErrNeedsForce):
+		return fmt.Errorf("%w (ask the user before retrying with force: true)", err)
+	case errors.Is(err, service.ErrArchived):
+		return fmt.Errorf("%w (unarchive it first if the user wants to change it)", err)
+	}
+	return err
+}
+
+func parseOptionalID(k domain.Kind, s string) (int64, error) {
+	if strings.TrimSpace(s) == "" {
+		return 0, nil
+	}
+	return domain.ParseID(k, s)
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// All tools act only on the local project store.
+func readOnly(title string) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: true, OpenWorldHint: boolPtr(false)}
+}
+
+func write(title string) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{Title: title, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)}
+}
+
+func destructive(title string) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{Title: title, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)}
+}
+
+const deletePolicy = "Deletes are permanent. To drop work, use task_set_status with CANCELLED instead. " +
+	"Delete only mistakes such as duplicates or wrongly created items, and only after the user has agreed. "
+
+const archivePolicy = "Archiving is reversible, unlike deleting; prefer it for work that is finished or no longer relevant. "
+
+const forcePolicy = "Never pass force without the user's explicit approval. "
+
+func (t *tools) register(s *mcp.Server) error {
+	mcp.AddTool(s, &mcp.Tool{Name: "status", Annotations: readOnly("Status"),
+		Description: "Summarize progress: per initiative, its milestones with derived status and task counts. Archived initiatives are hidden unless include_archived is set."}, t.status)
+	if err := t.registerPlanning(s); err != nil {
+		return err
+	}
+	t.registerTasks(s)
+	t.registerKnowledge(s)
+	return nil
+}

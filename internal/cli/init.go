@@ -8,11 +8,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/harness"
+	_ "github.com/bengearig/ralph/internal/harness/claudecode" // registers the claude_code installer
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -23,6 +26,7 @@ const (
 	actionUpdated   = "updated"
 	actionUnchanged = "unchanged"
 	dryRunPrefix    = "would be "
+	ignoredNote     = "ignored by init.ignore"
 )
 
 // ignoreLine keeps the database and its WAL files out of git.
@@ -32,16 +36,25 @@ var ignoreLine = "/" + names.ProjectDir + "/ralph.db*"
 type initRow struct {
 	Path   string `json:"path"`
 	Action string `json:"action"`
+	Note   string `json:"note,omitempty"`
+}
+
+// initOptions are the flags of init.
+type initOptions struct {
+	force, dryRun, noHarness bool
+	ralphCommand             string
 }
 
 func (b *builder) initCommand() *cobra.Command {
-	var dryRun, force bool
+	var opts initOptions
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up " + names.Binary + " in a directory",
-		Long: "Creates " + names.ProjectDir + "/ with a commented config.yaml and the database, and ignores the\n" +
-			"database in .gitignore. Safe to rerun; an existing config.yaml is left alone unless --force is given.\n" +
-			"With --dry-run nothing is written and the table says what would happen.",
+		Long: "Creates " + names.ProjectDir + "/ with a commented config.yaml and the database, ignores the\n" +
+			"database in .gitignore, and wires the configured agent harness into the project (--no-harness skips\n" +
+			"that). Safe to rerun; existing config.yaml and integration files are left alone unless --force is\n" +
+			"given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says\n" +
+			"what would happen.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -58,26 +71,38 @@ func (b *builder) initCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rows, err := runInit(cmd.Context(), b.rt, cmd, dir, force, dryRun)
+			rows, err := runInit(cmd.Context(), b.rt, cmd, dir, opts)
 			if err != nil {
 				return err
 			}
 			if asJSON {
 				return writeJSON(b.rt.Out, rows)
 			}
+			headers := []string{"PATH", "ACTION"}
+			withNote := slices.ContainsFunc(rows, func(r initRow) bool { return r.Note != "" })
+			if withNote {
+				headers = append(headers, "NOTE")
+			}
 			table := make([][]string, len(rows))
 			for i, r := range rows {
 				table[i] = []string{r.Path, r.Action}
+				if withNote {
+					table[i] = append(table[i], r.Note)
+				}
 			}
-			return writeTable(b.rt.Out, []string{"PATH", "ACTION"}, table)
+			return writeTable(b.rt.Out, headers, table)
 		},
 	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without writing anything")
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing config.yaml")
+	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "show what would change without writing anything")
+	cmd.Flags().BoolVar(&opts.force, "force", false, "overwrite an existing config.yaml and customized integration files")
+	cmd.Flags().BoolVar(&opts.noHarness, "no-harness", false, "skip wiring the agent harness into the project")
+	cmd.Flags().StringVar(&opts.ralphCommand, "ralph-command", names.Binary,
+		"command the harness runs to start the MCP server; use an absolute path if it is not on PATH")
 	return cmd
 }
 
-func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, force, dryRun bool) ([]initRow, error) {
+func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o initOptions) ([]initRow, error) {
+	force, dryRun := o.force, o.dryRun
 	label := func(action string) string {
 		if dryRun {
 			return dryRunPrefix + action
@@ -91,32 +116,78 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, fo
 	if err != nil {
 		return nil, err
 	}
-	rows = append(rows, initRow{names.ProjectDir + "/", label(action)})
+	rows = append(rows, initRow{Path: names.ProjectDir + "/", Action: label(action)})
 
 	cfgPath := config.ProjectPath(dir)
-	action, err = initConfigFile(cfgPath, force, dryRun)
+	cfgRow := initRow{Path: relPath(dir, cfgPath)}
+	// The config file is read for init.ignore only after it exists, so an
+	// ignore list in an existing file protects the file itself.
+	existing, err := loadConfig(rt, dir, cmd.Flags())
 	if err != nil {
 		return nil, err
 	}
-	rows = append(rows, initRow{relPath(dir, cfgPath), label(action)})
+	ignored := func(path string) bool {
+		return slices.Contains(existing.Config.Init.Ignore, filepath.ToSlash(path))
+	}
+	if ignored(cfgRow.Path) {
+		cfgRow.Action, cfgRow.Note = label(actionUnchanged), ignoredNote
+	} else {
+		if action, err = initConfigFile(cfgPath, force, dryRun); err != nil {
+			return nil, err
+		}
+		cfgRow.Action = label(action)
+	}
+	rows = append(rows, cfgRow)
 
 	loaded, err := loadConfig(rt, dir, cmd.Flags())
 	if err != nil {
 		return nil, err
+	}
+	ignored = func(path string) bool {
+		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
 	dbPath := config.StoragePath(dir, loaded.Config)
 	action, err = initDatabase(ctx, dbPath, loaded.Config.ProjectName(dir), dryRun)
 	if err != nil {
 		return nil, err
 	}
-	rows = append(rows, initRow{relPath(dir, dbPath), label(action)})
+	rows = append(rows, initRow{Path: relPath(dir, dbPath), Action: label(action)})
 
 	ignorePath := filepath.Join(dir, ".gitignore")
-	action, err = initGitignore(ignorePath, dryRun)
+	giRow := initRow{Path: relPath(dir, ignorePath)}
+	if ignored(giRow.Path) {
+		giRow.Action, giRow.Note = label(actionUnchanged), ignoredNote
+	} else {
+		if action, err = initGitignore(ignorePath, dryRun); err != nil {
+			return nil, err
+		}
+		giRow.Action = label(action)
+	}
+	rows = append(rows, giRow)
+	if o.noHarness {
+		return rows, nil
+	}
+
+	inst, err := harness.NewInstaller(loaded.Config.Harness.Default, loaded.Config)
 	if err != nil {
 		return nil, err
 	}
-	rows = append(rows, initRow{relPath(dir, ignorePath), label(action)})
+	changes, err := inst.Install(dir, harness.InstallOptions{
+		RalphCommand: o.ralphCommand,
+		Force:        force,
+		DryRun:       dryRun,
+		Ignore:       loaded.Config.Init.Ignore,
+	})
+	for _, c := range changes {
+		action := label(c.Action)
+		if c.Action == harness.Skipped {
+			action = c.Action
+		}
+		rows = append(rows, initRow{Path: c.Path, Action: action, Note: c.Note})
+	}
+	if err != nil {
+		return nil, err
+	}
 	return rows, nil
 }
 

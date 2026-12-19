@@ -15,11 +15,18 @@ import (
 
 const minChunkChars = 100
 
+// Values of init.update.
+const (
+	InitUpdateAuto   = "auto"
+	InitUpdateManual = "manual"
+)
+
 var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
 
 	embeddingProviders = []string{"ollama", "none"}
+	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 )
 
 // Config is the effective configuration.
@@ -28,9 +35,23 @@ type Config struct {
 	Project ProjectConfig `koanf:"project" json:"project"`
 	Storage StorageConfig `koanf:"storage" json:"storage"`
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
+	Receive ReceiveConfig `koanf:"receive" json:"receive"`
+	Harness HarnessConfig `koanf:"harness" json:"harness"`
+	Init    InitConfig    `koanf:"init" json:"init"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
+}
+
+// HarnessConfig selects the agent harness.
+type HarnessConfig struct {
+	Default string `koanf:"default" json:"default"`
+}
+
+// InitConfig controls ralph init.
+type InitConfig struct {
+	Update string   `koanf:"update" json:"update"`
+	Ignore []string `koanf:"ignore" json:"ignore"`
 }
 
 // SearchConfig controls search.
@@ -59,6 +80,11 @@ type OllamaConfig struct {
 type ChunkConfig struct {
 	MaxChars     int `koanf:"max_chars" json:"max_chars"`
 	OverlapChars int `koanf:"overlap_chars" json:"overlap_chars"`
+}
+
+// ReceiveConfig controls the Receive workflow.
+type ReceiveConfig struct {
+	ConfirmOutline bool `koanf:"confirm_outline" json:"confirm_outline"`
 }
 
 // LoopConfig controls the loop.
@@ -134,6 +160,15 @@ func (c *Config) Validate() error {
 		}
 		if strings.TrimSpace(c.Embeddings.Ollama.Model) == "" {
 			errs = append(errs, errors.New("embeddings.ollama.model: must not be blank"))
+		}
+	}
+	if strings.TrimSpace(c.Harness.Default) == "" {
+		errs = append(errs, errors.New("harness.default: must not be blank"))
+	}
+	check("init.update", c.Init.Update, initUpdates)
+	for _, p := range c.Init.Ignore {
+		if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, `\`) || slices.Contains(strings.Split(p, "/"), "..") {
+			errs = append(errs, fmt.Errorf("init.ignore: %q must be a non-empty, slash-separated path relative to the project root and must not contain '..'", p))
 		}
 	}
 	if c.Search.Limit < 1 {
