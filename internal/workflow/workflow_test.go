@@ -80,7 +80,7 @@ func TestListSortedWithMetadata(t *testing.T) {
 			t.Errorf("%s: incomplete metadata %+v", w.Name, w)
 		}
 	}
-	if want := []string{"articulate", "import", "receive", "search", "status"}; !slices.Equal(names, want) {
+	if want := []string{"articulate", "import", "receive", "reconcile", "search", "status"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
 }
@@ -196,7 +196,6 @@ func TestNamesComeFromConstants(t *testing.T) {
 	t.Parallel()
 	forbidden := []string{
 		"mcp__ralph__", "/ralph:", "parent_card", "Jira", "sprint", "Sprint",
-		"/ralph-next:reconcile", "MCP prompt `reconcile`",
 	}
 	for _, w := range List() {
 		for target, out := range bothTargets(t, w.Name) {
@@ -312,6 +311,53 @@ func TestImportWorkflowUsesNames(t *testing.T) {
 		}
 	}
 	if strings.Contains(bothTargets(t, "import")["neutral"], "$ARGUMENTS") {
+		t.Error("neutral rendering contains $ARGUMENTS")
+	}
+}
+
+func TestReconcileWorkflowContent(t *testing.T) {
+	t.Parallel()
+	w := slices.IndexFunc(List(), func(w Workflow) bool { return w.Name == "reconcile" })
+	if w < 0 {
+		t.Fatal("reconcile workflow missing")
+	}
+	got := List()[w]
+	if got.Description != "RALPH reconcile — explain a milestone's branch drift and resolve it with your approval" ||
+		got.Argument != "milestone" ||
+		got.ArgumentHint != `"<milestone ID such as M-1>"` ||
+		got.ArgumentDescription != "The milestone ID to reconcile, such as M-1" {
+		t.Errorf("header = %+v", got)
+	}
+	for name, out := range bothTargets(t, "reconcile") {
+		for _, want := range []string{
+			"milestone_drift", "milestone_reconcile", "milestone_get", "task_get", "accept", "reopen", "approval",
+			"branch_missing", "unrecorded", "diverged", "ahead", "ralph-next milestone reconcile",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s rendering lacks %q", name, want)
+			}
+		}
+		for _, bad := range []string{"mcp__ralph__", "/ralph:", "parent_card", "Jira"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s rendering contains %q", name, bad)
+			}
+		}
+	}
+}
+
+func TestReconcileWorkflowApprovalPaths(t *testing.T) {
+	t.Parallel()
+	for name, out := range bothTargets(t, "reconcile") {
+		for _, mode := range []string{"EnterPlanMode", "ExitPlanMode"} {
+			if has := strings.Contains(out, mode); has != (name == "claude_code") {
+				t.Errorf("%s: contains %s = %v", name, mode, has)
+			}
+		}
+		if !strings.Contains(out, "Nothing is applied without the user's approval") {
+			t.Errorf("%s: lacks the nothing-without-approval statement", name)
+		}
+	}
+	if strings.Contains(bothTargets(t, "reconcile")["neutral"], "$ARGUMENTS") {
 		t.Error("neutral rendering contains $ARGUMENTS")
 	}
 }

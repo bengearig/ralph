@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nharness:\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -508,6 +508,74 @@ func TestImportSettings(t *testing.T) {
 	for _, v := range []string{"0", "-1"} {
 		if _, err = Load(Sources{Environ: []string{"RALPH_IMPORT__MAX_FILE_BYTES=" + v}}); err == nil || !strings.Contains(err.Error(), "import.max_file_bytes") {
 			t.Errorf("%s: err = %v, want mention of import.max_file_bytes", v, err)
+		}
+	}
+}
+
+func TestGitSettings(t *testing.T) {
+	t.Parallel()
+	load := func(file string, environ ...string) (*Loaded, error) {
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}: {{.Task.Title}}", CommitTrailer: true, Remote: "origin", StaleBase: StaleBaseRefuse}
+	if l.Config.Git != want {
+		t.Errorf("defaults = %+v, want %+v", l.Config.Git, want)
+	}
+
+	l, err = load("git:\n  branch_template: \"x/{{.Milestone.ID}}\"\n  commit_template: \"{{.Task.Title}}\"\n  commit_trailer: false\n  remote: upstream\n  stale_base: sync\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = GitConfig{BranchTemplate: "x/{{.Milestone.ID}}", CommitTemplate: "{{.Task.Title}}", Remote: "upstream", StaleBase: StaleBaseSync}
+	if l.Config.Git != want {
+		t.Errorf("file = %+v, want %+v", l.Config.Git, want)
+	}
+
+	l, err = load("git:\n  commit_trailer: true\n", "RALPH_GIT__BRANCH_TEMPLATE=env/{{.Initiative.Slug}}", "RALPH_GIT__COMMIT_TRAILER=false", "RALPH_GIT__REMOTE=fork", "RALPH_GIT__STALE_BASE=sync")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = GitConfig{BranchTemplate: "env/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}: {{.Task.Title}}", Remote: "fork", StaleBase: StaleBaseSync}
+	if l.Config.Git != want {
+		t.Errorf("env = %+v, want %+v", l.Config.Git, want)
+	}
+
+	if _, err = load("git:\n  branch_template: \"{{.Nope.Slug}}\"\n  commit_template: \"{{.Nope}}\"\n"); err != nil {
+		t.Errorf("unknown field at render time: %v", err)
+	}
+
+	bad := []struct{ name, file, key string }{
+		{"blank branch template", "git:\n  branch_template: \"  \"\n", "git.branch_template"},
+		{"unparseable branch template", "git:\n  branch_template: \"{{.Milestone.Slug\"\n", "git.branch_template"},
+		{"blank commit template", "git:\n  commit_template: \"\"\n", "git.commit_template"},
+		{"unparseable commit template", "git:\n  commit_template: \"{{if}}\"\n", "git.commit_template"},
+		{"remote with a space", "git:\n  remote: \"my remote\"\n", "git.remote"},
+		{"blank remote", "git:\n  remote: \"\"\n", "git.remote"},
+		{"unknown stale_base", "git:\n  stale_base: ignore\n", "git.stale_base"},
+	}
+	for _, tc := range bad {
+		_, err := load(tc.file)
+		if err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: err = %v, want one naming %s", tc.name, err, tc.key)
+		}
+	}
+
+	_, err = load("git:\n  branch_template: \"\"\n  remote: \"a b\"\n  stale_base: nope\n")
+	if err == nil {
+		t.Fatal("several problems: want an error")
+	}
+	for _, key := range []string{"git.branch_template", "git.remote", "git.stale_base"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("several problems: %q lacks %s", err, key)
 		}
 	}
 }

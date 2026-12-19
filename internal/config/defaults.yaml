@@ -14,6 +14,21 @@ loop:
   # Consecutive failed iterations after which a task is blocked instead of
   # returning to TODO. 0 disables the check.
   stall_threshold: 3
+git:
+  # Go text/template for a milestone's branch name, with .Initiative and
+  # .Milestone, each having .ID, .Slug and .Title.
+  branch_template: "ralph/{{.Milestone.Slug}}"
+  # Go text/template for a task's commit message, with .Task (.ID and .Title),
+  # plus .Initiative and .Milestone as in branch_template.
+  commit_template: "{{.Task.ID}}: {{.Task.Title}}"
+  # Add a "Ralph-Task: <task ID>" trailer to loop commits, so commits can be
+  # matched to tasks after history is rewritten. Needs git 2.32 or newer.
+  commit_trailer: true
+  # The git remote used for fetching and pushing.
+  remote: origin
+  # refuse | sync. What to do when the local base branch is behind the
+  # remote's.
+  stale_base: refuse
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph-next:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

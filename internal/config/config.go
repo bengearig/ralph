@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"text/template"
 	"time"
+	"unicode"
 
 	"github.com/bengearig/ralph/internal/names"
 )
@@ -21,12 +23,19 @@ const (
 	InitUpdateManual = "manual"
 )
 
+// Values of git.stale_base.
+const (
+	StaleBaseRefuse = "refuse"
+	StaleBaseSync   = "sync"
+)
+
 var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
 
 	embeddingProviders = []string{"ollama", "none"}
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
+	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 )
 
 // Config is the effective configuration.
@@ -36,12 +45,22 @@ type Config struct {
 	Storage StorageConfig `koanf:"storage" json:"storage"`
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
+	Git     GitConfig     `koanf:"git" json:"git"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
 	Init    InitConfig    `koanf:"init" json:"init"`
 	Import  ImportConfig  `koanf:"import" json:"import"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
+}
+
+// GitConfig controls how ralph names branches and commits and talks to git.
+type GitConfig struct {
+	BranchTemplate string `koanf:"branch_template" json:"branch_template"`
+	CommitTemplate string `koanf:"commit_template" json:"commit_template"`
+	CommitTrailer  bool   `koanf:"commit_trailer" json:"commit_trailer"`
+	Remote         string `koanf:"remote" json:"remote"`
+	StaleBase      string `koanf:"stale_base" json:"stale_base"`
 }
 
 // ImportConfig controls ralph import.
@@ -150,6 +169,19 @@ func (c *Config) Validate() error {
 	if c.Loop.StallThreshold < 0 {
 		errs = append(errs, fmt.Errorf("loop.stall_threshold: %d is not valid; it must not be negative", c.Loop.StallThreshold))
 	}
+	checkTemplate := func(key, value string) {
+		if strings.TrimSpace(value) == "" {
+			errs = append(errs, fmt.Errorf("%s: must not be blank", key))
+		} else if _, err := template.New(key).Option("missingkey=error").Parse(value); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", key, err))
+		}
+	}
+	checkTemplate("git.branch_template", c.Git.BranchTemplate)
+	checkTemplate("git.commit_template", c.Git.CommitTemplate)
+	if c.Git.Remote == "" || strings.IndexFunc(c.Git.Remote, unicode.IsSpace) >= 0 {
+		errs = append(errs, fmt.Errorf("git.remote: %q is not valid; it must be non-blank and contain no whitespace", c.Git.Remote))
+	}
+	check("git.stale_base", c.Git.StaleBase, staleBases)
 	if c.Embeddings.Chunk.MaxChars < minChunkChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
 	}

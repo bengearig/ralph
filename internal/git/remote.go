@@ -1,0 +1,209 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// PushResult is the outcome of Push.
+type PushResult struct {
+	// Pushed is false when the remote branch was already up to date.
+	Pushed         bool
+	Remote, Branch string
+}
+
+// Push pushes the local branch to the same-named branch on remote and sets it
+// as the upstream, whichever branch is checked out. It never forces: a remote
+// that has diverged fails with git's rejection as a *Error.
+func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, error) {
+	if remote == "" {
+		return PushResult{}, errors.New("git: push needs a remote")
+	}
+	if branch == "" {
+		return PushResult{}, errors.New("git: push needs a branch")
+	}
+	ref := "refs/heads/" + branch
+	args := []string{"push", "--porcelain", "--set-upstream", remote, ref + ":" + ref}
+	out, err := r.runRaw(ctx, args...)
+	if err != nil {
+		return PushResult{}, err
+	}
+	res := PushResult{Remote: remote, Branch: branch}
+	found := false
+	for _, line := range strings.Split(out, "\n") {
+		// Ref lines are "<flag>\t<from>:<to>\t<summary>"; the flag may be a space.
+		parts := strings.Split(line, "\t")
+		if len(parts) < 3 || len(parts[0]) != 1 || !strings.Contains(parts[1], ":") {
+			continue
+		}
+		switch parts[0][0] {
+		case '=':
+			found = true
+		case ' ', '*':
+			found, res.Pushed = true, true
+		default:
+			return PushResult{}, &Error{Args: args, Msg: "unexpected push status: " + strings.TrimSpace(line), Err: errors.New("unexpected push status")}
+		}
+	}
+	if !found {
+		return PushResult{}, &Error{Args: args, Msg: "unrecognized push output: " + strings.TrimSpace(out), Err: errors.New("unrecognized push output")}
+	}
+	return res, nil
+}
+
+// FetchBranch updates refs/remotes/<remote>/<branch> from the remote and
+// nothing else: no other remote-tracking branch, tag, local branch, HEAD,
+// index, or work tree. It never prompts for credentials and has no deadline
+// beyond ctx. A remote that is unknown, unreachable, or lacks the branch fails
+// with git's *Error.
+func (r Repo) FetchBranch(ctx context.Context, remote, branch string) error {
+	if remote == "" {
+		return errors.New("git: fetch needs a remote")
+	}
+	if branch == "" {
+		return errors.New("git: fetch needs a branch")
+	}
+	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remote + "/" + branch
+	_, err := r.runInputEnv(ctx, nil, []string{"GIT_TERMINAL_PROMPT=0"}, "fetch", "--quiet", "--no-tags", "--", remote, refspec)
+	return err
+}
+
+// BaseState is how a local branch relates to its remote-tracking branch.
+type BaseState string
+
+const (
+	BaseCurrent  BaseState = "current"
+	BaseBehind   BaseState = "behind"
+	BaseAhead    BaseState = "ahead"
+	BaseDiverged BaseState = "diverged"
+)
+
+// BaseStatus is the result of CompareBase.
+type BaseStatus struct {
+	State BaseState
+	// Local and Remote are full commit hashes.
+	Local, Remote string
+	// Behind is the number of commits the remote has that the local branch
+	// lacks; Ahead is the number the local branch has beyond the remote.
+	Behind, Ahead int
+}
+
+// ErrNoLocalBase is returned by CompareBase when the local branch is missing.
+var ErrNoLocalBase = errors.New("local branch does not exist")
+
+// CompareBase compares refs/heads/<branch> with refs/remotes/<remote>/<branch>
+// without fetching.
+func (r Repo) CompareBase(ctx context.Context, remote, branch string) (BaseStatus, error) {
+	localRef := "refs/heads/" + branch
+	remoteRef := "refs/remotes/" + remote + "/" + branch
+	ok, err := r.RefExists(ctx, localRef)
+	if err != nil {
+		return BaseStatus{}, err
+	}
+	if !ok {
+		return BaseStatus{}, fmt.Errorf("%w: %s", ErrNoLocalBase, localRef)
+	}
+	ok, err = r.RefExists(ctx, remoteRef)
+	if err != nil {
+		return BaseStatus{}, err
+	}
+	if !ok {
+		return BaseStatus{}, fmt.Errorf("git: %s does not exist; the remote branch was never fetched", remoteRef)
+	}
+	local, err := r.RevParse(ctx, localRef)
+	if err != nil {
+		return BaseStatus{}, err
+	}
+	remoteHash, err := r.RevParse(ctx, remoteRef)
+	if err != nil {
+		return BaseStatus{}, err
+	}
+	out, err := r.run(ctx, "rev-list", "--left-right", "--count", local+"..."+remoteHash)
+	if err != nil {
+		return BaseStatus{}, err
+	}
+	fields := strings.Fields(out)
+	if len(fields) != 2 {
+		return BaseStatus{}, fmt.Errorf("git: unexpected rev-list output %q", out)
+	}
+	st := BaseStatus{Local: local, Remote: remoteHash}
+	if st.Ahead, err = strconv.Atoi(fields[0]); err != nil {
+		return BaseStatus{}, fmt.Errorf("git: unexpected rev-list output %q", out)
+	}
+	if st.Behind, err = strconv.Atoi(fields[1]); err != nil {
+		return BaseStatus{}, fmt.Errorf("git: unexpected rev-list output %q", out)
+	}
+	switch {
+	case st.Ahead == 0 && st.Behind == 0:
+		st.State = BaseCurrent
+	case st.Ahead == 0:
+		st.State = BaseBehind
+	case st.Behind == 0:
+		st.State = BaseAhead
+	default:
+		st.State = BaseDiverged
+	}
+	return st, nil
+}
+
+// FastForwardBranch fast-forwards the local branch to the already fetched
+// refs/remotes/<remote>/<branch>. It never creates a merge commit, rewrites
+// history, or switches branches; a branch that is current or ahead is left as
+// it is, and a diverged one fails. The checked-out branch needs a clean work
+// tree outside Exclude.
+func (r Repo) FastForwardBranch(ctx context.Context, remote, branch string) error {
+	remoteRef := "refs/remotes/" + remote + "/" + branch
+	ok, err := r.BranchExists(ctx, branch)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("git: local branch %s does not exist", branch)
+	}
+	if ok, err = r.RefExists(ctx, remoteRef); err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("git: %s does not exist; the remote branch was never fetched", remoteRef)
+	}
+	st, err := r.CompareBase(ctx, remote, branch)
+	if err != nil {
+		return err
+	}
+	switch st.State {
+	case BaseCurrent, BaseAhead:
+		return nil
+	case BaseDiverged:
+		return fmt.Errorf("git: %s and %s/%s have diverged (%d ahead, %d behind)", branch, remote, branch, st.Ahead, st.Behind)
+	}
+	current, err := r.CurrentBranch(ctx)
+	if err != nil {
+		return err
+	}
+	if current == branch {
+		dirty, err := r.Dirty(ctx)
+		if err != nil {
+			return err
+		}
+		if len(dirty) > 0 {
+			return fmt.Errorf("git: %s is checked out with uncommitted changes: %s", branch, strings.Join(dirty, ", "))
+		}
+		return r.MergeFFOnly(ctx, remoteRef)
+	}
+	// Older git versions let fetch move a branch checked out in another work tree.
+	args := []string{"fetch", "--quiet", ".", remoteRef + ":refs/heads/" + branch}
+	trees, err := r.runRaw(ctx, "worktree", "list", "--porcelain")
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(trees, "\n") {
+		if strings.TrimSpace(line) == "branch refs/heads/"+branch {
+			return &Error{Args: args, Msg: "refusing to fetch into branch " + branch + " checked out in another work tree", Err: errors.New("branch checked out in another work tree")}
+		}
+	}
+	_, err = r.run(ctx, args...)
+	return err
+}
