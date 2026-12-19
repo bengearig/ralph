@@ -80,7 +80,7 @@ func TestListSortedWithMetadata(t *testing.T) {
 			t.Errorf("%s: incomplete metadata %+v", w.Name, w)
 		}
 	}
-	if want := []string{"articulate", "receive", "search", "status"}; !slices.Equal(names, want) {
+	if want := []string{"articulate", "import", "receive", "search", "status"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
 }
@@ -196,7 +196,7 @@ func TestNamesComeFromConstants(t *testing.T) {
 	t.Parallel()
 	forbidden := []string{
 		"mcp__ralph__", "/ralph:", "parent_card", "Jira", "sprint", "Sprint",
-		"/ralph-next:reconcile", "/ralph-next:import", "MCP prompt `reconcile`", "MCP prompt `import`",
+		"/ralph-next:reconcile", "MCP prompt `reconcile`",
 	}
 	for _, w := range List() {
 		for target, out := range bothTargets(t, w.Name) {
@@ -246,5 +246,72 @@ func TestArticulateNarrowCheckGuidance(t *testing.T) {
 				t.Errorf("%s: lacks %q", target, want)
 			}
 		}
+	}
+}
+
+func TestImportWorkflowContent(t *testing.T) {
+	t.Parallel()
+	w := slices.IndexFunc(List(), func(w Workflow) bool { return w.Name == "import" })
+	if w < 0 {
+		t.Fatal("import workflow missing")
+	}
+	got := List()[w]
+	if got.Description != "RALPH import — integrate queued files into ralph's documents, resolving contradictions with you" ||
+		got.Argument != "paths" ||
+		got.ArgumentHint != `"[files or directories to queue first; empty works the existing queue]"` ||
+		got.ArgumentDescription != "Optional files or directories to queue before working the queue." {
+		t.Errorf("header = %+v", got)
+	}
+	for name, out := range bothTargets(t, "import") {
+		for _, want := range []string{"import_queue", "import_list", "import_get", "import_resolve", "deferred", "preserve", "decision", "KICKBACK", "no deletes"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s rendering lacks %q", name, want)
+			}
+		}
+	}
+}
+
+func TestImportWorkflowTrackerSection(t *testing.T) {
+	t.Parallel()
+	forbidden := []string{
+		"TRACKER.md", "ralph-loop", "TODO.md", "TASKS.md", "PLAN.md", "Jira", "GitHub", "GitLab", "Linear",
+		"Trello", "Asana", "Notion", "Azure DevOps", "Backlog", "Taskwarrior",
+	}
+	for name, out := range bothTargets(t, "import") {
+		for _, want := range []string{
+			"task_import", "initiative_create", "milestone_create", "confirm_outline", "PROPOSED",
+			"never `IN_PROGRESS`", "Imported from <path>.", "imported as I-n", "use `PROPOSED` and say so",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s rendering lacks %q", name, want)
+			}
+		}
+		for _, bad := range forbidden {
+			if strings.Contains(strings.ToLower(out), strings.ToLower(bad)) {
+				t.Errorf("%s rendering names the tool or file %q", name, bad)
+			}
+		}
+	}
+}
+
+func TestImportWorkflowUsesNames(t *testing.T) {
+	t.Parallel()
+	for name, out := range bothTargets(t, "import") {
+		if !strings.Contains(out, "ralph-next") {
+			t.Errorf("%s: lacks the server or binary name", name)
+		}
+		for _, bad := range []string{"mcp__ralph__", "/ralph:", "parent_card"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s: contains %q", name, bad)
+			}
+		}
+		for _, mode := range []string{"EnterPlanMode", "ExitPlanMode"} {
+			if has := strings.Contains(out, mode); has != (name == "claude_code") {
+				t.Errorf("%s: contains %s = %v", name, mode, has)
+			}
+		}
+	}
+	if strings.Contains(bothTargets(t, "import")["neutral"], "$ARGUMENTS") {
+		t.Error("neutral rendering contains $ARGUMENTS")
 	}
 }
