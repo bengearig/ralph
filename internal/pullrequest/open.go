@@ -1,0 +1,232 @@
+package pullrequest
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
+	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/gitnaming"
+	"github.com/bengearig/ralph/internal/loop"
+	"github.com/bengearig/ralph/internal/looplock"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/pr"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/stalebase"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// Outcomes of a real Open.
+const (
+	OutcomeOpened  = "opened"
+	OutcomeAdopted = "adopted"
+	OutcomeExists  = "exists"
+)
+
+// Deps is what Open works with.
+type Deps struct {
+	Service    *service.Service
+	Config     *config.Config
+	ProjectDir string
+	// Provider builds the pull request provider; nil means pr.Open.
+	Provider func(cfg *config.Config, remoteURL string) (pr.Provider, error)
+}
+
+// Options selects how Open behaves.
+type Options struct {
+	// DryRun reports what would happen: nothing is pushed, no provider API is
+	// called, and refusals become warnings.
+	DryRun bool
+	// Force skips the stale base, dependency and readiness checks.
+	Force bool
+}
+
+// Result reports what Open did, or in a dry run what it would do.
+type Result struct {
+	Milestone string `json:"milestone"`
+	Provider  string `json:"provider"`
+	Branch    string `json:"branch"`
+	Remote    string `json:"remote"`
+	// Outcome is "opened", "adopted" or "exists"; it is empty in a dry run.
+	Outcome            string                   `json:"outcome,omitempty"`
+	DryRun             bool                     `json:"dry_run"`
+	Pushed             bool                     `json:"pushed"`
+	Request            pr.Request               `json:"request"`
+	PullRequest        *service.PullRequestView `json:"pull_request,omitempty"`
+	Drift              *drift.Report            `json:"drift,omitempty"`
+	DriftError         string                   `json:"drift_error,omitempty"`
+	ValidationError    string                   `json:"validation_error,omitempty"`
+	BaseWarnings       []string                 `json:"base_warnings,omitempty"`
+	DependencyWarnings []string                 `json:"dependency_warnings,omitempty"`
+	ReadinessWarnings  []string                 `json:"readiness_warnings,omitempty"`
+}
+
+// Open pushes a milestone's branch and opens its pull request, or adopts an
+// open one, and records it on the milestone. A milestone that already records
+// a pull request is left alone. When recording fails the error is returned
+// together with the Result holding the pull request.
+func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result, error) {
+	svc, cfg := d.Service, d.Config
+	if err := svc.CheckMilestoneWritable(ctx, milestoneID); err != nil {
+		return Result{}, err
+	}
+	m, err := svc.GetMilestone(ctx, milestoneID)
+	if err != nil {
+		return Result{}, err
+	}
+	iID, err := domain.ParseID(domain.KindInitiative, m.InitiativeID)
+	if err != nil {
+		return Result{}, err
+	}
+	i, err := svc.GetInitiative(ctx, iID)
+	if err != nil {
+		return Result{}, err
+	}
+	tasks, err := svc.ListTasks(ctx, service.TaskFilter{MilestoneID: milestoneID, IncludeArchived: true})
+	if err != nil {
+		return Result{}, err
+	}
+	in, err := drift.NewInput(ctx, svc, cfg, d.ProjectDir, milestoneID)
+	if err != nil {
+		return Result{}, err
+	}
+	branch, err := gitnaming.MilestoneBranch(cfg.Git.BranchTemplate,
+		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
+		gitnaming.Ref{ID: m.ID, Slug: m.Slug, Title: m.Title}, m.Branch)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{
+		Milestone: m.ID,
+		Branch:    branch,
+		Remote:    cfg.Git.Remote,
+		DryRun:    opts.DryRun,
+		Request:   BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch),
+	}
+
+	base, err := stalebase.Ensure(ctx, stalebase.Input{
+		Repo:   in.Repo,
+		Remote: cfg.Git.Remote,
+		Branch: in.BaseBranch,
+		Mode:   cfg.Git.StaleBase,
+	}, stalebase.Options{Force: opts.Force, DryRun: opts.DryRun})
+	if err != nil {
+		return res, err
+	}
+	res.BaseWarnings = base.Warnings
+
+	report, driftErr := drift.Check(ctx, in)
+	if !opts.DryRun {
+		if driftErr != nil {
+			return res, driftErr
+		}
+		if !report.Clean() {
+			return res, fmt.Errorf("%w: %s; run: %s milestone reconcile %s", errs.ErrNeedsHuman, report.Summary(), names.Binary, m.ID)
+		}
+	}
+	if driftErr != nil {
+		res.DriftError = driftErr.Error()
+	} else {
+		res.Drift = &report
+	}
+
+	if !opts.Force {
+		unmet, err := loop.UnmetDependencies(ctx, svc, cfg, d.ProjectDir, milestoneID)
+		switch {
+		case err != nil && !opts.DryRun:
+			return res, err
+		case err != nil:
+			res.DependencyWarnings = []string{"dependency check failed: " + err.Error()}
+		case len(unmet) > 0 && !opts.DryRun:
+			return res, loop.DependencyRefusal(unmet)
+		default:
+			res.DependencyWarnings = unmet
+		}
+	}
+
+	if !opts.Force && m.PullRequest == nil {
+		reasons, err := Readiness(ctx, in.Repo, looplock.Path(d.ProjectDir), cfg, m, tasks, branch)
+		switch {
+		case err != nil && !opts.DryRun:
+			return res, err
+		case err != nil:
+			res.ReadinessWarnings = []string{"readiness check failed: " + err.Error()}
+		case len(reasons) > 0 && !opts.DryRun:
+			return res, fmt.Errorf("%w: milestone %s is not ready for a pull request:\n  - %s\nwait for the loop to finish and rerun: %s pr create --milestone %s, or pass --force to open it anyway",
+				errs.ErrNeedsHuman, m.ID, strings.Join(reasons, "\n  - "), names.Binary, m.ID)
+		default:
+			res.ReadinessWarnings = reasons
+		}
+	}
+
+	mrec, err := svc.Store().GetMilestone(ctx, milestoneID)
+	if err != nil {
+		return res, err
+	}
+	repo, err := store.MilestoneRepository(ctx, svc.Store(), mrec)
+	if err != nil {
+		return res, err
+	}
+	newProvider := d.Provider
+	if newProvider == nil {
+		newProvider = pr.Open
+	}
+	provider, err := newProvider(cfg, repo.RemoteURL)
+	if err != nil {
+		return res, err
+	}
+	res.Provider = provider.Name()
+
+	if m.PullRequest != nil {
+		v := *m.PullRequest
+		if v.URL == "" {
+			if u, ok := pr.Link(v.Provider, v.Namespace, v.Repository, v.Number); ok {
+				v.URL = u
+			}
+		}
+		res.PullRequest = &v
+	}
+
+	if opts.DryRun {
+		if err := provider.Validate(); err != nil {
+			res.ValidationError = err.Error()
+		}
+		return res, nil
+	}
+	if res.PullRequest != nil {
+		res.Outcome = OutcomeExists
+		return res, nil
+	}
+
+	pushed, err := in.Repo.Push(ctx, cfg.Git.Remote, branch)
+	if err != nil {
+		return res, fmt.Errorf("%w: pushing %s to %s failed: %w; fix the push, then rerun: %s pr create --milestone %s",
+			errs.ErrNeedsHuman, branch, cfg.Git.Remote, err, names.Binary, m.ID)
+	}
+	res.Pushed = pushed.Pushed
+
+	found, ok, err := provider.FindOpen(ctx, branch, in.BaseBranch)
+	if err != nil {
+		return res, err
+	}
+	res.Outcome = OutcomeAdopted
+	if !ok {
+		res.Outcome = OutcomeOpened
+		if found, err = provider.Create(ctx, res.Request); err != nil {
+			return res, err
+		}
+	}
+	view := service.PullRequestView{Provider: provider.Name(), Namespace: found.Namespace, Repository: found.Repository, Number: found.Number, URL: found.URL}
+	if u, ok := pr.Link(view.Provider, view.Namespace, view.Repository, view.Number); ok {
+		view.URL = u
+	}
+	res.PullRequest = &view
+	rec := domain.PullRequestRecord{Provider: view.Provider, Namespace: view.Namespace, Repository: view.Repository, Number: view.Number}
+	if err := svc.RecordMilestonePullRequest(ctx, milestoneID, rec); err != nil {
+		return res, fmt.Errorf("the pull request exists (%s); it could not be recorded, and rerunning pr create adopts it: %w", view.URL, err)
+	}
+	return res, nil
+}
