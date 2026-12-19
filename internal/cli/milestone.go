@@ -25,7 +25,7 @@ func (b *builder) milestoneCommand() *cobra.Command {
 	}
 	cmd.AddCommand(
 		b.milestoneCreateCommand(), b.milestoneListCommand(), b.milestoneShowCommand(),
-		b.milestoneUpdateCommand(), b.milestoneDeleteCommand(),
+		b.milestoneUpdateCommand(), b.milestoneDeleteCommand(), b.milestoneReconcileCommand(),
 	)
 	return cmd
 }
