@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 )
 
@@ -20,7 +21,21 @@ func newImportEnv(t *testing.T) *planEnv {
 	if err := Execute(context.Background(), rt, []string{"init", "--no-harness"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(config.ProjectPath(rt.WorkDir), []byte("embeddings:\n  provider: none\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return &planEnv{t: t, rt: rt, out: out, errOut: errOut}
+}
+
+func TestImportEnvEmbeddingsOff(t *testing.T) {
+	e := newImportEnv(t)
+	loaded, err := config.Load(config.Sources{ProjectFile: config.ProjectPath(e.rt.WorkDir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Config.Embeddings.Provider; got != "none" {
+		t.Fatalf("embeddings.provider = %q, want none", got)
+	}
 }
 
 func (e *planEnv) write(rel, content string) {
