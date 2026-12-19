@@ -1,0 +1,35 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestValidateReportsEveryProblem(t *testing.T) {
+	t.Parallel()
+	c := &Config{Log: LogConfig{Level: "loud", Format: "xml"}}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"log.level", `"loud"`, "debug, info, warn, error",
+		"log.format", `"xml"`, "text, json",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q lacks %q", msg, want)
+		}
+	}
+	if lines := strings.Split(msg, "\n"); len(lines) != 2 {
+		t.Errorf("want one problem per line, got %q", lines)
+	}
+}
+
+func TestValidateAcceptsDefaults(t *testing.T) {
+	t.Parallel()
+	c := &Config{Log: LogConfig{Level: "info", Format: "text"}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

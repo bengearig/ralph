@@ -1,0 +1,5 @@
+log:
+  # debug | info | warn | error. Logs always go to standard error.
+  level: info
+  # text | json. Logs always go to standard error.
+  format: text
