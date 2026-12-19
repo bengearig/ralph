@@ -1,0 +1,372 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+func (b *builder) taskCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "task",
+		Short: "Manage tasks",
+	}
+	cmd.AddCommand(
+		b.taskCreateCommand(), b.taskListCommand(), b.taskNextCommand(), b.taskShowCommand(),
+		b.taskUpdateCommand(), b.taskStatusCommand(), b.taskNoteCommand(), b.taskDeleteCommand(),
+	)
+	return cmd
+}
+
+func (b *builder) taskCreateCommand() *cobra.Command {
+	var description, criteria string
+	var position int
+	cmd := &cobra.Command{
+		Use:   "create <milestone> <title>",
+		Short: "Add a task to a milestone",
+		Long: "Add a task to a milestone. Tasks start PROPOSED. Promote one to TODO with " +
+			"\"task status <id> TODO\" once it has a description and acceptance criteria.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			milestone, err := parseID(domain.KindMilestone, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.CreateTask(ctx, service.TaskInput{
+					MilestoneID: milestone, Title: args[1], Description: description,
+					AcceptanceCriteria: criteria, Position: position,
+				})
+				if err != nil {
+					return err
+				}
+				return a.writeTask(v)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&description, "description", "", "what to do and how")
+	f.StringVar(&criteria, "criteria", "", "acceptance criteria: how to tell it is done")
+	f.IntVar(&position, "position", 0, "order within the milestone (default: last)")
+	return cmd
+}
+
+func (b *builder) taskListCommand() *cobra.Command {
+	var milestone, initiative string
+	var statuses []string
+	var archived bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List tasks in loop order",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			filter := service.TaskFilter{IncludeArchived: archived}
+			f := cmd.Flags()
+			if f.Changed("milestone") {
+				id, err := parseID(domain.KindMilestone, milestone)
+				if err != nil {
+					return err
+				}
+				filter.MilestoneID = id
+			}
+			if f.Changed("initiative") {
+				id, err := parseID(domain.KindInitiative, initiative)
+				if err != nil {
+					return err
+				}
+				filter.InitiativeID = id
+			}
+			for _, s := range statuses {
+				if strings.TrimSpace(s) == "" {
+					continue
+				}
+				st, err := domain.ParseStatus(s)
+				if err != nil {
+					return err
+				}
+				filter.Statuses = append(filter.Statuses, st)
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				views, err := a.svc.ListTasks(ctx, filter)
+				if err != nil {
+					return err
+				}
+				if views == nil {
+					views = []service.TaskView{}
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, views)
+				}
+				return writeTaskTable(a.rt.Out, views)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&milestone, "milestone", "", "only this milestone")
+	f.StringVar(&initiative, "initiative", "", "only this initiative")
+	f.StringSliceVar(&statuses, "status", nil, "only these statuses, e.g. TODO,IN_PROGRESS")
+	f.BoolVar(&archived, "archived", false, "include archived initiatives and documents, and their contents")
+	return cmd
+}
+
+func (b *builder) taskNextCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "next <milestone>",
+		Short: "Show the task the loop would pick next in a milestone",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			milestone, err := parseID(domain.KindMilestone, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.NextTask(ctx, milestone)
+				if err != nil {
+					return err
+				}
+				switch {
+				case v == nil && a.json:
+					return writeJSON(a.rt.Out, nil)
+				case v == nil:
+					_, err := fmt.Fprintln(a.rt.Out, "nothing to do")
+					return err
+				}
+				return a.writeTask(*v)
+			})
+		},
+	}
+}
+
+func (b *builder) taskShowCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id>",
+		Short: "Show a task with its notes and allowed next statuses",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindTask, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.GetTask(ctx, id)
+				if err != nil {
+					return err
+				}
+				return a.writeTask(v)
+			})
+		},
+	}
+}
+
+func (b *builder) taskUpdateCommand() *cobra.Command {
+	var title, description, criteria string
+	var position int
+	cmd := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Edit a task",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindTask, args[0])
+			if err != nil {
+				return err
+			}
+			f := cmd.Flags()
+			var patch service.TaskPatch
+			if f.Changed("title") {
+				patch.Title = &title
+			}
+			if f.Changed("description") {
+				patch.Description = &description
+			}
+			if f.Changed("criteria") {
+				patch.AcceptanceCriteria = &criteria
+			}
+			if f.Changed("position") {
+				patch.Position = &position
+			}
+			if patch == (service.TaskPatch{}) {
+				return fmt.Errorf("%w: pass at least one of --title, --description, --criteria or --position", domain.ErrInvalid)
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.UpdateTask(ctx, id, patch)
+				if err != nil {
+					return err
+				}
+				return a.writeTask(v)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&title, "title", "", "new title")
+	f.StringVar(&description, "description", "", "new description")
+	f.StringVar(&criteria, "criteria", "", "new acceptance criteria")
+	f.IntVar(&position, "position", 0, "new position")
+	return cmd
+}
+
+func (b *builder) taskStatusCommand() *cobra.Command {
+	var reason string
+	cmd := &cobra.Command{
+		Use:   "status <id> <status>",
+		Short: "Move a task through the lifecycle",
+		Long: "Move a task through the lifecycle. Allowed moves:\n" + transitionTable() +
+			"TODO requires a description and acceptance criteria; BLOCKED requires --reason.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindTask, args[0])
+			if err != nil {
+				return err
+			}
+			to, err := domain.ParseStatus(args[1])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.SetTaskStatus(ctx, id, to, reason)
+				if err != nil {
+					return err
+				}
+				if to == domain.StatusTodo && v.Status == string(domain.StatusBlocked) {
+					if _, err := fmt.Fprintf(a.rt.Err, "%s was blocked by the Stall Statute: %s\n", v.ID, v.BlockedReason); err != nil {
+						return err
+					}
+				}
+				return a.writeTask(v)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "why; recorded as a note")
+	return cmd
+}
+
+func (b *builder) taskNoteCommand() *cobra.Command {
+	var kind string
+	cmd := &cobra.Command{
+		Use:   "note <id> <text>",
+		Short: "Add a note to a task",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindTask, args[0])
+			if err != nil {
+				return err
+			}
+			k, err := domain.ParseNoteKind(kind)
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.AddTaskNote(ctx, id, k, args[1])
+				if err != nil {
+					return err
+				}
+				return a.writeTask(v)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&kind, "kind", string(domain.NoteGeneral),
+		fmt.Sprintf("%s, %s, or %s", domain.NoteGeneral, domain.NoteKickback, domain.NoteIteration))
+	return cmd
+}
+
+func (b *builder) taskDeleteCommand() *cobra.Command {
+	var opts deleteOptions
+	cmd := &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete a task and its notes",
+		Long: "Delete a task and its notes. A task that was worked on (IN_PROGRESS or DONE) needs --force.\n\n" +
+			"To drop work you may want back, prefer \"task status <id> CANCELLED\"; delete is for mistakes.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindTask, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return runDelete(ctx, a, domain.KindTask, id, opts, a.svc.DeleteTask)
+			})
+		},
+	}
+	opts.addFlags(cmd.Flags())
+	return cmd
+}
+
+// transitionTable lists the allowed moves of every status, one line each.
+func transitionTable() string {
+	var sb strings.Builder
+	for _, from := range domain.Statuses() {
+		next := "none"
+		if to := from.AllowedNext(); len(to) > 0 {
+			parts := make([]string, len(to))
+			for i, s := range to {
+				parts[i] = string(s)
+			}
+			next = strings.Join(parts, ", ")
+		}
+		fmt.Fprintf(&sb, "  %-12s → %s\n", from, next)
+	}
+	return sb.String()
+}
+
+func taskPairs(v service.TaskView) []keyValue {
+	pairs := []keyValue{
+		{"ID", v.ID}, {"Milestone", v.MilestoneID}, {"Title", v.Title}, {"Status", v.Status},
+		{"Position", fmt.Sprint(v.Position)},
+		{"Next", orNone(strings.Join(v.AllowedNext, ", "))},
+	}
+	if v.FailureCount > 0 {
+		pairs = append(pairs, keyValue{"Failures", fmt.Sprint(v.FailureCount)})
+	}
+	if v.BlockedReason != "" {
+		pairs = append(pairs, keyValue{"Blocked", v.BlockedReason})
+	}
+	if v.Archived {
+		pairs = append(pairs, keyValue{"Archived", "yes"})
+	}
+	return pairs
+}
+
+func (a *app) writeTask(v service.TaskView) error {
+	if a.json {
+		return writeJSON(a.rt.Out, v)
+	}
+	if err := writeKeyValues(a.rt.Out, taskPairs(v)); err != nil {
+		return err
+	}
+	for _, s := range []struct{ heading, body string }{
+		{"Description", v.Description}, {"Acceptance criteria", v.AcceptanceCriteria},
+	} {
+		if s.body == "" {
+			continue
+		}
+		if _, err := fmt.Fprintf(a.rt.Out, "\n%s:\n%s\n", s.heading, s.body); err != nil {
+			return err
+		}
+	}
+	if len(v.Notes) == 0 {
+		return nil
+	}
+	if _, err := fmt.Fprintln(a.rt.Out, "\nNotes:"); err != nil {
+		return err
+	}
+	for _, n := range v.Notes {
+		if _, err := fmt.Fprintf(a.rt.Out, "  %s  %s  %s\n    %s\n", n.ID, n.CreatedAt, n.Kind,
+			strings.ReplaceAll(n.Body, "\n", "\n    ")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeTaskTable(w io.Writer, views []service.TaskView) error {
+	rows := make([][]string, len(views))
+	for i, v := range views {
+		rows[i] = []string{v.ID, v.MilestoneID, fmt.Sprint(v.Position), v.Status, v.Title}
+	}
+	return writeTable(w, []string{"ID", "MILESTONE", "POS", "STATUS", "TITLE"}, rows)
+}
