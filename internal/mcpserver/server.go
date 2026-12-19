@@ -3,6 +3,7 @@
 package mcpserver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/importer"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
@@ -46,6 +48,8 @@ type Options struct {
 	ImportMaxFileBytes int
 	// Lister lists the files of an imported directory; nil means importer.GitLister{}.
 	Lister importer.FileLister
+	// DriftInput builds the drift check input for a milestone. Nil disables milestone_drift and milestone_reconcile.
+	DriftInput func(ctx context.Context, milestoneID int64) (drift.Input, error)
 }
 
 // New builds an MCP server over svc. A nil log discards the SDK's logs.
@@ -61,7 +65,7 @@ func New(svc *service.Service, version string, log *slog.Logger, opts Options) *
 		Instructions: ins,
 		Logger:       log,
 	})
-	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister}
+	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
 	if err := t.register(s); err != nil {
 		panic(err)
 	}
@@ -75,6 +79,7 @@ type tools struct {
 	projectRoot    string
 	importMaxBytes int
 	lister         importer.FileLister
+	driftInput     func(ctx context.Context, milestoneID int64) (drift.Input, error)
 }
 
 // toolError rewrites service errors into guidance an agent can act on.
@@ -132,5 +137,6 @@ func (t *tools) register(s *mcp.Server) error {
 	t.registerTasks(s)
 	t.registerKnowledge(s)
 	t.registerImports(s)
+	t.registerDrift(s)
 	return nil
 }

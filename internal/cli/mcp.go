@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/mcpserver"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/version"
@@ -32,6 +33,9 @@ Logs go to stderr because stdout carries the protocol.`,
 					Notice:             instructionNotice(fresh),
 					ProjectRoot:        a.projectDir,
 					ImportMaxFileBytes: a.cfg.Import.MaxFileBytes,
+					DriftInput: func(ctx context.Context, id int64) (drift.Input, error) {
+						return drift.NewInput(ctx, a.svc, a.cfg, a.projectDir, id)
+					},
 				})
 				return srv.Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(a.rt.In), Writer: nopWriteCloser{a.rt.Out}})
 			})
