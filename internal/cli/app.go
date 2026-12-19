@@ -11,7 +11,10 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/embed"
+	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -101,15 +104,34 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if err != nil {
 		return nil, err
 	}
+	log := newLogger(rt.Err, cfg.Log)
+	var embedder embed.Embedder
+	if cfg.Embeddings.Provider == "ollama" {
+		embedder = ollama.FromConfig(cfg.Embeddings)
+	}
 	svc, err := service.New(st, service.Options{
 		ProjectID:      project.Project.ID,
-		Log:            newLogger(rt.Err, cfg.Log),
+		Log:            log,
 		StallThreshold: cfg.Loop.StallThreshold,
+		Index: &search.Index{
+			Embedder: embedder,
+			Chunker:  search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},
+			Timeout:  cfg.Embeddings.Timeout,
+			Log:      log,
+		},
+		SearchLimit: cfg.Search.Limit,
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt}, nil
+}
+
+// warnIndex prints a write's index warning on standard error.
+func (a *app) warnIndex(warning string) {
+	if warning != "" {
+		_, _ = fmt.Fprintf(a.rt.Err, "warning: %s\n", warning)
+	}
 }
 
 // Close releases the store.

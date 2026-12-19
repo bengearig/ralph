@@ -267,6 +267,7 @@ func milestonePairs(v service.MilestoneView) []keyValue {
 }
 
 func (a *app) writeMilestone(v service.MilestoneView) error {
+	a.warnIndex(v.IndexWarning)
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}
