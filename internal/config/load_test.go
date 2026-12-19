@@ -213,7 +213,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "log:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -261,5 +261,45 @@ func TestLoopStallThreshold(t *testing.T) {
 	}
 	if _, err = load(t, "loop:\n  stall_threshold: -1\n"); err == nil || !strings.Contains(err.Error(), "loop.stall_threshold") {
 		t.Fatalf("negative: err = %v", err)
+	}
+}
+
+func TestChunkSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	if err != nil || l.Config.Embeddings.Chunk.MaxChars != 2000 || l.Config.Embeddings.Chunk.OverlapChars != 200 {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = load(t, "embeddings:\n  chunk:\n    max_chars: 500\n    overlap_chars: 20\n")
+	if err != nil || l.Config.Embeddings.Chunk.MaxChars != 500 || l.Config.Embeddings.Chunk.OverlapChars != 20 {
+		t.Fatalf("file: %+v, %v", l, err)
+	}
+	l, err = load(t, "embeddings:\n  chunk:\n    max_chars: 500\n", "RALPH_EMBEDDINGS__CHUNK__MAX_CHARS=800")
+	if err != nil || l.Config.Embeddings.Chunk.MaxChars != 800 {
+		t.Fatalf("env: %+v, %v", l, err)
+	}
+
+	for name, tc := range map[string]struct{ file, key string }{
+		"small max":        {"embeddings:\n  chunk:\n    max_chars: 50\n    overlap_chars: 10\n", "embeddings.chunk.max_chars"},
+		"negative overlap": {"embeddings:\n  chunk:\n    overlap_chars: -1\n", "embeddings.chunk.overlap_chars"},
+		"overlap equals":   {"embeddings:\n  chunk:\n    max_chars: 300\n    overlap_chars: 300\n", "embeddings.chunk.overlap_chars"},
+	} {
+		if _, err := load(t, tc.file); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: err = %v, want mention of %s", name, err, tc.key)
+		}
+	}
+
+	_, err = load(t, "embeddings:\n  chunk:\n    max_chars: 50\n    overlap_chars: -1\n")
+	if err == nil || !strings.Contains(err.Error(), "embeddings.chunk.max_chars") || !strings.Contains(err.Error(), "embeddings.chunk.overlap_chars") {
+		t.Errorf("both problems: err = %v", err)
 	}
 }

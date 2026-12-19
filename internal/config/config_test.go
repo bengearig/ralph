@@ -10,7 +10,7 @@ import (
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	c := &Config{Log: LogConfig{Level: "loud", Format: "xml"}}
+	c := &Config{Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("expected an error")
@@ -31,7 +31,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateAcceptsDefaults(t *testing.T) {
 	t.Parallel()
-	c := &Config{Log: LogConfig{Level: "info", Format: "text"}}
+	c := &Config{Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}

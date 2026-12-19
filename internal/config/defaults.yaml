@@ -14,3 +14,10 @@ loop:
   # Consecutive failed iterations after which a task is blocked instead of
   # returning to TODO. 0 disables the check.
   stall_threshold: 3
+embeddings:
+  chunk:
+    # Documents are split on markdown headings, then packed up to this many
+    # characters per chunk.
+    max_chars: 2000
+    # Characters repeated between consecutive pieces of an oversized section.
+    overlap_chars: 200
