@@ -64,6 +64,49 @@ type DocumentFilter struct {
 	ExcludeArchived bool
 }
 
+// Owner identifies the entity whose text a chunk indexes. Kind is initiative,
+// milestone, task or document.
+type Owner struct {
+	Kind domain.Kind
+	ID   int64
+}
+
+// Chunk is one indexed piece of an owner's text, with its optional embedding.
+type Chunk struct {
+	ID    int64
+	Owner Owner
+	// InitiativeID is the owner's initiative, or the owner itself for an
+	// initiative; zero for a project-wide document.
+	InitiativeID int64
+	// Seq is the chunk's zero-based position among its owner's chunks.
+	Seq         int
+	Text        string
+	ContentHash string
+	// Model names the model that made Embedding; empty without an embedding.
+	Model string
+	// Embedding is nil when the chunk is not embedded.
+	Embedding []float32
+}
+
+// ChunkFilter selects chunks. ProjectID is required and non-zero.
+type ChunkFilter struct {
+	ProjectID int64
+	// Kinds, when non-empty, keeps only chunks of owners of these kinds.
+	Kinds []domain.Kind
+	// InitiativeID zero means every initiative of the project and project-wide
+	// documents.
+	InitiativeID int64
+	// ExcludeArchived drops chunks of archived initiatives and of their
+	// milestones, tasks and documents, and of archived documents.
+	ExcludeArchived bool
+}
+
+// KeywordHit is a chunk found by keyword search. A higher Score is better.
+type KeywordHit struct {
+	Chunk Chunk
+	Score float64
+}
+
 // Store is the persistence port. Unless stated otherwise: a create validates
 // the entity first (a failure wraps domain.ErrInvalid and writes nothing), sets
 // ID, CreatedAt and UpdatedAt from the store clock in UTC, fills an empty
@@ -197,6 +240,33 @@ type Store interface {
 	SetDocumentScope(ctx context.Context, id int64, initiativeID, originInitiativeID *int64, slug string) error
 	// DeleteDocument deletes the document.
 	DeleteDocument(ctx context.Context, id int64) error
+
+	// ReplaceChunks stores the chunks as the owner's complete set, in the given
+	// order. It sets each chunk's ID, Owner, Seq (its index) and InitiativeID. A
+	// chunk without an embedding of its own takes the embedding and model of one
+	// of the owner's previous embedded chunks with the same ContentHash, and the
+	// slice reflects that. The owner kind must be initiative, milestone, task or
+	// document, else the error wraps domain.ErrInvalid; a missing owner returns
+	// ErrNotFound. An empty slice removes the owner's chunks.
+	ReplaceChunks(ctx context.Context, owner Owner, chunks []Chunk) error
+	// OwnerChunks returns the owner's chunks in ascending Seq order.
+	OwnerChunks(ctx context.Context, owner Owner) ([]Chunk, error)
+	// SetEmbedding stores the model and vector of a chunk. An empty vector wraps
+	// domain.ErrInvalid; a missing chunk returns ErrNotFound.
+	SetEmbedding(ctx context.Context, chunkID int64, model string, vec []float32) error
+	// StaleChunks returns the project's chunks without an embedding or embedded
+	// by another model, in ascending ID order. A limit of 0 means all.
+	StaleChunks(ctx context.Context, projectID int64, model string, limit int) ([]Chunk, error)
+	// CountStaleChunks counts the chunks StaleChunks would return without a limit.
+	CountStaleChunks(ctx context.Context, projectID int64, model string) (int, error)
+	// EmbeddedChunks returns the filtered chunks embedded by the model, in
+	// ascending ID order.
+	EmbeddedChunks(ctx context.Context, model string, f ChunkFilter) ([]Chunk, error)
+	// KeywordSearch matches any of the letter and digit words of the query,
+	// stemmed, against the filtered chunks and returns the best hits first. A
+	// query without words returns no hits. A limit of 0 means no limit. Embeddings
+	// are not loaded.
+	KeywordSearch(ctx context.Context, query string, f ChunkFilter, limit int) ([]KeywordHit, error)
 
 	// GetMeta returns the metadata value, or ErrNotFound when the key is absent.
 	GetMeta(ctx context.Context, key string) (string, error)

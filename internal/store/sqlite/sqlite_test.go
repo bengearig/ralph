@@ -79,8 +79,12 @@ func TestMigrations(t *testing.T) {
 		if err := second.db.QueryRowContext(t.Context(), `SELECT applied_at, (SELECT COUNT(*) FROM schema_migrations) FROM schema_migrations WHERE version = 1`).Scan(&again, &count); err != nil {
 			t.Fatal(err)
 		}
-		if again != applied || count != 1 {
-			t.Errorf("applied_at %q then %q, %d rows", applied, again, count)
+		ms, err := loadMigrations(migrationFS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again != applied || count != len(ms) {
+			t.Errorf("applied_at %q then %q, %d rows, want %d", applied, again, count, len(ms))
 		}
 	})
 

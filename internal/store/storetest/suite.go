@@ -40,6 +40,7 @@ var registry = []group{
 	{"tasks", taskCases},
 	{"notes", noteCases},
 	{"documents", documentCases},
+	{"chunks", chunkCases},
 	{"meta", metaCases},
 	{"transactions", transactionCases},
 }
