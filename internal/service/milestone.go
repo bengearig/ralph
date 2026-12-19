@@ -1,0 +1,185 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// MilestoneInput is the input of CreateMilestone. An empty Slug is derived
+// from the title; Position 0 places the milestone last in its initiative.
+type MilestoneInput struct {
+	InitiativeID             int64
+	Title, Slug, Description string
+	Position                 int
+	DependsOn                []int64
+}
+
+// MilestonePatch changes the fields that are set. A nil DependsOn leaves the
+// dependencies; an empty non-nil slice clears them.
+type MilestonePatch struct {
+	Title, Description *string
+	Position           *int
+	DependsOn          *[]int64
+}
+
+// CreateMilestone creates a milestone and its dependencies in one
+// transaction. It returns ErrArchived when the initiative is archived and an
+// error wrapping domain.ErrInvalid for a blank title, a negative position or
+// invalid dependencies.
+func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (MilestoneView, error) {
+	if err := domain.RequireText("title", in.Title); err != nil {
+		return MilestoneView{}, err
+	}
+	if in.Position < 0 {
+		return MilestoneView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
+	}
+	var view MilestoneView
+	err := s.InTx(ctx, func(tx *Service) error {
+		if err := tx.CheckInitiativeWritable(ctx, in.InitiativeID); err != nil {
+			return err
+		}
+		pos := in.Position
+		if pos == 0 {
+			next, err := tx.nextMilestonePosition(ctx, in.InitiativeID)
+			if err != nil {
+				return err
+			}
+			pos = next
+		}
+		m := domain.Milestone{
+			InitiativeID: in.InitiativeID,
+			Title:        strings.TrimSpace(in.Title),
+			Description:  strings.TrimSpace(in.Description),
+			Position:     pos,
+		}
+		err := createWithSlug(in.Slug, m.Title, "milestone", func(slug string) error {
+			m.Slug = slug
+			return tx.store.CreateMilestone(ctx, &m)
+		})
+		if err != nil {
+			return err
+		}
+		if len(in.DependsOn) > 0 {
+			if err := tx.setDependencies(ctx, m.ID, in.DependsOn); err != nil {
+				return err
+			}
+		}
+		view, err = tx.milestoneViewOf(ctx, m, false)
+		return err
+	})
+	return view, err
+}
+
+// GetMilestone returns the milestone, or store.ErrNotFound when it is not in
+// the service's project.
+func (s *Service) GetMilestone(ctx context.Context, id int64) (MilestoneView, error) {
+	m, i, err := s.ownMilestone(ctx, id)
+	if err != nil {
+		return MilestoneView{}, err
+	}
+	return s.milestoneViewOf(ctx, m, !i.ArchivedAt.IsZero())
+}
+
+// ListMilestones returns milestones ordered by initiative, position, then ID.
+// An initiativeID of 0 means every initiative of the project; milestones of
+// archived initiatives are listed only with opts.IncludeArchived.
+func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts ListOptions) ([]MilestoneView, error) {
+	if initiativeID != 0 {
+		if _, err := s.ownInitiative(ctx, initiativeID); err != nil {
+			return nil, err
+		}
+	}
+	ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{
+		ProjectID:       s.projectID,
+		InitiativeID:    initiativeID,
+		ExcludeArchived: !opts.IncludeArchived,
+	})
+	if err != nil {
+		return nil, err
+	}
+	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID})
+	if err != nil {
+		return nil, err
+	}
+	archived := map[int64]bool{}
+	for _, i := range is {
+		archived[i.ID] = !i.ArchivedAt.IsZero()
+	}
+	deps, err := s.store.ListMilestoneDependencies(ctx, s.projectID, initiativeID)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]MilestoneView, 0, len(ms))
+	for _, m := range ms {
+		tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, MilestoneID: m.ID})
+		if err != nil {
+			return nil, err
+		}
+		v := milestoneView(m, tasks, archived[m.InitiativeID])
+		v.DependsOn = formatDependsOn(deps[m.ID])
+		views = append(views, v)
+	}
+	return views, nil
+}
+
+// UpdateMilestone applies the patch and replaces the dependencies, when set,
+// in one transaction. It returns ErrArchived when the initiative is archived
+// and an error wrapping domain.ErrInvalid for a blank title, a position below
+// 1 or invalid dependencies.
+func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatch) (MilestoneView, error) {
+	var view MilestoneView
+	err := s.InTx(ctx, func(tx *Service) error {
+		m, _, err := tx.ownMilestone(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := tx.requireWritable(ctx, domain.KindMilestone, id); err != nil {
+			return err
+		}
+		if p.Title != nil {
+			if err := domain.RequireText("title", *p.Title); err != nil {
+				return err
+			}
+			m.Title = strings.TrimSpace(*p.Title)
+		}
+		if p.Description != nil {
+			m.Description = strings.TrimSpace(*p.Description)
+		}
+		if p.Position != nil {
+			if *p.Position < 1 {
+				return fmt.Errorf("%w: position must be at least 1", domain.ErrInvalid)
+			}
+			m.Position = *p.Position
+		}
+		if err := tx.store.UpdateMilestone(ctx, &m); err != nil {
+			return err
+		}
+		if p.DependsOn != nil {
+			if err := tx.setDependencies(ctx, id, *p.DependsOn); err != nil {
+				return err
+			}
+		}
+		view, err = tx.milestoneViewOf(ctx, m, false)
+		return err
+	})
+	return view, err
+}
+
+// milestoneViewOf builds the view with the milestone's tasks and dependencies.
+func (s *Service) milestoneViewOf(ctx context.Context, m domain.Milestone, archived bool) (MilestoneView, error) {
+	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, MilestoneID: m.ID})
+	if err != nil {
+		return MilestoneView{}, err
+	}
+	deps, err := s.store.ListMilestoneDependencies(ctx, s.projectID, m.InitiativeID)
+	if err != nil {
+		return MilestoneView{}, err
+	}
+	v := milestoneView(m, tasks, archived)
+	v.DependsOn = formatDependsOn(deps[m.ID])
+	return v, nil
+}
