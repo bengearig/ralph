@@ -181,17 +181,17 @@ running build is a release build, plus the `changelog` when an update is availab
 
 ```
 $ ralph-next update --check --json
-{"current":"v1.2.3","latest":"v1.3.0","update_available":true,"release_build":true,"changelog":[{"version":"v1.2.4","changes":["[PROJ-41] M-12: Fix the watch redraw"]},{"version":"v1.3.0","changes":["[PROJ-44] M-13: Add a changelog to ralph-next update","[PROJ-47] M-14: Report progress on standard error"]}]}
+{"current":"v1.2.3","latest":"v1.3.0","update_available":true,"release_build":true,"changelog":[{"tag":"v1.2.4","lines":["[PROJ-41] M-12: Fix the watch redraw"]},{"tag":"v1.3.0","lines":["[PROJ-44] M-13: Add a changelog to ralph-next update","[PROJ-47] M-14: Report progress on standard error"]}]}
 ```
 
 An update with `--json` prints the previous version, the installed version, the path, and the `changelog`:
 
 ```
 $ ralph-next update --json
-{"previous":"v1.2.3","installed":"v1.3.0","path":"/home/me/.local/bin/ralph-next","changelog":[{"version":"v1.2.4","changes":["[PROJ-41] M-12: Fix the watch redraw"]},{"version":"v1.3.0","changes":["[PROJ-44] M-13: Add a changelog to ralph-next update","[PROJ-47] M-14: Report progress on standard error"]}]}
+{"previous":"v1.2.3","installed":"v1.3.0","path":"/home/me/.local/bin/ralph-next","changelog":[{"tag":"v1.2.4","lines":["[PROJ-41] M-12: Fix the watch redraw"]},{"tag":"v1.3.0","lines":["[PROJ-44] M-13: Add a changelog to ralph-next update","[PROJ-47] M-14: Report progress on standard error"]}]}
 ```
 
-`changelog` is an array with one `{"version", "changes"}` object per version, oldest first, and is left out when there is
+`changelog` is an array with one `{"tag", "lines"}` object per version, oldest first, and is left out when there is
 no changelog to show. When the notes could not be read, `changelog_error` holds the reason as a string and `changelog` is
 left out:
 
