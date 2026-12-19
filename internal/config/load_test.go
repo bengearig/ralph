@@ -1,0 +1,237 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/pflag"
+)
+
+func writeFile(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func levelFlags(t *testing.T, args ...string) *pflag.FlagSet {
+	t.Helper()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	fs.String("log-level", "", "")
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	return fs
+}
+
+func layerNames(l *Loaded) []string {
+	var out []string
+	for _, layer := range l.Layers {
+		if layer.Present {
+			out = append(out, layer.Name)
+		}
+	}
+	return out
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.Log.Level != "info" || l.Config.Log.Format != "text" {
+		t.Errorf("got %+v", l.Config.Log)
+	}
+	if len(l.Layers) != 1 || l.Layers[0].Name != "defaults" || !l.Layers[0].Present {
+		t.Errorf("layers = %+v", l.Layers)
+	}
+}
+
+func TestLoadPrecedence(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	global := writeFile(t, dir, "global.yaml", "log:\n  level: warn\n")
+	project := writeFile(t, dir, "project.yaml", "log:\n  level: error\n")
+	extra := writeFile(t, dir, "extra.yaml", "log:\n  level: debug\n")
+	environ := []string{"RALPH_LOG__LEVEL=info"}
+
+	steps := []struct {
+		name  string
+		src   Sources
+		level string
+		want  []string
+	}{
+		{"global", Sources{GlobalFile: global}, "warn", []string{"defaults", "global"}},
+		{"project", Sources{GlobalFile: global, ProjectFile: project}, "error", []string{"defaults", "global", "project"}},
+		{"extra", Sources{GlobalFile: global, ProjectFile: project, ExtraFile: extra}, "debug", []string{"defaults", "global", "project", "extra"}},
+		{"environment", Sources{GlobalFile: global, ProjectFile: project, ExtraFile: extra, Environ: environ}, "info", []string{"defaults", "global", "project", "extra", "environment"}},
+		{"flags", Sources{GlobalFile: global, ProjectFile: project, ExtraFile: extra, Environ: environ, Flags: levelFlags(t, "--log-level=warn")}, "warn", []string{"defaults", "global", "project", "extra", "environment", "flags"}},
+	}
+	for _, s := range steps {
+		l, err := Load(s.src)
+		if err != nil {
+			t.Fatalf("%s: %v", s.name, err)
+		}
+		if l.Config.Log.Level != s.level {
+			t.Errorf("%s: level = %q, want %q", s.name, l.Config.Log.Level, s.level)
+		}
+		if got := layerNames(l); strings.Join(got, ",") != strings.Join(s.want, ",") {
+			t.Errorf("%s: layers = %v, want %v", s.name, got, s.want)
+		}
+	}
+}
+
+func TestLoadMissingOptionalFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	global := filepath.Join(dir, "no-global.yaml")
+	project := filepath.Join(dir, "no-project.yaml")
+	l, err := Load(Sources{GlobalFile: global, ProjectFile: project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Layer{{"defaults", "", true}, {"global", global, false}, {"project", project, false}}
+	if len(l.Layers) != len(want) {
+		t.Fatalf("layers = %+v", l.Layers)
+	}
+	for i, w := range want {
+		if l.Layers[i] != w {
+			t.Errorf("layer %d = %+v, want %+v", i, l.Layers[i], w)
+		}
+	}
+}
+
+func TestLoadExtraFileMustExist(t *testing.T) {
+	t.Parallel()
+	missing := filepath.Join(t.TempDir(), "missing.yaml")
+	_, err := Load(Sources{ExtraFile: missing})
+	if err == nil || !strings.Contains(err.Error(), missing) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLoadDirectoryIsError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, src := range map[string]Sources{
+		"global":  {GlobalFile: dir},
+		"project": {ProjectFile: dir},
+		"extra":   {ExtraFile: dir},
+	} {
+		_, err := Load(src)
+		if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "directory") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestLoadRejectsUnknownSetting(t *testing.T) {
+	t.Parallel()
+	for body, key := range map[string]string{
+		"bogus: 1\n":        "bogus",
+		"log: {nope: 1}\n":  "log.nope",
+		"log: {level: x}\n": "",
+	} {
+		path := writeFile(t, t.TempDir(), "config.yaml", body)
+		_, err := Load(Sources{ProjectFile: path})
+		if err == nil {
+			t.Errorf("%q: expected an error", body)
+			continue
+		}
+		if key == "" {
+			continue
+		}
+		want := path + `: unknown setting "` + key + `"`
+		if !strings.HasPrefix(err.Error(), "project config: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", body, err, want)
+		}
+	}
+}
+
+func TestLoadInvalidValueIsWrapped(t *testing.T) {
+	t.Parallel()
+	_, err := Load(Sources{Environ: []string{"RALPH_LOG__LEVEL=loud"}})
+	if err == nil || !strings.HasPrefix(err.Error(), "invalid config:\nlog.level") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestEnvOverridesAndIgnoresUnknownNames(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{Environ: []string{
+		"RALPH_LOG__LEVEL=debug", "RALPH_SOME_TOKEN=x", "RALPH_LOG__NOPE=1", "OTHER=1",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.Log.Level != "debug" {
+		t.Errorf("level = %q", l.Config.Log.Level)
+	}
+	out, err := l.YAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "nope") || strings.Contains(string(out), "some") {
+		t.Errorf("unknown names leaked:\n%s", out)
+	}
+}
+
+func TestFlagsOnlyWhenChanged(t *testing.T) {
+	t.Parallel()
+	environ := []string{"RALPH_LOG__LEVEL=error"}
+	l, err := Load(Sources{Environ: environ, Flags: levelFlags(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.Log.Level != "error" {
+		t.Errorf("unchanged flag overrode: %q", l.Config.Log.Level)
+	}
+	if last := l.Layers[len(l.Layers)-1]; last.Name != "flags" || last.Present {
+		t.Errorf("flags layer = %+v", last)
+	}
+	l, err = Load(Sources{Environ: environ, Flags: levelFlags(t, "--log-level", "debug")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.Log.Level != "debug" {
+		t.Errorf("changed flag lost: %q", l.Config.Log.Level)
+	}
+}
+
+func TestYAMLRendersEffectiveConfig(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{Environ: []string{"RALPH_LOG__FORMAT=json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := l.YAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "log:\n    format: json\n    level: info\n"
+	if string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+func TestEnvVar(t *testing.T) {
+	t.Parallel()
+	if got := EnvVar("log.level"); got != "RALPH_LOG__LEVEL" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestPaths(t *testing.T) {
+	t.Parallel()
+	if got, want := GlobalPath("/cfg"), filepath.Join("/cfg", "ralph-next", "config.yaml"); got != want {
+		t.Errorf("GlobalPath = %q, want %q", got, want)
+	}
+	if got, want := ProjectPath("/proj"), filepath.Join("/proj", ".ralph-next", "config.yaml"); got != want {
+		t.Errorf("ProjectPath = %q, want %q", got, want)
+	}
+}
