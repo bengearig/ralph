@@ -14,6 +14,7 @@ var ErrInvalid = errors.New("invalid input")
 // Project is a logical unit of work bound to one or more repositories.
 type Project struct {
 	ID        int64
+	StableID  string
 	Slug      string
 	Name      string
 	CreatedAt time.Time
@@ -23,6 +24,7 @@ type Project struct {
 // Repository is a git repository bound to a project.
 type Repository struct {
 	ID         int64
+	StableID   string
 	ProjectID  int64
 	Name       string
 	RemoteURL  string
@@ -34,6 +36,7 @@ type Repository struct {
 // Initiative holds one set of received instructions as its brief.
 type Initiative struct {
 	ID         int64
+	StableID   string
 	ProjectID  int64
 	Slug       string
 	Title      string
@@ -66,6 +69,7 @@ func (p PullRequestRecord) IsZero() bool {
 // Milestone is an ordered group of tasks that becomes one branch and one pull request.
 type Milestone struct {
 	ID           int64
+	StableID     string
 	InitiativeID int64
 	// RepositoryID is nil when the milestone lives in the project's primary repository.
 	RepositoryID *int64
@@ -104,6 +108,7 @@ func (s Status) Valid() bool {
 // Task is a unit of work within a milestone.
 type Task struct {
 	ID                 int64
+	StableID           string
 	MilestoneID        int64
 	Title              string
 	Description        string
@@ -141,6 +146,7 @@ func ParseNoteKind(s string) (NoteKind, error) {
 // TaskNote is a note recorded against a task.
 type TaskNote struct {
 	ID        int64
+	StableID  string
 	TaskID    int64
 	Kind      NoteKind
 	Body      string
@@ -181,6 +187,7 @@ func ParseDocKind(s string) (DocKind, error) {
 // Document holds architecture, design, decisions or references, project-wide or per initiative.
 type Document struct {
 	ID        int64
+	StableID  string
 	ProjectID int64
 	// InitiativeID is nil for a project-wide document.
 	InitiativeID *int64
