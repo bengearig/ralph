@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/names"
 )
@@ -16,6 +17,8 @@ const minChunkChars = 100
 var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
+
+	embeddingProviders = []string{"ollama", "none"}
 )
 
 // Config is the effective configuration.
@@ -26,11 +29,19 @@ type Config struct {
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
+	Search     SearchConfig     `koanf:"search" json:"search"`
+}
+
+// SearchConfig controls search.
+type SearchConfig struct {
+	Limit int `koanf:"limit" json:"limit"`
 }
 
 // EmbeddingsConfig controls how entity text is embedded for search.
 type EmbeddingsConfig struct {
-	Chunk ChunkConfig `koanf:"chunk" json:"chunk"`
+	Provider string        `koanf:"provider" json:"provider"`
+	Timeout  time.Duration `koanf:"timeout" json:"timeout"`
+	Chunk    ChunkConfig   `koanf:"chunk" json:"chunk"`
 }
 
 // ChunkConfig sizes the pieces entity text is split into.
@@ -101,6 +112,13 @@ func (c *Config) Validate() error {
 	}
 	if o := c.Embeddings.Chunk.OverlapChars; o < 0 || o >= c.Embeddings.Chunk.MaxChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.overlap_chars: %d is not valid; it must be at least 0 and less than embeddings.chunk.max_chars (%d)", o, c.Embeddings.Chunk.MaxChars))
+	}
+	check("embeddings.provider", c.Embeddings.Provider, embeddingProviders)
+	if c.Embeddings.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("embeddings.timeout: %s is not valid; it must be positive", c.Embeddings.Timeout))
+	}
+	if c.Search.Limit < 1 {
+		errs = append(errs, fmt.Errorf("search.limit: %d is not valid; it must be at least 1", c.Search.Limit))
 	}
 	return errors.Join(errs...)
 }

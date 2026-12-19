@@ -157,7 +157,11 @@ func Load(src Sources) (*Loaded, error) {
 	}
 
 	var cfg Config
-	dc := &mapstructure.DecoderConfig{ErrorUnused: true, WeaklyTypedInput: true}
+	dc := &mapstructure.DecoderConfig{
+		ErrorUnused:      true,
+		WeaklyTypedInput: true,
+		DecodeHook:       mapstructure.StringToTimeDurationHookFunc(),
+	}
 	if err := k.UnmarshalWithConf("", &cfg, koanf.UnmarshalConf{Tag: "koanf", DecoderConfig: dc}); err != nil {
 		return nil, fmt.Errorf("decoding config: %w", err)
 	}

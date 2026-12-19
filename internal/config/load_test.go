@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 )
@@ -213,7 +214,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    provider: ollama\n    timeout: 30s\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -301,5 +302,45 @@ func TestChunkSettings(t *testing.T) {
 	_, err = load(t, "embeddings:\n  chunk:\n    max_chars: 50\n    overlap_chars: -1\n")
 	if err == nil || !strings.Contains(err.Error(), "embeddings.chunk.max_chars") || !strings.Contains(err.Error(), "embeddings.chunk.overlap_chars") {
 		t.Errorf("both problems: err = %v", err)
+	}
+}
+
+func TestEmbeddingsSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	if err != nil || l.Config.Embeddings.Provider != "ollama" || l.Config.Embeddings.Timeout != 30*time.Second || l.Config.Search.Limit != 10 {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = load(t, "embeddings:\n  provider: none\n  timeout: 5s\n")
+	if err != nil || l.Config.Embeddings.Provider != "none" || l.Config.Embeddings.Timeout != 5*time.Second {
+		t.Fatalf("file: %+v, %v", l, err)
+	}
+	l, err = load(t, "", "RALPH_EMBEDDINGS__PROVIDER=none", "RALPH_SEARCH__LIMIT=3")
+	if err != nil || l.Config.Embeddings.Provider != "none" || l.Config.Search.Limit != 3 {
+		t.Fatalf("env: %+v, %v", l, err)
+	}
+
+	for name, tc := range map[string]struct{ file, key string }{
+		"provider":     {"embeddings:\n  provider: openai\n", "embeddings.provider"},
+		"zero timeout": {"embeddings:\n  timeout: 0s\n", "embeddings.timeout"},
+		"zero limit":   {"search:\n  limit: 0\n", "search.limit"},
+	} {
+		if _, err := load(t, tc.file); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: err = %v, want mention of %s", name, err, tc.key)
+		}
+	}
+
+	_, err = load(t, "embeddings:\n  provider: openai\n  timeout: 0s\nsearch:\n  limit: 0\n")
+	if err == nil || !strings.Contains(err.Error(), "embeddings.provider") || !strings.Contains(err.Error(), "embeddings.timeout") || !strings.Contains(err.Error(), "search.limit") {
+		t.Errorf("all problems: err = %v", err)
 	}
 }
