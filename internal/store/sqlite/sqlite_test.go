@@ -29,7 +29,7 @@ func TestConformance(t *testing.T) {
 	factory := func(t *testing.T) store.Store {
 		return openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
 	}
-	storetest.RunGroups(t, factory, "projects", "repositories", "initiatives", "milestones", "dependencies", "meta", "transactions")
+	storetest.Run(t, factory)
 }
 
 func TestMigrations(t *testing.T) {
