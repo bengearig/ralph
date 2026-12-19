@@ -112,8 +112,10 @@ func TestInstallScriptsAgree(t *testing.T) {
 		if err != nil {
 			t.Skip("pwsh not found; install.ps1 was not parsed")
 		}
-		script := `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e); if ($e.Count -gt 0) { $e | ForEach-Object { [Console]::Error.WriteLine($_.ToString()) }; exit 1 }`
-		out, err := exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", script, psPath).CombinedOutput()
+		script := `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:INSTALL_PS1, [ref]$null, [ref]$e); if ($e.Count -gt 0) { $e | ForEach-Object { [Console]::Error.WriteLine($_.ToString()) }; exit 1 }`
+		cmd := exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", script)
+		cmd.Env = append(os.Environ(), "INSTALL_PS1="+psPath)
+		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Errorf("parsing install.ps1: %v\n%s", err, out)
 		}
