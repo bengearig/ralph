@@ -33,14 +33,19 @@ const (
 	ignoredNote = "ignored by init.ignore"
 )
 
-// Harness installs ralph into a project for Claude Code.
+// Name is the harness's config identifier.
+const Name = config.HarnessClaudeCode
+
+// Harness runs Claude Code headlessly and installs ralph into a project for
+// it.
 type Harness struct {
+	cfg config.ClaudeCodeConfig
 	// earlier maps command file names to digests of earlier versions.
 	earlier map[string][]string
 }
 
 func init() {
-	harness.RegisterInstaller("claude_code", func(*config.Config) (harness.Installer, error) {
+	harness.RegisterInstaller(Name, func(*config.Config) (harness.Installer, error) {
 		return &Harness{earlier: shippedCommands}, nil
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/harness"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/workflow"
@@ -394,5 +395,50 @@ func TestClaudeMDSectionUsesNames(t *testing.T) {
 	}
 	if strings.Contains(s, "{{") {
 		t.Errorf("section has leftovers: %q", s)
+	}
+}
+
+func TestCommand(t *testing.T) {
+	t.Parallel()
+	h := New(config.ClaudeCodeConfig{Binary: "/usr/bin/claude", Model: "sonnet", PermissionMode: "auto", MaxBudgetUSD: 0.5, ExtraArgs: []string{"--max-turns", "40"}})
+	got := strings.Join(h.Command(harness.Request{}), " ")
+	want := "/usr/bin/claude --print --output-format stream-json --verbose --permission-prompts none --model sonnet --permission-mode auto --max-budget-usd 0.5 --max-turns 40"
+	if got != want {
+		t.Errorf("argv = %q", got)
+	}
+	got = strings.Join(h.Command(harness.Request{Model: "opus"}), " ")
+	if !strings.Contains(got, "--model opus") || strings.Contains(got, "sonnet") {
+		t.Errorf("request model should win: %q", got)
+	}
+	l, err := config.Load(config.Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := l.Config
+	def := strings.Join(New(cfg.Harness.ClaudeCode).Command(harness.Request{}), " ")
+	if def != "claude --print --output-format stream-json --verbose --permission-prompts none --permission-mode auto" {
+		t.Errorf("default argv = %q", def)
+	}
+}
+
+func TestRegistered(t *testing.T) {
+	t.Parallel()
+	l, err := config.Load(config.Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := l.Config
+	h, res, err := harness.ForStep(cfg, config.StepLoop)
+	if err != nil || h.Name() != Name || res.Harness != Name {
+		t.Fatalf("ForStep = %v, %+v, %v", h, res, err)
+	}
+	if _, ok := h.(*Harness); !ok {
+		t.Errorf("harness is %T", h)
+	}
+	if _, err := harness.New("codex", cfg); err == nil {
+		t.Error("unknown harness should fail")
+	}
+	if _, err := harness.NewInstaller(Name, cfg); err != nil {
+		t.Errorf("installer: %v", err)
 	}
 }
