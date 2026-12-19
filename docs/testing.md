@@ -12,6 +12,8 @@ go test ./internal/config -run TestLoad      # tests whose name matches a regula
 go test -race ./...                          # with the race detector
 ```
 
+Tests that run `go build`, such as the release packaging tests, are skipped by `go test -short`.
+
 Add `-count=1` to bypass the test cache, and `-v` to see each test's time. The race detector is several times slower,
 so use it on the packages you changed while iterating and on everything before a pull request.
 
