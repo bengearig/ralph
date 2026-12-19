@@ -132,9 +132,6 @@ func TestTaskToolsListed(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := byName["task_import"]; ok {
-		t.Error("task_import must not be registered")
-	}
 }
 
 func TestTaskLifecycleOverMCP(t *testing.T) {

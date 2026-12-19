@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/importer"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -39,6 +40,12 @@ type Options struct {
 	ConfirmOutline bool
 	// Notice is appended to the server instructions, after a blank line, when non-empty.
 	Notice string
+	// ProjectRoot is the project directory that import paths are relative to.
+	ProjectRoot string
+	// ImportMaxFileBytes is import.max_file_bytes: the largest file import_queue accepts.
+	ImportMaxFileBytes int
+	// Lister lists the files of an imported directory; nil means importer.GitLister{}.
+	Lister importer.FileLister
 }
 
 // New builds an MCP server over svc. A nil log discards the SDK's logs.
@@ -54,7 +61,7 @@ func New(svc *service.Service, version string, log *slog.Logger, opts Options) *
 		Instructions: ins,
 		Logger:       log,
 	})
-	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline}
+	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister}
 	if err := t.register(s); err != nil {
 		panic(err)
 	}
@@ -65,6 +72,9 @@ func New(svc *service.Service, version string, log *slog.Logger, opts Options) *
 type tools struct {
 	svc            *service.Service
 	confirmOutline bool
+	projectRoot    string
+	importMaxBytes int
+	lister         importer.FileLister
 }
 
 // toolError rewrites service errors into guidance an agent can act on.
@@ -121,5 +131,6 @@ func (t *tools) register(s *mcp.Server) error {
 	}
 	t.registerTasks(s)
 	t.registerKnowledge(s)
+	t.registerImports(s)
 	return nil
 }

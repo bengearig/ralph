@@ -28,8 +28,10 @@ Logs go to stderr because stdout carries the protocol.`,
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				srv := mcpserver.New(a.svc, version.Get().Version, newLogger(a.rt.Err, a.cfg.Log), mcpserver.Options{
-					ConfirmOutline: a.cfg.Receive.ConfirmOutline,
-					Notice:         instructionNotice(fresh),
+					ConfirmOutline:     a.cfg.Receive.ConfirmOutline,
+					Notice:             instructionNotice(fresh),
+					ProjectRoot:        a.projectDir,
+					ImportMaxFileBytes: a.cfg.Import.MaxFileBytes,
 				})
 				return srv.Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(a.rt.In), Writer: nopWriteCloser{a.rt.Out}})
 			})
