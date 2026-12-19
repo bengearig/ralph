@@ -30,6 +30,7 @@ type Config struct {
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
+	Init    InitConfig    `koanf:"init" json:"init"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
@@ -38,6 +39,11 @@ type Config struct {
 // HarnessConfig selects the agent harness.
 type HarnessConfig struct {
 	Default string `koanf:"default" json:"default"`
+}
+
+// InitConfig controls ralph init.
+type InitConfig struct {
+	Ignore []string `koanf:"ignore" json:"ignore"`
 }
 
 // SearchConfig controls search.
@@ -150,6 +156,11 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Harness.Default) == "" {
 		errs = append(errs, errors.New("harness.default: must not be blank"))
+	}
+	for _, p := range c.Init.Ignore {
+		if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, `\`) || slices.Contains(strings.Split(p, "/"), "..") {
+			errs = append(errs, fmt.Errorf("init.ignore: %q must be a non-empty, slash-separated path relative to the project root and must not contain '..'", p))
+		}
 	}
 	if c.Search.Limit < 1 {
 		errs = append(errs, fmt.Errorf("search.limit: %d is not valid; it must be at least 1", c.Search.Limit))

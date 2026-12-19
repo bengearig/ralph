@@ -47,3 +47,7 @@ harness:
   # Name of the agent harness ralph installs into projects and drives. The
   # registered harnesses are listed by the commands that use this setting.
   default: claude_code
+init:
+  # Project-relative paths of integration files you customized on purpose;
+  # init never touches or changes them.
+  ignore: []
