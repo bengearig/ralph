@@ -213,7 +213,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "log:\n    format: json\n    level: info\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
+	want := "log:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -233,5 +233,33 @@ func TestPaths(t *testing.T) {
 	}
 	if got, want := ProjectPath("/proj"), filepath.Join("/proj", ".ralph-next", "config.yaml"); got != want {
 		t.Errorf("ProjectPath = %q, want %q", got, want)
+	}
+}
+
+func TestLoopStallThreshold(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	if err != nil || l.Config.Loop.StallThreshold != 3 {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = load(t, "loop:\n  stall_threshold: 5\n")
+	if err != nil || l.Config.Loop.StallThreshold != 5 {
+		t.Fatalf("file: %+v, %v", l, err)
+	}
+	l, err = load(t, "loop:\n  stall_threshold: 5\n", "RALPH_LOOP__STALL_THRESHOLD=0")
+	if err != nil || l.Config.Loop.StallThreshold != 0 {
+		t.Fatalf("env: %+v, %v", l, err)
+	}
+	if _, err = load(t, "loop:\n  stall_threshold: -1\n"); err == nil || !strings.Contains(err.Error(), "loop.stall_threshold") {
+		t.Fatalf("negative: err = %v", err)
 	}
 }

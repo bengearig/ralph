@@ -10,3 +10,7 @@ storage:
 project:
   # Name of the project. Empty means the base name of the project directory.
   name: ""
+loop:
+  # Consecutive failed iterations after which a task is blocked instead of
+  # returning to TODO. 0 disables the check.
+  stall_threshold: 3

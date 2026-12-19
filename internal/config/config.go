@@ -21,6 +21,12 @@ type Config struct {
 	Log     LogConfig     `koanf:"log" json:"log"`
 	Project ProjectConfig `koanf:"project" json:"project"`
 	Storage StorageConfig `koanf:"storage" json:"storage"`
+	Loop    LoopConfig    `koanf:"loop" json:"loop"`
+}
+
+// LoopConfig controls the loop.
+type LoopConfig struct {
+	StallThreshold int `koanf:"stall_threshold" json:"stall_threshold"`
 }
 
 // ProjectConfig names the project.
@@ -72,5 +78,8 @@ func (c *Config) Validate() error {
 	}
 	check("log.level", c.Log.Level, logLevels)
 	check("log.format", c.Log.Format, logFormats)
+	if c.Loop.StallThreshold < 0 {
+		errs = append(errs, fmt.Errorf("loop.stall_threshold: %d is not valid; it must not be negative", c.Loop.StallThreshold))
+	}
 	return errors.Join(errs...)
 }
