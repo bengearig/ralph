@@ -38,9 +38,15 @@ type Config struct {
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
 	Init    InitConfig    `koanf:"init" json:"init"`
+	Import  ImportConfig  `koanf:"import" json:"import"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
+}
+
+// ImportConfig controls ralph import.
+type ImportConfig struct {
+	MaxFileBytes int `koanf:"max_file_bytes" json:"max_file_bytes"`
 }
 
 // HarnessConfig selects the agent harness.
@@ -173,6 +179,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Search.Limit < 1 {
 		errs = append(errs, fmt.Errorf("search.limit: %d is not valid; it must be at least 1", c.Search.Limit))
+	}
+	if c.Import.MaxFileBytes < 1 {
+		errs = append(errs, fmt.Errorf("import.max_file_bytes: %d is not valid; it must be at least 1", c.Import.MaxFileBytes))
 	}
 	return errors.Join(errs...)
 }

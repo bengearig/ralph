@@ -54,3 +54,6 @@ init:
   # Project-relative paths of integration files you customized on purpose;
   # init never touches or changes them.
   ignore: []
+import:
+  # Largest file `ralph import` will queue, in bytes; bigger files are skipped.
+  max_file_bytes: 1048576
