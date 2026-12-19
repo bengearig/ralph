@@ -29,9 +29,15 @@ type Config struct {
 	Storage StorageConfig `koanf:"storage" json:"storage"`
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
+	Harness HarnessConfig `koanf:"harness" json:"harness"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
+}
+
+// HarnessConfig selects the agent harness.
+type HarnessConfig struct {
+	Default string `koanf:"default" json:"default"`
 }
 
 // SearchConfig controls search.
@@ -141,6 +147,9 @@ func (c *Config) Validate() error {
 		if strings.TrimSpace(c.Embeddings.Ollama.Model) == "" {
 			errs = append(errs, errors.New("embeddings.ollama.model: must not be blank"))
 		}
+	}
+	if strings.TrimSpace(c.Harness.Default) == "" {
+		errs = append(errs, errors.New("harness.default: must not be blank"))
 	}
 	if c.Search.Limit < 1 {
 		errs = append(errs, fmt.Errorf("search.limit: %d is not valid; it must be at least 1", c.Search.Limit))
