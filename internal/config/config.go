@@ -15,11 +15,18 @@ import (
 
 const minChunkChars = 100
 
+// Values of init.update.
+const (
+	InitUpdateAuto   = "auto"
+	InitUpdateManual = "manual"
+)
+
 var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
 
 	embeddingProviders = []string{"ollama", "none"}
+	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 )
 
 // Config is the effective configuration.
@@ -43,6 +50,7 @@ type HarnessConfig struct {
 
 // InitConfig controls ralph init.
 type InitConfig struct {
+	Update string   `koanf:"update" json:"update"`
 	Ignore []string `koanf:"ignore" json:"ignore"`
 }
 
@@ -157,6 +165,7 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.Harness.Default) == "" {
 		errs = append(errs, errors.New("harness.default: must not be blank"))
 	}
+	check("init.update", c.Init.Update, initUpdates)
 	for _, p := range c.Init.Ignore {
 		if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, `\`) || slices.Contains(strings.Split(p, "/"), "..") {
 			errs = append(errs, fmt.Errorf("init.ignore: %q must be a non-empty, slash-separated path relative to the project root and must not contain '..'", p))

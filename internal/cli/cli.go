@@ -50,6 +50,8 @@ func newBuilder(rt Runtime) *builder {
 		Use:           names.Binary,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+
+		PersistentPreRunE: a.checkFreshness,
 	}
 	root.SetIn(rt.In)
 	root.SetOut(rt.Out)

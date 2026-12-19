@@ -48,6 +48,9 @@ harness:
   # registered harnesses are listed by the commands that use this setting.
   default: claude_code
 init:
+  # auto | manual. auto brings ralph's integration files up to date by itself
+  # when a newer ralph needs it; manual only warns and leaves init to you.
+  update: auto
   # Project-relative paths of integration files you customized on purpose;
   # init never touches or changes them.
   ignore: []

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,9 +22,14 @@ Agent harnesses launch it themselves; ` + "`" + names.Binary + " init`" + ` regi
 Logs go to stderr because stdout carries the protocol.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			fresh := b.freshness(cmd)
+			if fresh.warning != "" {
+				_, _ = fmt.Fprintln(b.rt.Err, fresh.warning)
+			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				srv := mcpserver.New(a.svc, version.Get().Version, newLogger(a.rt.Err, a.cfg.Log), mcpserver.Options{
 					ConfirmOutline: a.cfg.Receive.ConfirmOutline,
+					Notice:         instructionNotice(fresh),
 				})
 				return srv.Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(a.rt.In), Writer: nopWriteCloser{a.rt.Out}})
 			})

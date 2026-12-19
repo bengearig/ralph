@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nharness:\n    default: claude_code\ninit:\n    ignore: []\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\nharness:\n    default: claude_code\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -471,5 +471,21 @@ func TestInitIgnoreSetting(t *testing.T) {
 	}
 	if _, err := Load(Sources{Environ: []string{"RALPH_INIT__IGNORE=../x"}}); err == nil || !strings.Contains(err.Error(), "init.ignore") {
 		t.Errorf("bad path: err = %v", err)
+	}
+}
+
+func TestInitUpdateSetting(t *testing.T) {
+	t.Parallel()
+	load := func(environ ...string) (*Loaded, error) { return Load(Sources{Environ: environ}) }
+	l, err := load()
+	if err != nil || l.Config.Init.Update != "auto" {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = load("RALPH_INIT__UPDATE=manual")
+	if err != nil || l.Config.Init.Update != "manual" {
+		t.Fatalf("manual: %+v, %v", l, err)
+	}
+	if _, err = load("RALPH_INIT__UPDATE=sometimes"); err == nil || !strings.Contains(err.Error(), "init.update") {
+		t.Errorf("sometimes: err = %v, want mention of init.update", err)
 	}
 }
