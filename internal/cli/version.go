@@ -12,7 +12,7 @@ import (
 
 const shortCommitLen = 12
 
-func (a *app) versionCommand() *cobra.Command {
+func (a *builder) versionCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the version",

@@ -10,4 +10,6 @@ var (
 	ErrNeedsHuman = errors.New("needs a human")
 	// ErrInterrupted marks a run stopped by Ctrl-C or SIGTERM. It exits with code 130 and prints nothing.
 	ErrInterrupted = errors.New("interrupted")
+	// ErrCancelled marks an action the user declined at a prompt. It exits with code 1.
+	ErrCancelled = errors.New("cancelled")
 )

@@ -68,7 +68,7 @@ func TestUnknownCommandIsError(t *testing.T) {
 func TestContextCanceledBecomesInterrupted(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
-	a := newApp(rt)
+	a := newBuilder(rt)
 	a.root.AddCommand(&cobra.Command{
 		Use:  "cancel",
 		RunE: func(*cobra.Command, []string) error { return context.Canceled },
@@ -82,7 +82,7 @@ func TestContextCanceledBecomesInterrupted(t *testing.T) {
 func TestGlobalFlagsRegistered(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
-	flags := newApp(rt).root.PersistentFlags()
+	flags := newBuilder(rt).root.PersistentFlags()
 	for _, name := range []string{"project-dir", "config", "log-level", "json"} {
 		if flags.Lookup(name) == nil {
 			t.Errorf("flag --%s not registered", name)

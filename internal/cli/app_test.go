@@ -1,0 +1,134 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/pflag"
+
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+func initProject(t *testing.T, rt Runtime) {
+	t.Helper()
+	if err := Execute(context.Background(), rt, []string{"init"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func globalFlags(t *testing.T, rt Runtime, args ...string) *pflag.FlagSet {
+	t.Helper()
+	flags := newBuilder(rt).root.PersistentFlags()
+	if err := flags.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	return flags
+}
+
+func TestFindProjectDir(t *testing.T) {
+	t.Parallel()
+	t.Run("from a nested directory", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		root := rt.WorkDir
+		if err := os.MkdirAll(filepath.Join(root, names.ProjectDir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		nested := filepath.Join(root, "a", "b")
+		if err := os.MkdirAll(nested, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		rt.WorkDir = nested
+		got, err := findProjectDir(rt, "")
+		if err != nil || got != root {
+			t.Errorf("findProjectDir = %q, %v; want %q", got, err, root)
+		}
+	})
+	t.Run("honors the flag", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		other := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(other, names.ProjectDir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		got, err := findProjectDir(rt, other)
+		if err != nil || got != other {
+			t.Errorf("findProjectDir = %q, %v; want %q", got, err, other)
+		}
+	})
+	t.Run("missing project", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		_, err := findProjectDir(rt, "")
+		if !errors.Is(err, store.ErrNotFound) || !strings.Contains(err.Error(), "init") {
+			t.Errorf("err = %v, want ErrNotFound mentioning init", err)
+		}
+	})
+	t.Run("flag naming a file", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		file := filepath.Join(rt.WorkDir, "file")
+		if err := os.WriteFile(file, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := findProjectDir(rt, file); err == nil {
+			t.Error("err = nil, want an error")
+		}
+	})
+}
+
+func TestOpenApp(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("project named for the directory", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		initProject(t, rt)
+		a, err := openApp(ctx, rt, globalFlags(t, rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a.Close() }()
+		if want := filepath.Base(rt.WorkDir); a.project.Project.Name != want {
+			t.Errorf("project name = %q, want %q", a.project.Project.Name, want)
+		}
+		if _, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Brief", Brief: "Do the work"}); err != nil {
+			t.Errorf("CreateInitiative: %v", err)
+		}
+		a2, err := openApp(ctx, rt, globalFlags(t, rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a2.Close() }()
+		if a2.project.Project.ID != a.project.Project.ID {
+			t.Errorf("second project ID = %d, want %d", a2.project.Project.ID, a.project.Project.ID)
+		}
+	})
+
+	t.Run("project name from config", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		cfg := filepath.Join(rt.WorkDir, names.ProjectDir, "config.yaml")
+		if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg, []byte("project:\n  name: Custom\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		a, err := openApp(ctx, rt, globalFlags(t, rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a.Close() }()
+		if a.project.Project.Name != "Custom" {
+			t.Errorf("project name = %q, want Custom", a.project.Project.Name)
+		}
+	})
+}
