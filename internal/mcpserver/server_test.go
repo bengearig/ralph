@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -188,6 +189,7 @@ func TestToolError(t *testing.T) {
 		{"conflict", store.ErrConflict, store.ErrConflict, " (choose a different slug or omit it to derive one)"},
 		{"needs force", service.ErrNeedsForce, service.ErrNeedsForce, " (ask the user before retrying with force: true)"},
 		{"archived", service.ErrArchived, service.ErrArchived, " (unarchive it first if the user wants to change it)"},
+		{"loop running", looplock.ErrLoopRunning, looplock.ErrLoopRunning, " (wait for the loop to finish or stop it)"},
 		{"unrelated", other, nil, ""},
 	}
 	for _, tt := range tests {

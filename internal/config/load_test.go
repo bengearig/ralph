@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    path: \"\"\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -574,6 +574,106 @@ func TestGitSettings(t *testing.T) {
 		t.Fatal("several problems: want an error")
 	}
 	for _, key := range []string{"git.branch_template", "git.remote", "git.stale_base"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("several problems: %q lacks %s", err, key)
+		}
+	}
+}
+
+func TestLoopAndHarnessSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLoop := LoopConfig{MaxIterations: 50, StallThreshold: 3, CommitPerTask: true, PromptTemplate: ""}
+	if l.Config.Loop != wantLoop {
+		t.Errorf("loop defaults = %+v, want %+v", l.Config.Loop, wantLoop)
+	}
+	cc := l.Config.Harness.ClaudeCode
+	if cc.Binary != "claude" || cc.Model != "" || cc.PermissionMode != "auto" || cc.MaxBudgetUSD != 0 || len(cc.ExtraArgs) != 0 {
+		t.Errorf("claude_code defaults = %+v", cc)
+	}
+	if l.Config.Steps.Loop != (StepConfig{}) {
+		t.Errorf("steps.loop defaults = %+v", l.Config.Steps.Loop)
+	}
+
+	l, err = load(t, "loop:\n  max_iterations: 7\n  commit_per_task: false\n  prompt_template: p.md\n"+
+		"harness:\n  claude_code:\n    binary: cc\n    model: m1\n    permission_mode: plan\n    max_budget_usd: 1.5\n    extra_args: [--a, --b]\n"+
+		"steps:\n  loop:\n    model: m2\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := l.Config
+	if c.Loop.MaxIterations != 7 || c.Loop.CommitPerTask || c.Loop.PromptTemplate != "p.md" {
+		t.Errorf("file loop = %+v", c.Loop)
+	}
+	if want := (ClaudeCodeConfig{Binary: "cc", Model: "m1", PermissionMode: "plan", MaxBudgetUSD: 1.5, ExtraArgs: []string{"--a", "--b"}}); !reflect.DeepEqual(c.Harness.ClaudeCode, want) {
+		t.Errorf("file claude_code = %+v", c.Harness.ClaudeCode)
+	}
+	if c.Steps.Loop.Model != "m2" {
+		t.Errorf("file steps.loop = %+v", c.Steps.Loop)
+	}
+
+	l, err = load(t, "loop:\n  max_iterations: 7\nharness:\n  claude_code:\n    permission_mode: plan\nsteps:\n  loop:\n    model: m2\n",
+		"RALPH_LOOP__MAX_ITERATIONS=9", "RALPH_HARNESS__CLAUDE_CODE__PERMISSION_MODE=auto", "RALPH_STEPS__LOOP__MODEL=m3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := l.Config; c.Loop.MaxIterations != 9 || c.Harness.ClaudeCode.PermissionMode != "auto" || c.Steps.Loop.Model != "m3" {
+		t.Errorf("env: loop=%+v cc=%+v steps=%+v", c.Loop, c.Harness.ClaudeCode, c.Steps)
+	}
+
+	l, err = load(t, "harness:\n  claude_code:\n    model: base\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := l.Config.ResolveStep(StepLoop)
+	if want := (StepResolution{Step: StepLoop, Harness: "claude_code", Model: "base"}); err != nil || res != want {
+		t.Errorf("fallback = %+v, %v; want %+v", res, err, want)
+	}
+	l, err = load(t, "harness:\n  claude_code:\n    model: base\nsteps:\n  loop:\n    harness: claude_code\n    model: own\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = l.Config.ResolveStep(StepLoop)
+	if want := (StepResolution{Step: StepLoop, Harness: "claude_code", Model: "own"}); err != nil || res != want {
+		t.Errorf("step values = %+v, %v; want %+v", res, err, want)
+	}
+	if _, err = l.Config.ResolveStep("nope"); err == nil || !strings.Contains(err.Error(), `unknown step "nope"`) {
+		t.Errorf("unknown step: err = %v", err)
+	}
+	l, err = load(t, "steps:\n  loop:\n    harness: other\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = l.Config.ResolveStep(StepLoop); err == nil || !strings.Contains(err.Error(), `unknown harness "other"`) {
+		t.Errorf("unknown harness: err = %v", err)
+	}
+
+	for file, key := range map[string]string{
+		"harness:\n  claude_code:\n    binary: \"  \"\n":     "harness.claude_code.binary",
+		"harness:\n  claude_code:\n    max_budget_usd: -1\n": "harness.claude_code.max_budget_usd",
+		"loop:\n  max_iterations: 0\n":                       "loop.max_iterations",
+	} {
+		if _, err := load(t, file); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%q: err = %v, want mention of %s", file, err, key)
+		}
+	}
+	_, err = load(t, "harness:\n  claude_code:\n    binary: \"\"\n    max_budget_usd: -1\nloop:\n  max_iterations: 0\n")
+	if err == nil {
+		t.Fatal("several problems: expected an error")
+	}
+	for _, key := range []string{"harness.claude_code.binary", "harness.claude_code.max_budget_usd", "loop.max_iterations"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("several problems: %q lacks %s", err, key)
 		}

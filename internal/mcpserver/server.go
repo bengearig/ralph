@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/importer"
+	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -95,6 +96,8 @@ func toolError(err error) error {
 		return fmt.Errorf("%w (ask the user before retrying with force: true)", err)
 	case errors.Is(err, service.ErrArchived):
 		return fmt.Errorf("%w (unarchive it first if the user wants to change it)", err)
+	case errors.Is(err, looplock.ErrLoopRunning):
+		return fmt.Errorf("%w (wait for the loop to finish or stop it)", err)
 	}
 	return err
 }

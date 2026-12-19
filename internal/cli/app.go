@@ -13,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/embed/ollama"
+	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
@@ -113,6 +114,7 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		ProjectID:      project.Project.ID,
 		Log:            log,
 		StallThreshold: cfg.Loop.StallThreshold,
+		LoopGuard:      looplock.NewGuard(looplock.Path(projectDir)),
 		Index: &search.Index{
 			Embedder: embedder,
 			Chunker:  search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},

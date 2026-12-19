@@ -1,0 +1,263 @@
+package loop
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+// taskView creates an IN_PROGRESS task and returns it.
+func (b *branchEnv) taskView(t *testing.T, title string) service.TaskView {
+	t.Helper()
+	id := b.task(t, title, 0, domain.StatusInProgress)
+	tv, err := b.svc.GetTask(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tv
+}
+
+func (b *branchEnv) write(t *testing.T, name, content string) {
+	t.Helper()
+	path := filepath.Join(b.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *branchEnv) recordedCommit(t *testing.T, tv service.TaskView) string {
+	t.Helper()
+	got, err := b.svc.GetTask(t.Context(), mustTaskID(t, tv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.Commit
+}
+
+func mustTaskID(t *testing.T, tv service.TaskView) int64 {
+	t.Helper()
+	id, err := domain.ParseID(domain.KindTask, tv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestCommitTaskCommitsAndRecords(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	tv := b.taskView(t, "add login")
+	b.write(t, "login.go", "package login\n")
+	b.write(t, ".ralph/state", "x\n")
+	hash, err := commitTask(t.Context(), b.run(), tv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := b.rev(t, "HEAD"); hash == "" || hash != want {
+		t.Errorf("hash = %q, want %q", hash, want)
+	}
+	if got := b.recordedCommit(t, tv); got != hash {
+		t.Errorf("recorded commit = %q, want %q", got, hash)
+	}
+	if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "T-1: add login" {
+		t.Errorf("subject = %q", subject)
+	}
+	if body := gitCmd(t, b.dir, "log", "-1", "--format=%b"); !strings.Contains(body, "Ralph-Task: T-1") {
+		t.Errorf("body = %q, want the trailer", body)
+	}
+	files := gitCmd(t, b.dir, "show", "--name-only", "--format=", "HEAD")
+	if files != "login.go" {
+		t.Errorf("committed files = %q, want only login.go", files)
+	}
+	if !strings.Contains(b.out.String(), "committed "+hash[:7]) {
+		t.Errorf("feed = %q", b.out.String())
+	}
+}
+
+func TestCommitTaskWithoutTrailer(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	b.cfg.Git.CommitTrailer = false
+	tv := b.taskView(t, "add login")
+	b.write(t, "login.go", "package login\n")
+	if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+		t.Fatal(err)
+	}
+	if body := gitCmd(t, b.dir, "log", "-1", "--format=%B"); strings.Contains(body, "Ralph-Task") {
+		t.Errorf("message = %q, want no trailer", body)
+	}
+}
+
+func TestCommitTaskTemplate(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	b.cfg.Git.CommitTemplate = "feat({{.Milestone.Slug}}): {{.Task.Title}} [{{.Task.ID}}]"
+	tv := b.taskView(t, "add login")
+	b.write(t, "login.go", "package login\n")
+	run := b.run()
+	run.plan.Milestone.Slug = "oidc-login"
+	if _, err := commitTask(t.Context(), run, tv); err != nil {
+		t.Fatal(err)
+	}
+	if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "feat(oidc-login): add login [T-1]" {
+		t.Errorf("subject = %q", subject)
+	}
+}
+
+func TestCommitTaskWithoutCommitPerTask(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	b.cfg.Loop.CommitPerTask = false
+	tv := b.taskView(t, "add login")
+	b.write(t, "login.go", "package login\n")
+	before := b.rev(t, "HEAD")
+	hash, err := commitTask(t.Context(), b.run(), tv)
+	if err != nil || hash != "" {
+		t.Fatalf("commitTask = %q, %v; want nothing", hash, err)
+	}
+	if after := b.rev(t, "HEAD"); after != before {
+		t.Errorf("HEAD moved to %s", after)
+	}
+	if got := b.recordedCommit(t, tv); got != "" {
+		t.Errorf("recorded commit = %q", got)
+	}
+	if dirty, err := b.repo.Dirty(t.Context()); err != nil || len(dirty) != 1 {
+		t.Errorf("dirty = %v, %v; want the change kept", dirty, err)
+	}
+}
+
+func TestCommitTaskNothingToCommit(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	tv := b.taskView(t, "add login")
+	before := b.rev(t, "HEAD")
+	hash, err := commitTask(t.Context(), b.run(), tv)
+	if err != nil || hash != "" {
+		t.Fatalf("commitTask = %q, %v; want empty and no error", hash, err)
+	}
+	if b.rev(t, "HEAD") != before {
+		t.Error("HEAD moved")
+	}
+	if got := b.recordedCommit(t, tv); got != "" {
+		t.Errorf("recorded commit = %q", got)
+	}
+	if !strings.Contains(b.out.String(), "no changes to commit") {
+		t.Errorf("feed = %q", b.out.String())
+	}
+}
+
+func TestCommitHookFailureRecordsNothing(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	hook := filepath.Join(b.dir, ".git", "hooks", "pre-commit")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho rejected by hook >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tv := b.taskView(t, "add login")
+	b.write(t, "login.go", "package login\n")
+	before := b.rev(t, "HEAD")
+	hash, err := commitTask(t.Context(), b.run(), tv)
+	if err == nil || !strings.Contains(err.Error(), "rejected by hook") {
+		t.Fatalf("commitTask = %q, %v; want the hook's failure", hash, err)
+	}
+	if hash != "" {
+		t.Errorf("hash = %q", hash)
+	}
+	if b.rev(t, "HEAD") != before {
+		t.Error("HEAD moved")
+	}
+	if got := b.recordedCommit(t, tv); got != "" {
+		t.Errorf("recorded commit = %q", got)
+	}
+	if dirty, err := b.repo.Dirty(t.Context()); err != nil || len(dirty) != 1 || dirty[0] != "login.go" {
+		t.Errorf("dirty = %v, %v; want login.go kept", dirty, err)
+	}
+	if !strings.Contains(b.out.String(), "committing T-1 failed") {
+		t.Errorf("feed = %q", b.out.String())
+	}
+}
+
+func TestStashLeftoverBeforeNextTask(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	prev := b.taskView(t, "unfinished")
+	next := b.taskView(t, "other")
+	b.write(t, "README.md", "changed\n")
+	b.write(t, "new.txt", "untracked\n")
+	b.write(t, ".ralph/state", "x\n")
+	msg, err := stashLeftover(t.Context(), b.run(), prev, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := names.Binary + ": unfinished work on T-1 (M-1)"
+	if msg != want {
+		t.Errorf("message = %q, want %q", msg, want)
+	}
+	if list := gitCmd(t, b.dir, "stash", "list"); !strings.Contains(list, want) {
+		t.Errorf("stash list = %q", list)
+	}
+	if dirty, err := b.repo.Dirty(t.Context()); err != nil || len(dirty) != 0 {
+		t.Errorf("dirty = %v, %v; want a clean tree", dirty, err)
+	}
+	if _, err := os.Stat(filepath.Join(b.dir, ".ralph", "state")); err != nil {
+		t.Errorf("project directory file was stashed: %v", err)
+	}
+	if !strings.Contains(b.out.String(), want) {
+		t.Errorf("feed = %q", b.out.String())
+	}
+}
+
+func TestStashKeepsWorkForRetryOfSameTask(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	tv := b.taskView(t, "unfinished")
+	b.write(t, "README.md", "changed\n")
+	msg, err := stashLeftover(t.Context(), b.run(), tv, tv)
+	if err != nil || msg != "" {
+		t.Fatalf("stashLeftover = %q, %v; want nothing", msg, err)
+	}
+	if list := gitCmd(t, b.dir, "stash", "list"); list != "" {
+		t.Errorf("stash list = %q", list)
+	}
+	if dirty, err := b.repo.Dirty(t.Context()); err != nil || len(dirty) != 1 {
+		t.Errorf("dirty = %v, %v; want the change kept", dirty, err)
+	}
+}
+
+func TestStashCleanTreeStashesNothing(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	prev := b.taskView(t, "unfinished")
+	next := b.taskView(t, "other")
+	msg, err := stashLeftover(t.Context(), b.run(), prev, next)
+	if err != nil || msg != "" {
+		t.Fatalf("stashLeftover = %q, %v; want nothing", msg, err)
+	}
+	if list := gitCmd(t, b.dir, "stash", "list"); list != "" {
+		t.Errorf("stash list = %q", list)
+	}
+	if b.out.Len() != 0 {
+		t.Errorf("feed = %q", b.out.String())
+	}
+}
+
+func TestRecordsHeadAfterUnfinishedIteration(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	if err := b.prepare(t); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, b.dir, "by-agent.txt")
+	recordHead(t.Context(), b.run())
+	if _, _, head := b.milestone(t); head != b.rev(t, "HEAD") {
+		t.Errorf("head = %q, want %q", head, b.rev(t, "HEAD"))
+	}
+}
