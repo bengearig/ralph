@@ -58,7 +58,7 @@ func newApp(rt Runtime) *app {
 	f.String("log-level", "", "log level: debug, info, warn, or error")
 	f.Bool("json", false, "write results as JSON")
 
-	root.AddCommand(a.versionCommand())
+	root.AddCommand(a.versionCommand(), a.configCommand())
 	a.root = root
 	return a
 }

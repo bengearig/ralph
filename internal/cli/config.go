@@ -1,0 +1,98 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/config"
+)
+
+func (a *app) configCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "config",
+		Short: "Inspect how configuration is resolved",
+	}
+	cmd.AddCommand(a.configPathCommand(), a.configShowCommand())
+	return cmd
+}
+
+// loadLogged loads configuration and logs how many layers contributed.
+func (a *app) loadLogged() (*config.Loaded, error) {
+	loaded, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	present := 0
+	for _, l := range loaded.Layers {
+		if l.Present {
+			present++
+		}
+	}
+	a.log.Debug("config loaded", "layers", present)
+	return loaded, nil
+}
+
+func (a *app) configPathCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "path",
+		Short: "List the configuration layers and whether each is present",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			loaded, err := a.loadLogged()
+			if err != nil {
+				return err
+			}
+			asJSON, err := cmd.Flags().GetBool("json")
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return json.NewEncoder(a.rt.Out).Encode(loaded.Layers)
+			}
+			for _, l := range loaded.Layers {
+				state := "absent"
+				if l.Present {
+					state = "present"
+				}
+				if l.Path == "" {
+					_, err = fmt.Fprintf(a.rt.Out, "%s %s\n", l.Name, state)
+				} else {
+					_, err = fmt.Fprintf(a.rt.Out, "%s %s %s\n", l.Name, l.Path, state)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func (a *app) configShowCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show",
+		Short: "Print the effective configuration",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			loaded, err := a.loadLogged()
+			if err != nil {
+				return err
+			}
+			asJSON, err := cmd.Flags().GetBool("json")
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return json.NewEncoder(a.rt.Out).Encode(loaded.Config)
+			}
+			y, err := loaded.YAML()
+			if err != nil {
+				return err
+			}
+			_, err = a.rt.Out.Write(y)
+			return err
+		},
+	}
+}
