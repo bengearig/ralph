@@ -205,3 +205,24 @@ func TestUpdate(t *testing.T) {
 		t.Errorf("after update: %+v, %v", res, err)
 	}
 }
+
+func TestCheckReportsMissingReconcileCommand(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t)
+	root := t.TempDir()
+	install(t, root, cfg)
+	rel := ".claude/commands/" + names.CommandNamespace + "/reconcile.md"
+	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+		t.Fatalf("reconcile.md not installed: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, rel)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Check(context.Background(), root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{rel}; !reflect.DeepEqual(paths(res.Stale), want) {
+		t.Errorf("stale = %v, want %v", paths(res.Stale), want)
+	}
+}

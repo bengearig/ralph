@@ -84,6 +84,10 @@ func TestInstallFreshProject(t *testing.T) {
 		}
 	}
 
+	if _, err := os.Stat(filepath.Join(root, commandPath("reconcile"))); err != nil {
+		t.Errorf("reconcile command not installed: %v", err)
+	}
+
 	entry := readJSON(t, root, ".mcp.json")["mcpServers"].(map[string]any)["ralph-next"].(map[string]any)
 	if entry["type"] != "stdio" || entry["command"] != "ralph-next" || len(entry["args"].([]any)) != 1 || entry["args"].([]any)[0] != "mcp" {
 		t.Errorf("mcp entry = %v", entry)
@@ -378,7 +382,7 @@ func equalChanges(a, b []harness.Change) bool {
 func TestClaudeMDSectionUsesNames(t *testing.T) {
 	t.Parallel()
 	s := ClaudeMDSection()
-	for _, want := range []string{names.ToolName(""), "/" + names.CommandNamespace + ":receive", "/" + names.CommandNamespace + ":import", "`" + names.Binary + " loop"} {
+	for _, want := range []string{names.ToolName(""), "/" + names.CommandNamespace + ":receive", "/" + names.CommandNamespace + ":import", "/" + names.CommandNamespace + ":reconcile", "`" + names.Binary + " loop"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("section lacks %q", want)
 		}
@@ -388,7 +392,7 @@ func TestClaudeMDSectionUsesNames(t *testing.T) {
 			t.Errorf("marker %q appears %d times", m, strings.Count(s, m))
 		}
 	}
-	if strings.Contains(s, "{{") || strings.Contains(s, "reconcile") {
+	if strings.Contains(s, "{{") {
 		t.Errorf("section has leftovers: %q", s)
 	}
 }

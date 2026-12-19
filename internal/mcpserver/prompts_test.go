@@ -32,7 +32,7 @@ func TestPromptsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := workflow.List()
-	if len(res.Prompts) != len(want) || len(want) != 5 {
+	if len(res.Prompts) != len(want) || len(want) != 6 {
 		t.Fatalf("got %d prompts, want %d", len(res.Prompts), len(want))
 	}
 	for _, w := range want {
@@ -79,6 +79,21 @@ func TestPromptsServed(t *testing.T) {
 	}
 	if len(got.Messages) != 1 || promptText(t, got) != exp {
 		t.Errorf("import with docs differs from Render")
+	}
+
+	got, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "reconcile", Arguments: map[string]string{"milestone": "M-3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp, err = workflow.Render("reconcile", workflow.Data{Target: workflow.Neutral, Args: "M-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 1 || promptText(t, got) != exp {
+		t.Errorf("reconcile with M-3 differs from Render")
+	}
+	if i := slices.IndexFunc(res.Prompts, func(p *mcp.Prompt) bool { return p.Name == "reconcile" }); i < 0 || len(res.Prompts[i].Arguments) != 1 || res.Prompts[i].Arguments[0].Name != "milestone" {
+		t.Error("reconcile prompt lacks the optional milestone argument")
 	}
 
 	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "nope"}); err == nil {
