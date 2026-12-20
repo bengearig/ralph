@@ -12,7 +12,7 @@ import (
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("expected an error")
@@ -33,7 +33,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateAcceptsDefaults(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestSteps(t *testing.T) {
 func TestValidateHarnessNames(t *testing.T) {
 	t.Parallel()
 	valid := func() *Config {
-		c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+		c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 		return c
 	}
 	const allowed = "allowed values: claude_code"
@@ -680,5 +680,50 @@ func TestSprintValidation(t *testing.T) {
 	}
 	if _, err := loadEstimate(t, "none", "    sprint:\n      board: -1\n"); err != nil {
 		t.Errorf("provider none: the sprint was validated: %v", err)
+	}
+}
+
+func TestIssueTrackerDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: 30 * time.Second, GitHub: IssueTrackerGitHubConfig{TokenEnv: "RALPH_GITHUB_TOKEN"}}
+	if !reflect.DeepEqual(l.Config.IssueTracker, want) {
+		t.Errorf("defaults = %+v, want %+v", l.Config.IssueTracker, want)
+	}
+}
+
+func TestIssueTrackerValidation(t *testing.T) {
+	t.Parallel()
+	load := func(yaml string) error {
+		_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", yaml)})
+		return err
+	}
+	tests := []struct {
+		name, yaml, want string
+	}{
+		{"github with a token_env", "issue_tracker:\n  provider: github\n", ""},
+		{"empty token_env", "issue_tracker:\n  provider: github\n  github:\n    token_env: \"\"\n", "issue_tracker.github.token_env"},
+		{"unknown provider", "issue_tracker:\n  provider: x\n", `issue_tracker.provider: "x" is not valid; allowed values: none, github`},
+		{"zero timeout", "issue_tracker:\n  timeout: 0s\n", "issue_tracker.timeout"},
+		{"negative timeout", "issue_tracker:\n  timeout: -1s\n", "issue_tracker.timeout"},
+		{"unknown key", "issue_tracker:\n  bogus: 1\n", "issue_tracker.bogus"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := load(tt.yaml)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want one containing %q", err, tt.want)
+			}
+		})
 	}
 }

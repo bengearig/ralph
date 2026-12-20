@@ -413,11 +413,15 @@ func TestRunTicks(t *testing.T) {
 	h := start(t, scripted(snap("a")), false, r)
 	h.send(TickPeriod)
 	h.send(TickPeriod)
+	h.cancel()
+	if err := h.wait(); !errors.Is(err, errs.ErrInterrupted) {
+		t.Fatalf("err = %v, want ErrInterrupted", err)
+	}
 	r.mu.Lock()
 	ticks := append([]time.Time(nil), r.ticks...)
 	r.mu.Unlock()
-	if len(ticks) != 1 || !ticks[0].Equal(h.clock.now) {
-		t.Fatalf("ticks = %v, want one at %v", ticks, h.clock.now)
+	if len(ticks) != 2 || !ticks[0].Equal(h.clock.now) || !ticks[1].Equal(h.clock.now) {
+		t.Fatalf("ticks = %v, want two at %v", ticks, h.clock.now)
 	}
 
 	boom := errors.New("tick failed")
@@ -427,8 +431,6 @@ func TestRunTicks(t *testing.T) {
 	if err := h2.wait(); !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want tick failure", err)
 	}
-	h.cancel()
-	_ = h.wait()
 }
 
 func TestOptionsValidate(t *testing.T) {

@@ -3,6 +3,7 @@ package event
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +158,17 @@ func TestEventJSONNames(t *testing.T) {
 	}
 	if _, ok := m["id"].(float64); !ok {
 		t.Errorf("id is %T, want a number", m["id"])
+	}
+}
+
+func TestSourceTypesAreInitiativeEvents(t *testing.T) {
+	t.Parallel()
+	for _, ty := range []Type{InitiativeSourceLinked, InitiativeSourceUpdated} {
+		if !ty.Valid() || ty.Kind() != domain.KindInitiative || Version(ty) != 1 {
+			t.Errorf("%q: valid %t, kind %q, version %d", ty, ty.Valid(), ty.Kind(), Version(ty))
+		}
+		if !slices.Contains(Types(), ty) {
+			t.Errorf("Types lacks %q", ty)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -448,4 +449,36 @@ func TestToolErrors(t *testing.T) {
 	wantToolError(t, cs, "initiative_update", map[string]any{"id": "I-1", "title": "x"}, unarchive)
 	wantToolError(t, cs, "milestone_create", map[string]any{"initiative_id": "I-1", "title": "x"}, unarchive)
 	wantToolError(t, cs, "milestone_update", map[string]any{"id": "M-1", "title": "x"}, unarchive)
+}
+
+func TestInitiativeToolsCarrySource(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	issue := issuetracker.Issue{
+		Ref:   issuetracker.Ref{Provider: "github", Namespace: "acme", Repository: "widgets", Number: 12},
+		Title: "Add widgets", Body: "Make them.", State: issuetracker.StateOpen,
+		URL: "https://github.com/acme/widgets/issues/12", Revision: "rev-1",
+	}
+	if _, err := svc.CreateInitiativeFromIssue(t.Context(), issue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Plain"}); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, svc, "dev", Options{})
+
+	got := decodeTool[service.InitiativeView](t, callTool(t, cs, "initiative_get", map[string]any{"id": "I-1"}))
+	if got.Source == nil || got.Source.Namespace != "acme" || got.Source.Repository != "widgets" || got.Source.Number != 12 ||
+		got.Source.URL != issue.URL || got.Source.Drift {
+		t.Errorf("get source = %+v", got.Source)
+	}
+	if plain := decodeTool[service.InitiativeView](t, callTool(t, cs, "initiative_get", map[string]any{"id": "I-2"})); plain.Source != nil {
+		t.Errorf("plain get source = %+v, want none", plain.Source)
+	}
+	list := decodeTool[struct {
+		Initiatives []service.InitiativeView `json:"initiatives"`
+	}](t, callTool(t, cs, "initiative_list", map[string]any{}))
+	if len(list.Initiatives) != 2 || list.Initiatives[0].Source == nil || list.Initiatives[0].Source.Number != 12 || list.Initiatives[1].Source != nil {
+		t.Errorf("list = %+v", list.Initiatives)
+	}
 }

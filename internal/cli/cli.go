@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -50,12 +52,18 @@ type builder struct {
 	loaded *config.Loaded
 	// watchClock drives watches; nil means the real clock.
 	watchClock watch.Clock
+	// clock supplies the time of a source check; nil means the real clock.
+	clock func() time.Time
 	// notifiers are handed to each opened app; tests set them.
 	notifiers []notifier.Notifier
 	// sender replaces the webhook sender; nil means the default.
 	sender *webhook.Sender
 	// cardProvider replaces the task manager provider's builder; nil means the default.
 	cardProvider func() (taskmanager.Provider, error)
+	// tracker replaces the issue tracker; nil means the configured one.
+	tracker issuetracker.Tracker
+	// lookupHarness replaces the harness lookup; nil means newLoopHarness.
+	lookupHarness harnessLookup
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
@@ -85,8 +93,8 @@ func newBuilder(rt Runtime) *builder {
 	f.Bool("json", false, "write results as JSON")
 
 	root.AddCommand(
-		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(),
+		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(),
 	)
 	a.root = root
 	return a

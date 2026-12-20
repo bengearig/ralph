@@ -43,6 +43,7 @@ var registry = []group{
 	{"events", eventCases},
 	{"webhooks", webhookCases},
 	{"cards", cardCases},
+	{"initiative sources", sourceCases},
 	{"chunks", chunkCases},
 	{"indexinbox", indexInboxCases},
 	{"imports", importCases},

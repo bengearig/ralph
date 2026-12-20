@@ -66,6 +66,12 @@ const (
 	TaskManagerJira = "jira"
 )
 
+// Values of issue_tracker.provider.
+const (
+	IssueTrackerNone   = "none"
+	IssueTrackerGitHub = "github"
+)
+
 // Values of pr.bitbucket_cloud.auth.
 const (
 	BitbucketAuthBasic  = "basic"
@@ -83,6 +89,7 @@ var (
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 	prProviders        = []string{PRGitHub, PRBitbucketCloud}
 	taskManagers       = []string{TaskManagerNone, TaskManagerJira}
+	issueTrackers      = []string{IssueTrackerNone, IssueTrackerGitHub}
 	bitbucketAuths     = []string{BitbucketAuthBasic, BitbucketAuthBearer}
 	uiProgresses       = []string{UIProgressAuto, UIProgressNever}
 )
@@ -98,6 +105,8 @@ type Config struct {
 	PR      PRConfig      `koanf:"pr" json:"pr"`
 
 	TaskManager TaskManagerConfig `koanf:"task_manager" json:"task_manager"`
+
+	IssueTracker IssueTrackerConfig `koanf:"issue_tracker" json:"issue_tracker"`
 
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
 	Steps   StepSettings  `koanf:"steps" json:"steps"`
@@ -128,6 +137,33 @@ type PRConfig struct {
 	Timeout        time.Duration        `koanf:"timeout" json:"timeout"`
 	GitHub         GitHubConfig         `koanf:"github" json:"github"`
 	BitbucketCloud BitbucketCloudConfig `koanf:"bitbucket_cloud" json:"bitbucket_cloud"`
+}
+
+// IssueTrackerConfig selects the tracker that issues are read from and
+// progress is written back to.
+type IssueTrackerConfig struct {
+	Provider string                   `koanf:"provider" json:"provider"`
+	Timeout  time.Duration            `koanf:"timeout" json:"timeout"`
+	GitHub   IssueTrackerGitHubConfig `koanf:"github" json:"github"`
+}
+
+// IssueTrackerGitHubConfig names the credential for GitHub Issues.
+type IssueTrackerGitHubConfig struct {
+	TokenEnv string `koanf:"token_env" json:"token_env"`
+}
+
+func (i IssueTrackerConfig) validate() []error {
+	var errs []error
+	if !slices.Contains(issueTrackers, i.Provider) {
+		errs = append(errs, fmt.Errorf("issue_tracker.provider: %q is not valid; allowed values: %s", i.Provider, strings.Join(issueTrackers, ", ")))
+	}
+	if i.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("issue_tracker.timeout: %s is not valid; it must be positive", i.Timeout))
+	}
+	if i.Provider == IssueTrackerGitHub && strings.TrimSpace(i.GitHub.TokenEnv) == "" {
+		errs = append(errs, errors.New("issue_tracker.github.token_env: must name an environment variable"))
+	}
+	return errs
 }
 
 // TaskManagerConfig selects the task tracker that mirrors ralph's plan.
@@ -515,6 +551,7 @@ func (c *Config) Validate() error {
 	}
 	check("git.stale_base", c.Git.StaleBase, staleBases)
 	errs = append(errs, c.PR.validate()...)
+	errs = append(errs, c.IssueTracker.validate()...)
 	check("task_manager.provider", c.TaskManager.Provider, taskManagers)
 	if c.TaskManager.Timeout <= 0 {
 		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))

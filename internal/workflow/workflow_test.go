@@ -385,3 +385,71 @@ func TestReceiveTextMentionsParentCardAndSprint(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiveTextHasContinueMode(t *testing.T) {
+	t.Parallel()
+	for target, out := range bothTargets(t, "receive") {
+		flat := strings.Join(strings.Fields(out), " ")
+		for _, want := range []string{
+			"call `initiative_get` and `milestone_list`",
+			"An initiative that has no milestones already has its brief and no plan: **continue** it",
+			"One that has milestones is revised",
+			"## Continuing an initiative",
+			"Do not call `initiative_create`, and do not change the brief",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s: lacks %q", target, want)
+			}
+		}
+	}
+}
+
+func TestReceiveMetadataMentionsContinuing(t *testing.T) {
+	t.Parallel()
+	for _, w := range List() {
+		if w.Name != "receive" {
+			continue
+		}
+		for name, got := range map[string]string{"argument hint": w.ArgumentHint, "argument description": w.ArgumentDescription} {
+			if !strings.Contains(got, "continue a received one") {
+				t.Errorf("%s lacks the continue mention: %q", name, got)
+			}
+		}
+	}
+}
+
+func TestReceiveContinueKeepsApprovalRule(t *testing.T) {
+	t.Parallel()
+	for target, out := range bothTargets(t, "receive") {
+		flat := strings.Join(strings.Fields(out), " ")
+		_, cont, ok := strings.Cut(flat, "## Continuing an initiative")
+		if !ok {
+			t.Fatalf("%s: no continuing section", target)
+		}
+		cont, _, _ = strings.Cut(cont, "## Revising an initiative")
+		for _, want := range []string{"Follow steps 4 to 9", "approval rule of step 8", "`confirm_outline`", "approve changes before they are made"} {
+			if !strings.Contains(cont, want) {
+				t.Errorf("%s: continue section lacks %q", target, want)
+			}
+		}
+		if !strings.Contains(flat, "Approval is needed if `confirm_outline` from step 3") {
+			t.Errorf("%s: step 8 approval wording missing", target)
+		}
+	}
+}
+
+func TestReceiveTextSuggestsRefreshOnDrift(t *testing.T) {
+	t.Parallel()
+	for target, out := range bothTargets(t, "receive") {
+		flat := strings.Join(strings.Fields(out), " ")
+		_, revise, ok := strings.Cut(flat, "## Revising an initiative")
+		if !ok {
+			t.Fatalf("%s: no revising section", target)
+		}
+		for _, want := range []string{"`source refresh <ID>`", "`source accept <ID>`", "Never run either without the user's agreement"} {
+			if !strings.Contains(revise, want) {
+				t.Errorf("%s: revising section lacks %q", target, want)
+			}
+		}
+	}
+}

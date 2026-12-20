@@ -78,6 +78,16 @@ pr:
     # token; the secrets themselves never go in settings.
     email_env: RALPH_BITBUCKET_EMAIL
     token_env: RALPH_BITBUCKET_TOKEN
+issue_tracker:
+  # none | github. The tracker that issues are read from and progress is
+  # written back to. none leaves issue sources unlinked.
+  provider: none
+  # Per request.
+  timeout: 30s
+  github:
+    # Name of the environment variable holding the token; the secret itself
+    # never goes in settings.
+    token_env: RALPH_GITHUB_TOKEN
 task_manager:
   # none | jira. The task tracker that cards are created and updated in. none
   # leaves tasks, milestones and initiatives without cards.

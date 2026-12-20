@@ -25,6 +25,9 @@ const (
 	InitiativeUnarchived Type = "initiative.unarchived"
 	InitiativeDeleted    Type = "initiative.deleted"
 
+	InitiativeSourceLinked  Type = "initiative.source_linked"
+	InitiativeSourceUpdated Type = "initiative.source_updated"
+
 	MilestoneCreated       Type = "milestone.created"
 	MilestoneUpdated       Type = "milestone.updated"
 	MilestoneStatusChanged Type = "milestone.status_changed"
@@ -46,32 +49,35 @@ const (
 )
 
 var kinds = map[Type]domain.Kind{
-	InitiativeCreated:      domain.KindInitiative,
-	InitiativeUpdated:      domain.KindInitiative,
-	InitiativeArchived:     domain.KindInitiative,
-	InitiativeUnarchived:   domain.KindInitiative,
-	InitiativeDeleted:      domain.KindInitiative,
-	MilestoneCreated:       domain.KindMilestone,
-	MilestoneUpdated:       domain.KindMilestone,
-	MilestoneStatusChanged: domain.KindMilestone,
-	MilestoneDeleted:       domain.KindMilestone,
-	TaskCreated:            domain.KindTask,
-	TaskUpdated:            domain.KindTask,
-	TaskStatusChanged:      domain.KindTask,
-	TaskDeleted:            domain.KindTask,
-	DocumentCreated:        domain.KindDocument,
-	DocumentUpdated:        domain.KindDocument,
-	DocumentArchived:       domain.KindDocument,
-	DocumentUnarchived:     domain.KindDocument,
-	DocumentDeleted:        domain.KindDocument,
-	PullRequestRecorded:    domain.KindMilestone,
-	PullRequestCleared:     domain.KindMilestone,
+	InitiativeCreated:       domain.KindInitiative,
+	InitiativeUpdated:       domain.KindInitiative,
+	InitiativeArchived:      domain.KindInitiative,
+	InitiativeUnarchived:    domain.KindInitiative,
+	InitiativeDeleted:       domain.KindInitiative,
+	InitiativeSourceLinked:  domain.KindInitiative,
+	InitiativeSourceUpdated: domain.KindInitiative,
+	MilestoneCreated:        domain.KindMilestone,
+	MilestoneUpdated:        domain.KindMilestone,
+	MilestoneStatusChanged:  domain.KindMilestone,
+	MilestoneDeleted:        domain.KindMilestone,
+	TaskCreated:             domain.KindTask,
+	TaskUpdated:             domain.KindTask,
+	TaskStatusChanged:       domain.KindTask,
+	TaskDeleted:             domain.KindTask,
+	DocumentCreated:         domain.KindDocument,
+	DocumentUpdated:         domain.KindDocument,
+	DocumentArchived:        domain.KindDocument,
+	DocumentUnarchived:      domain.KindDocument,
+	DocumentDeleted:         domain.KindDocument,
+	PullRequestRecorded:     domain.KindMilestone,
+	PullRequestCleared:      domain.KindMilestone,
 }
 
 // Types returns every event type, in a fresh slice.
 func Types() []Type {
 	return []Type{
 		InitiativeCreated, InitiativeUpdated, InitiativeArchived, InitiativeUnarchived, InitiativeDeleted,
+		InitiativeSourceLinked, InitiativeSourceUpdated,
 		MilestoneCreated, MilestoneUpdated, MilestoneStatusChanged, MilestoneDeleted,
 		TaskCreated, TaskUpdated, TaskStatusChanged, TaskDeleted,
 		DocumentCreated, DocumentUpdated, DocumentArchived, DocumentUnarchived, DocumentDeleted,

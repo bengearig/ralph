@@ -16,17 +16,18 @@ type ListOptions struct {
 
 // InitiativeView is an initiative as callers see it.
 type InitiativeView struct {
-	ID                string    `json:"id"`
-	Slug              string    `json:"slug"`
-	Title             string    `json:"title"`
-	Brief             string    `json:"brief"`
-	ParentCard        string    `json:"parent_card,omitempty"`
-	Sprint            string    `json:"sprint,omitempty"`
-	CreatedAt         string    `json:"created_at"`
-	UpdatedAt         string    `json:"updated_at"`
-	ArchivedAt        string    `json:"archived_at,omitempty"`
-	PromotedDocuments []string  `json:"promoted_documents,omitempty"`
-	Card              *CardView `json:"card,omitempty"`
+	ID                string      `json:"id"`
+	Slug              string      `json:"slug"`
+	Title             string      `json:"title"`
+	Brief             string      `json:"brief"`
+	ParentCard        string      `json:"parent_card,omitempty"`
+	Sprint            string      `json:"sprint,omitempty"`
+	CreatedAt         string      `json:"created_at"`
+	UpdatedAt         string      `json:"updated_at"`
+	ArchivedAt        string      `json:"archived_at,omitempty"`
+	PromotedDocuments []string    `json:"promoted_documents,omitempty"`
+	Card              *CardView   `json:"card,omitempty"`
+	Source            *SourceView `json:"source,omitempty"`
 }
 
 // MilestoneView is a milestone as callers see it.
@@ -297,4 +298,18 @@ func importView(im domain.Import, links []ImportLinkView, withContent bool) Impo
 		v.Content = im.Content
 	}
 	return v
+}
+
+// SourceView is an initiative's link to its source issue; the times are
+// omitted when unset and Drift is true while the issue is flagged as drifted.
+type SourceView struct {
+	Provider       string    `json:"provider"`
+	Namespace      string    `json:"namespace"`
+	Repository     string    `json:"repository"`
+	Number         int       `json:"number"`
+	URL            string    `json:"url,omitempty"`
+	Revision       string    `json:"revision,omitempty"`
+	CheckedAt      time.Time `json:"checked_at,omitzero"`
+	DriftFlaggedAt time.Time `json:"drift_flagged_at,omitzero"`
+	Drift          bool      `json:"drift"`
 }

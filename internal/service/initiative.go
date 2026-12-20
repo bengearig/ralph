@@ -56,6 +56,21 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 	if err := domain.RequireText("title", in.Title); err != nil {
 		return InitiativeView{}, err
 	}
+	var view InitiativeView
+	err := s.InTx(ctx, func(tx *Service) error {
+		var err error
+		view, err = tx.createInitiative(ctx, in)
+		return err
+	})
+	return view, err
+}
+
+// createInitiative creates and records the initiative. It must run in a
+// transaction.
+func (s *Service) createInitiative(ctx context.Context, in InitiativeInput) (InitiativeView, error) {
+	if err := domain.RequireText("title", in.Title); err != nil {
+		return InitiativeView{}, err
+	}
 	parentCard, err := cleanParentCard(in.ParentCard)
 	if err != nil {
 		return InitiativeView{}, err
@@ -64,30 +79,25 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 	if err != nil {
 		return InitiativeView{}, err
 	}
-	var view InitiativeView
-	err = s.InTx(ctx, func(tx *Service) error {
-		i := domain.Initiative{
-			ProjectID:  tx.projectID,
-			Title:      strings.TrimSpace(in.Title),
-			Brief:      strings.TrimSpace(in.Brief),
-			ParentCard: parentCard,
-			Sprint:     sprint,
-		}
-		err := createWithSlug(in.Slug, i.Title, "initiative", func(slug string) error {
-			i.Slug = slug
-			return tx.store.CreateInitiative(ctx, &i)
-		})
-		if err != nil {
-			return err
-		}
-		it := initiativeItem(i)
-		if err := tx.chunk(ctx, it); err != nil {
-			return err
-		}
-		view = initiativeView(i)
-		return tx.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, view, event.Change{})
+	i := domain.Initiative{
+		ProjectID:  s.projectID,
+		Title:      strings.TrimSpace(in.Title),
+		Brief:      strings.TrimSpace(in.Brief),
+		ParentCard: parentCard,
+		Sprint:     sprint,
+	}
+	err = createWithSlug(in.Slug, i.Title, "initiative", func(slug string) error {
+		i.Slug = slug
+		return s.store.CreateInitiative(ctx, &i)
 	})
-	return view, err
+	if err != nil {
+		return InitiativeView{}, err
+	}
+	if err := s.chunk(ctx, initiativeItem(i)); err != nil {
+		return InitiativeView{}, err
+	}
+	view := initiativeView(i)
+	return view, s.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, view, event.Change{})
 }
 
 // GetInitiative returns the initiative, or store.ErrNotFound when it is not
@@ -101,6 +111,13 @@ func (s *Service) GetInitiative(ctx context.Context, id int64) (InitiativeView, 
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindInitiative, id); err != nil {
 		return InitiativeView{}, err
 	}
+	src, ok, err := s.GetSource(ctx, id)
+	if err != nil {
+		return InitiativeView{}, err
+	}
+	if ok {
+		v.Source = &src
+	}
 	return v, nil
 }
 
@@ -111,10 +128,17 @@ func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]Init
 	if err != nil {
 		return nil, err
 	}
+	sources, err := s.sourceViews(ctx)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]InitiativeView, 0, len(is))
 	cards := s.newCardReader(true)
 	for _, i := range is {
 		v := initiativeView(i)
+		if src, ok := sources[i.ID]; ok {
+			v.Source = &src
+		}
 		if v.Card, err = cards.view(ctx, domain.KindInitiative, i.ID); err != nil {
 			return nil, err
 		}
