@@ -251,3 +251,294 @@ func checkStatus(l docLine, final bool) string {
 	}
 	return ""
 }
+
+func mcpToolKey(name string) string { return "mcp:tool " + name }
+
+// renamed returns the new name for key when the map renames it; the map
+// value is either the full new key or just the new name after prefix.
+func (m renameMap) renamed(key, prefix, name string) string {
+	to, ok := m[key]
+	if !ok {
+		return name
+	}
+	return strings.TrimPrefix(to, prefix)
+}
+
+func annotationSummary(a mcpAnnotations) string {
+	return fmt.Sprintf("read-only=%t destructive=%t idempotent=%t open-world=%t", a.ReadOnly, a.Destructive, a.Idempotent, a.OpenWorld)
+}
+
+func propertySummary(p mcpProperty) string {
+	s := p.Type
+	if p.Items != "" {
+		s += " of " + p.Items
+	}
+	if p.Required {
+		s += " (required)"
+	}
+	if len(p.Enum) > 0 {
+		s += " enum " + strings.Join(p.Enum, "|")
+	}
+	return s
+}
+
+func normalizedStrings(in []string) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = normalize(s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func propertiesByName(props []mcpProperty) map[string]mcpProperty {
+	m := make(map[string]mcpProperty, len(props))
+	for _, p := range props {
+		p.Name = normalize(p.Name)
+		p.Enum = normalizedStrings(p.Enum)
+		m[p.Name] = p
+	}
+	return m
+}
+
+// diffProperties compares two flat property lists under prefix, for example
+// "mcp:tool task_get input"; the key of a PoC property is renamed through the
+// map entry "<prefix> <name>".
+func diffProperties(prefix string, poc, next []mcpProperty, renames renameMap) []row {
+	var rows []row
+	newProps := propertiesByName(next)
+	paired := make(map[string]bool)
+	for _, pp := range propertiesByName(poc) {
+		name := renames.renamed(prefix+" "+pp.Name, prefix+" ", pp.Name)
+		np, ok := newProps[name]
+		if !ok {
+			rows = append(rows, row{Key: prefix + " " + pp.Name, Kind: kindOnlyPoC, PoC: propertySummary(pp)})
+			continue
+		}
+		paired[name] = true
+		key := prefix + " " + name
+		if pp.Type != np.Type {
+			rows = append(rows, row{Key: key + " type", Kind: kindChanged, PoC: pp.Type, New: np.Type})
+		}
+		if pp.Items != np.Items {
+			rows = append(rows, row{Key: key + " items", Kind: kindChanged, PoC: pp.Items, New: np.Items})
+		}
+		if pp.Required != np.Required {
+			rows = append(rows, row{Key: key + " required", Kind: kindChanged, PoC: fmt.Sprint(pp.Required), New: fmt.Sprint(np.Required)})
+		}
+		if a, b := strings.Join(pp.Enum, "|"), strings.Join(np.Enum, "|"); a != b {
+			rows = append(rows, row{Key: key + " enum", Kind: kindChanged, PoC: a, New: b})
+		}
+	}
+	for name, np := range newProps {
+		if !paired[name] {
+			rows = append(rows, row{Key: prefix + " " + name, Kind: kindOnlyNew, New: propertySummary(np)})
+		}
+	}
+	return rows
+}
+
+func diffMCP(poc, next mcpInventory, renames renameMap) []row {
+	var rows []row
+
+	newTools := make(map[string]mcpTool, len(next.Tools))
+	for _, t := range next.Tools {
+		newTools[normalize(t.Name)] = t
+	}
+	pairedTools := make(map[string]bool)
+	for _, pt := range poc.Tools {
+		pname := normalize(pt.Name)
+		name := renames.renamed(mcpToolKey(pname), mcpToolKey(""), pname)
+		nt, ok := newTools[name]
+		if !ok {
+			rows = append(rows, row{Key: mcpToolKey(pname), Kind: kindOnlyPoC, PoC: pt.Title})
+			continue
+		}
+		pairedTools[name] = true
+		key := mcpToolKey(name)
+		if pt.Annotations != nt.Annotations {
+			rows = append(rows, row{Key: key + " annotations", Kind: kindChanged, PoC: annotationSummary(pt.Annotations), New: annotationSummary(nt.Annotations)})
+		}
+		rows = append(rows, diffProperties(key+" input", pt.Input, nt.Input, renamesUnder(renames, mcpToolKey(pname)+" input", key+" input"))...)
+		switch {
+		case pt.Output == outputNone && nt.Output == outputNone:
+		case pt.Output == outputNone:
+			rows = append(rows, row{Key: key + " output", Kind: kindOnlyNew, New: outputSchema})
+		case nt.Output == outputNone:
+			rows = append(rows, row{Key: key + " output", Kind: kindOnlyPoC, PoC: outputSchema})
+		default:
+			rows = append(rows, diffProperties(key+" output", pt.OutputFields, nt.OutputFields, renamesUnder(renames, mcpToolKey(pname)+" output", key+" output"))...)
+		}
+	}
+	for _, nt := range next.Tools {
+		if name := normalize(nt.Name); !pairedTools[name] {
+			rows = append(rows, row{Key: mcpToolKey(name), Kind: kindOnlyNew, New: nt.Title})
+		}
+	}
+
+	rows = append(rows, diffPrompts(poc.Prompts, next.Prompts)...)
+
+	newResources := make(map[string]bool, len(next.Resources))
+	for _, r := range next.Resources {
+		newResources[normalize(r.URI)] = true
+	}
+	pocResources := make(map[string]bool, len(poc.Resources))
+	for _, r := range poc.Resources {
+		uri := normalize(r.URI)
+		pocResources[uri] = true
+		if !newResources[uri] {
+			rows = append(rows, row{Key: "mcp:resource " + uri, Kind: kindOnlyPoC})
+		}
+	}
+	for uri := range newResources {
+		if !pocResources[uri] {
+			rows = append(rows, row{Key: "mcp:resource " + uri, Kind: kindOnlyNew})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Key < rows[j].Key })
+	return rows
+}
+
+// renamesUnder rebases the map entries for the properties of one tool, keyed
+// by the PoC tool name, onto the new tool name so diffProperties can look
+// them up with the prefix it is given.
+func renamesUnder(renames renameMap, pocPrefix, newPrefix string) renameMap {
+	if pocPrefix == newPrefix {
+		return renames
+	}
+	out := make(renameMap, len(renames))
+	for k, v := range renames {
+		out[k] = v
+	}
+	for k, v := range renames {
+		if rest, ok := strings.CutPrefix(k, pocPrefix+" "); ok {
+			out[newPrefix+" "+rest] = v
+		}
+	}
+	return out
+}
+
+func promptArgs(args []mcpPromptArg) map[string]mcpPromptArg {
+	m := make(map[string]mcpPromptArg, len(args))
+	for _, a := range args {
+		m[normalize(a.Name)] = a
+	}
+	return m
+}
+
+func diffPrompts(poc, next []mcpPrompt) []row {
+	var rows []row
+	newPrompts := make(map[string]mcpPrompt, len(next))
+	for _, p := range next {
+		newPrompts[normalize(p.Name)] = p
+	}
+	paired := make(map[string]bool)
+	for _, pp := range poc {
+		name := normalize(pp.Name)
+		key := "mcp:prompt " + name
+		np, ok := newPrompts[name]
+		if !ok {
+			rows = append(rows, row{Key: key, Kind: kindOnlyPoC})
+			continue
+		}
+		paired[name] = true
+		newArgs := promptArgs(np.Arguments)
+		pairedArgs := make(map[string]bool)
+		for argName, pa := range promptArgs(pp.Arguments) {
+			na, ok := newArgs[argName]
+			if !ok {
+				rows = append(rows, row{Key: key + " arg " + argName, Kind: kindOnlyPoC, PoC: requiredWord(pa.Required)})
+				continue
+			}
+			pairedArgs[argName] = true
+			if pa.Required != na.Required {
+				rows = append(rows, row{Key: key + " arg " + argName + " required", Kind: kindChanged, PoC: fmt.Sprint(pa.Required), New: fmt.Sprint(na.Required)})
+			}
+		}
+		for argName, na := range newArgs {
+			if !pairedArgs[argName] {
+				rows = append(rows, row{Key: key + " arg " + argName, Kind: kindOnlyNew, New: requiredWord(na.Required)})
+			}
+		}
+	}
+	for name := range newPrompts {
+		if !paired[name] {
+			rows = append(rows, row{Key: "mcp:prompt " + name, Kind: kindOnlyNew})
+		}
+	}
+	return rows
+}
+
+func requiredWord(required bool) string {
+	if required {
+		return "required"
+	}
+	return "optional"
+}
+
+var timestampName = regexp.MustCompile(`[0-9]{8}T[0-9]{6}Z`)
+
+func normalizePath(p string) string {
+	return timestampName.ReplaceAllString(normalize(p), "<timestamp>")
+}
+
+func serverSummary(s installServer) string {
+	return strings.TrimSpace(normalize(s.Command + " " + strings.Join(s.Args, " ")))
+}
+
+func diffStringSets(prefix string, poc, next []string, normalizeFn func(string) string) []row {
+	var rows []row
+	newSet := make(map[string]bool, len(next))
+	for _, s := range next {
+		newSet[normalizeFn(s)] = true
+	}
+	pocSet := make(map[string]bool, len(poc))
+	for _, s := range poc {
+		s = normalizeFn(s)
+		pocSet[s] = true
+		if !newSet[s] {
+			rows = append(rows, row{Key: prefix + s, Kind: kindOnlyPoC})
+		}
+	}
+	for s := range newSet {
+		if !pocSet[s] {
+			rows = append(rows, row{Key: prefix + s, Kind: kindOnlyNew})
+		}
+	}
+	return rows
+}
+
+// diffInstall compares what the harness integration installs. Workflow
+// command files are paths under .claude/commands and so are compared by name
+// with the other installed paths.
+func diffInstall(poc, next installInventory) []row {
+	rows := diffStringSets("init:", poc.Paths, next.Paths, normalizePath)
+	rows = append(rows, diffStringSets("init:permission ", poc.Permissions, next.Permissions, normalize)...)
+	rows = append(rows, diffStringSets("init:marker ", poc.Markers, next.Markers, normalize)...)
+
+	newServers := make(map[string]installServer, len(next.Servers))
+	for _, s := range next.Servers {
+		newServers[normalize(s.Name)] = s
+	}
+	pairedServers := make(map[string]bool)
+	for _, ps := range poc.Servers {
+		name := normalize(ps.Name)
+		key := "init:server " + name
+		ns, ok := newServers[name]
+		if !ok {
+			rows = append(rows, row{Key: key, Kind: kindOnlyPoC, PoC: serverSummary(ps)})
+			continue
+		}
+		pairedServers[name] = true
+		if a, b := serverSummary(ps), serverSummary(ns); a != b {
+			rows = append(rows, row{Key: key + " command", Kind: kindChanged, PoC: a, New: b})
+		}
+	}
+	for name, ns := range newServers {
+		if !pairedServers[name] {
+			rows = append(rows, row{Key: "init:server " + name, Kind: kindOnlyNew, New: serverSummary(ns)})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Key < rows[j].Key })
+	return rows
+}

@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, environ []string) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: parity cli|shape|diff [flags]")
+		_, _ = fmt.Fprintln(stderr, "usage: parity cli|shape|mcp|install|diff [flags]")
 		return 2
 	}
 	var err error
@@ -37,10 +37,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, environ [
 		err = runCLI(ctx, args[1:], stderr, environ)
 	case "shape":
 		err = runShape(ctx, args[1:], stderr, environ)
+	case "mcp":
+		err = runMCP(ctx, args[1:], stderr, environ)
+	case "install":
+		err = runInstall(ctx, args[1:], stderr, environ)
 	case "diff":
 		err = runDiff(args[1:], stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "parity: unknown command %q (want cli, shape or diff)\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "parity: unknown command %q (want cli, shape, mcp, install or diff)\n", args[0])
 		return 2
 	}
 	var usage usageError
@@ -89,6 +93,10 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	next := fs.String("new", "", "inventory of the new build")
 	pocShape := fs.String("poc-shape", "", "JSON shape inventory of the proof of concept")
 	newShape := fs.String("new-shape", "", "JSON shape inventory of the new build")
+	pocMCP := fs.String("poc-mcp", "", "MCP inventory of the proof of concept")
+	newMCP := fs.String("new-mcp", "", "MCP inventory of the new build")
+	pocInstall := fs.String("poc-install", "", "install inventory of the proof of concept")
+	newInstall := fs.String("new-install", "", "install inventory of the new build")
 	mapFile := fs.String("map", "", "JSON file of intentional renames")
 	final := fs.Bool("final", false, "require every gap row to cite a task")
 	var checks stringList
@@ -97,11 +105,12 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 		return usageError{err.Error()}
 	}
 	checks = append(checks, fs.Args()...)
-	if (*poc == "") != (*next == "") || (*pocShape == "") != (*newShape == "") {
-		return usageError{"diff needs --poc with --new, and --poc-shape with --new-shape"}
+	if (*poc == "") != (*next == "") || (*pocShape == "") != (*newShape == "") ||
+		(*pocMCP == "") != (*newMCP == "") || (*pocInstall == "") != (*newInstall == "") {
+		return usageError{"diff needs --poc with --new, --poc-shape with --new-shape, --poc-mcp with --new-mcp, and --poc-install with --new-install"}
 	}
-	if *poc == "" && *pocShape == "" {
-		return usageError{"diff needs --poc and --new, or --poc-shape and --new-shape"}
+	if *poc == "" && *pocShape == "" && *pocMCP == "" && *pocInstall == "" {
+		return usageError{"diff needs --poc and --new, --poc-shape and --new-shape, --poc-mcp and --new-mcp, or --poc-install and --new-install"}
 	}
 	if len(checks) == 0 && (*final || fs.NArg() > 0) {
 		return usageError{"--final and extra files need --check"}
@@ -133,6 +142,28 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		rows = append(rows, diffShapes(ps, ns, renames)...)
+	}
+	if *pocMCP != "" {
+		pm, err := readMCP(*pocMCP)
+		if err != nil {
+			return err
+		}
+		nm, err := readMCP(*newMCP)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, diffMCP(pm, nm, renames)...)
+	}
+	if *pocInstall != "" {
+		pi, err := readInstall(*pocInstall)
+		if err != nil {
+			return err
+		}
+		ni, err := readInstall(*newInstall)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, diffInstall(pi, ni)...)
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Key < rows[j].Key })
 	if len(checks) == 0 {
