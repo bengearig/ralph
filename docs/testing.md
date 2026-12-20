@@ -41,26 +41,26 @@ What to look for:
 
 ## Measured timings
 
-The table records one moment, not a standing budget. It was taken before any speed fix, as the baseline later changes
-are compared with. Plain run is `scripts/slowest-tests.sh -n 15` and Race run is `scripts/slowest-tests.sh --race -n 15`,
-each on a machine with nothing else running. The rows are the ten slowest packages in the plain run, in seconds.
+The table records two moments, not a standing budget. Before was taken before any speed fix, and After once the speed
+fixes were in. Plain run is `scripts/slowest-tests.sh -n 15` and Race run is `scripts/slowest-tests.sh --race -n 15`,
+each on a machine with nothing else running. The rows are the ten slowest packages of the Before plain run, in seconds.
 
-| Package                    | Plain run | Race run |
-| -------------------------- | --------: | -------: |
-| `internal/cli`             |     25.79 |    80.53 |
-| `cmd/ralph`                |     13.78 |    35.71 |
-| `internal/migrate`         |     13.13 |    27.28 |
-| `internal/basebranch`      |     12.71 |    41.08 |
-| `internal/ci`              |     12.42 |    22.37 |
-| `internal/drift`           |     10.77 |    39.27 |
-| `internal/loop`            |      9.37 |    37.01 |
-| `internal/store/sqlite`    |      8.24 |    36.15 |
-| `internal/service`         |      7.54 |    37.26 |
-| `internal/pullrequest`     |      7.47 |    21.46 |
-| **Total wall**             |   **30**  |  **91**  |
+| Package                 | Plain Before | Plain After | Race Before | Race After |
+| ----------------------- | -----------: | ----------: | ----------: | ---------: |
+| `internal/cli`          |        25.79 |       22.56 |       80.53 |      73.96 |
+| `cmd/ralph`             |        13.78 |       13.25 |       35.71 |      25.47 |
+| `internal/migrate`      |        13.13 |        3.93 |       27.28 |      17.02 |
+| `internal/basebranch`   |        12.71 |       11.13 |       41.08 |      36.80 |
+| `internal/ci`           |        12.42 |       10.82 |       22.37 |      17.08 |
+| `internal/drift`        |        10.77 |        9.40 |       39.27 |      36.38 |
+| `internal/loop`         |         9.37 |        7.80 |       37.01 |      33.17 |
+| `internal/store/sqlite` |         8.24 |        5.52 |       36.15 |      35.71 |
+| `internal/service`      |         7.54 |        6.03 |       37.26 |      34.72 |
+| `internal/pullrequest`  |         7.47 |        5.36 |       21.46 |      19.83 |
+| **Total wall**          |       **30** |      **27** |      **91** |     **83** |
 
-- Date: 2026-12-20
-- Commit: `be1b292`
+- Before: 2026-12-20, commit `be1b292`
+- After: 2026-12-20, commit `2e6b1c1`
 - Cores (`nproc`): 16
 - Temporary directory: on disk (ext4)
 
@@ -89,12 +89,17 @@ package is only compared with itself run the same way.
   variable, the environment or the working directory, says why with `// allow-serial: <reason>` on its func line;
   `scripts/check-test-conventions.sh` fails a top-level `TestXxx` that does neither. Run `go test -race -shuffle=on -count=3` on a package after making its tests
   parallel to expose hidden sharing.
-- **The CLI takes its streams, environment and working directory in a runtime value.** Tests pass in their own values,
-  so they need no `t.Setenv`, no `os.Chdir`, and no capture of the process's standard streams, and they can run in
-  parallel.
-- **Keep `git` calls in helpers to what the assertion needs.** Tests that spawn `git` spend their time in process
-  startup, so a helper that runs several commands where one would do, or re-reads a ref the test already knows,
-  multiplies across every test that uses it.
+- **The CLI takes its streams, environment, working directory and store options in a runtime value.** Tests pass in
+  their own values, so they need no `t.Setenv`, no `os.Chdir`, and no capture of the process's standard streams, and
+  they can run in parallel. The CLI test runtime sets `StoreOptions` to `sqlite.WithoutSync()`.
+- **Tests that open a store pass `sqlite.WithoutSync()`.** Syncing every write to disk is what a real store needs and
+  a test does not, and it was a large share of the time of the packages that open many stores.
+- **Build the end-to-end binary once.** The tests that run the real `ralph` binary build it once per test process and
+  share it, rather than running `go build` per test.
+- **Take repositories from `internal/gittest` templates.** Build the repository a group of tests starts from once
+  with `gittest.NewTemplate`, and restore a copy per test, instead of running the same `git init`, `git config` and
+  commit commands in each test. Keep `git` calls in helpers to what the assertion needs, because every call is a
+  process start.
 - **Keep a test that asserts a timeout on its own short timeout.** Other tests set a short timeout only as a backstop,
   so one test sets a small timeout against a server that stalls and asserts the command returns promptly. That keeps
   the configured timeout covered without every test paying for it.
@@ -102,7 +107,10 @@ package is only compared with itself run the same way.
 ## The test time guard
 
 `scripts/check-test-times.sh [-l SECONDS] [-a ALLOWFILE] [JSONFILE]` reads `go test -json` output and fails, naming the
-package and test, when a top-level test took longer than the limit (10 seconds by default). Subtests are not counted.
+package and test, when a top-level test took longer than the limit (72 seconds by default). Subtests are not counted. The default is twice the slowest top-level test of the race run
+at the time it was set, rounded up to a whole second, so a test that has grown far past its neighbours is caught
+without failing on a slow machine. A test that is over it for a reason that cannot be removed is listed in the
+allowlist; the limit is not raised to cover it.
 CI runs it on the output of the same `go test` run that executes the tests, so the suite does not run twice. A test
 that must be slow is listed in `scripts/slow-tests.allow`, one line per test as
 `<package import path suffix> <TestName> <reason>`; the reason is required, and a line without one fails the check. An

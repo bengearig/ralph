@@ -7,7 +7,7 @@ usage: check-test-times.sh [-l SECONDS] [-a ALLOWFILE] [JSONFILE]
 
 Read 'go test -json' output from JSONFILE, or from standard input when no file
 is given, and print each top-level test that took longer than SECONDS (default
-10, whole or fractional) as '<package> <Test> took N.NNs, over the Ms limit'.
+72, whole or fractional) as '<package> <Test> took N.NNs, over the Ms limit'.
 Exits 1 when it prints any. Subtests are ignored. Tests listed in ALLOWFILE
 (default slow-tests.allow beside this script) are skipped; each line of it is
 '<package import path suffix> <TestName> <reason>', and blank lines and lines
@@ -17,7 +17,7 @@ starting with # are ignored. Exits 2 on a bad argument or allowlist. Requires jq
 USAGE
 }
 
-limit=10
+limit=72
 allow=$(dirname -- "$0")/slow-tests.allow
 while [ "$#" -gt 0 ]; do
 	case $1 in

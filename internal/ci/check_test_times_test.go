@@ -70,7 +70,7 @@ func TestCheckTestTimesPasses(t *testing.T) {
 	t.Parallel()
 	script := checkTimesScript(t)
 	empty := writeTimesFile(t, "allow", "")
-	out, _, code := runCheckTimes(t, script, timesJSON("example.com/m/a TestA 1.5", "example.com/m/a TestB 9.99"), "-a", empty)
+	out, _, code := runCheckTimes(t, script, timesJSON("example.com/m/a TestA 1.5", "example.com/m/a TestB 9.99"), "-l", "10", "-a", empty)
 	if code != 0 || out != "" {
 		t.Fatalf("code %d, output %q", code, out)
 	}
@@ -80,7 +80,7 @@ func TestCheckTestTimesFailsOverLimit(t *testing.T) {
 	t.Parallel()
 	script := checkTimesScript(t)
 	empty := writeTimesFile(t, "allow", "")
-	out, _, code := runCheckTimes(t, script, timesJSON("example.com/m/a TestA 1", "example.com/m/a TestSlow 12.345"), "-a", empty)
+	out, _, code := runCheckTimes(t, script, timesJSON("example.com/m/a TestA 1", "example.com/m/a TestSlow 12.345"), "-l", "10", "-a", empty)
 	want := "example.com/m/a TestSlow took 12.35s, over the 10s limit\n"
 	if code != 1 || out != want {
 		t.Fatalf("code %d, output %q, want %q", code, out, want)
@@ -102,12 +102,12 @@ func TestCheckTestTimesAllowlisted(t *testing.T) {
 	script := checkTimesScript(t)
 	allow := writeTimesFile(t, "allow", "# comment\n\nm/a TestSlow needs a real build\nm/zzz TestNone unused entry\n")
 	input := timesJSON("example.com/m/a TestSlow 12", "example.com/m/b TestSlow 13")
-	out, _, code := runCheckTimes(t, script, input, "-a", allow)
+	out, _, code := runCheckTimes(t, script, input, "-l", "10", "-a", allow)
 	want := "example.com/m/b TestSlow took 13.00s, over the 10s limit\n"
 	if code != 1 || out != want {
 		t.Fatalf("code %d, output %q, want %q", code, out, want)
 	}
-	out, _, code = runCheckTimes(t, script, timesJSON("example.com/m/a TestSlow 12"), "-a", allow)
+	out, _, code = runCheckTimes(t, script, timesJSON("example.com/m/a TestSlow 12"), "-l", "10", "-a", allow)
 	if code != 0 || out != "" {
 		t.Fatalf("code %d, output %q", code, out)
 	}
@@ -128,9 +128,9 @@ func TestCheckTestTimesReadsStdin(t *testing.T) {
 	script := checkTimesScript(t)
 	empty := writeTimesFile(t, "allow", "")
 	input := timesJSON("example.com/m/a TestSlow 11")
-	_, _, stdinCode := runCheckTimes(t, script, input, "-a", empty)
+	_, _, stdinCode := runCheckTimes(t, script, input, "-l", "10", "-a", empty)
 	file := writeTimesFile(t, "test.json", input)
-	_, _, fileCode := runCheckTimes(t, script, "", "-a", empty, file)
+	_, _, fileCode := runCheckTimes(t, script, "", "-l", "10", "-a", empty, file)
 	if stdinCode != 1 || fileCode != 1 {
 		t.Fatalf("stdin code %d, file code %d", stdinCode, fileCode)
 	}
@@ -202,5 +202,16 @@ func TestCIWorkflowGuardsTestTimes(t *testing.T) {
 		if !strings.Contains(job, want) {
 			t.Errorf("test job lacks %q", want)
 		}
+	}
+}
+
+func TestCheckTestTimesDefaultLimit(t *testing.T) {
+	t.Parallel()
+	script := checkTimesScript(t)
+	empty := writeTimesFile(t, "allow", "")
+	out, _, code := runCheckTimes(t, script, timesJSON("example.com/m/a TestA 71", "example.com/m/a TestSlow 73"), "-a", empty)
+	want := "example.com/m/a TestSlow took 73.00s, over the 72s limit\n"
+	if code != 1 || out != want {
+		t.Fatalf("code %d, output %q, want %q", code, out, want)
 	}
 }
