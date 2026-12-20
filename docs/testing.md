@@ -99,12 +99,26 @@ package is only compared with itself run the same way.
   so one test sets a small timeout against a server that stalls and asserts the command returns promptly. That keeps
   the configured timeout covered without every test paying for it.
 
+## The test time guard
+
+`scripts/check-test-times.sh [-l SECONDS] [-a ALLOWFILE] [JSONFILE]` reads `go test -json` output and fails, naming the
+package and test, when a top-level test took longer than the limit (10 seconds by default). Subtests are not counted.
+CI runs it on the output of the same `go test` run that executes the tests, so the suite does not run twice. A test
+that must be slow is listed in `scripts/slow-tests.allow`, one line per test as
+`<package import path suffix> <TestName> <reason>`; the reason is required, and a line without one fails the check. An
+entry that matches no test is ignored. To run the guard locally:
+
+```sh
+go test -json ./... | scripts/check-test-times.sh
+```
+
 ## What CI checks
 
 Pull requests run these checks, defined in `.github/workflows`:
 
 - **build**, **vet** and **test** with the race detector (`go build ./...`, `go vet ./...`,
-  `go test -race -count=1 ./...`), plus the sleep check `scripts/check-test-conventions.sh`.
+  `go test -race -count=1 ./...`), plus the sleep check `scripts/check-test-conventions.sh`. The test step runs
+  `go test -json` once and keeps its output, and a following step runs the time guard on that output.
 - **cross-compile** without cgo for Linux, macOS and Windows on amd64 and arm64.
 - **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.
 - **signatures**, `scripts/check-signatures.sh`, which asks GitHub for each commit's verification verdict and fails

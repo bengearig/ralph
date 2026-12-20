@@ -24,7 +24,12 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: scripts/check-test-conventions.sh
-      - run: go test -race -count=1 ./...
+      - name: Test
+        shell: bash
+        run: go test -race -count=1 -json ./... | tee "$RUNNER_TEMP/test.json" | jq -rj 'select(.Action == "output") | .Output'
+      - name: Check test times
+        if: success()
+        run: scripts/check-test-times.sh "$RUNNER_TEMP/test.json"
 
   lint:
     runs-on: ubuntu-latest
