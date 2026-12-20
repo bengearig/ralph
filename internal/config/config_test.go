@@ -225,3 +225,57 @@ func TestSteps(t *testing.T) {
 		t.Errorf("Steps() = %v, want [loop]", got)
 	}
 }
+
+func TestValidateHarnessNames(t *testing.T) {
+	t.Parallel()
+	valid := func() *Config {
+		c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+		return c
+	}
+	const allowed = "allowed values: claude_code"
+	tests := []struct {
+		name string
+		edit func(*Config)
+		keys []string
+	}{
+		{"default", func(*Config) {}, nil},
+		{"unknown default", func(c *Config) { c.Harness.Default = "nope" }, []string{"harness.default"}},
+		{"blank default", func(c *Config) { c.Harness.Default = "" }, []string{"harness.default"}},
+		{"unknown step", func(c *Config) { c.Steps.Loop.Harness = "nope" }, []string{"steps.loop.harness"}},
+		{"blank step", func(c *Config) { c.Steps.Loop.Harness = "" }, nil},
+		{"registered step", func(c *Config) { c.Steps.Loop.Harness = HarnessClaudeCode }, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := valid()
+			tt.edit(c)
+			err := c.Validate()
+			if tt.keys == nil {
+				if err != nil {
+					t.Fatalf("err = %v, want none", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			for _, want := range append(tt.keys, allowed) {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q lacks %q", err, want)
+				}
+			}
+		})
+	}
+
+	t.Run("reported with other problems", func(t *testing.T) {
+		t.Parallel()
+		c := valid()
+		c.Harness.Default = "nope"
+		c.Log.Level = "loud"
+		err := c.Validate()
+		if err == nil || !strings.Contains(err.Error(), "harness.default") || !strings.Contains(err.Error(), "log.level") {
+			t.Fatalf("err = %v, want both keys", err)
+		}
+	})
+}

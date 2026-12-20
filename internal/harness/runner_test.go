@@ -93,3 +93,19 @@ func TestForStep(t *testing.T) {
 		t.Errorf("unknown harness without model: err = %v", err)
 	}
 }
+
+func TestConfigHarnessesMatchRegistry(t *testing.T) {
+	t.Parallel()
+	got := config.Harnesses()
+	slices.Sort(got)
+	// Other tests register fakes under a test- prefix.
+	var want []string
+	for _, n := range harness.Names() {
+		if !strings.HasPrefix(n, "test-") {
+			want = append(want, n)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("config.Harnesses() = %v, harness.Names() = %v", got, want)
+	}
+}

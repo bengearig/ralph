@@ -32,6 +32,9 @@ const (
 // HarnessClaudeCode names the Claude Code harness.
 const HarnessClaudeCode = "claude_code"
 
+// Harnesses returns the registered harness names.
+func Harnesses() []string { return slices.Clone(harnessNames) }
+
 // Step is a phase of the workflow that can run on its own harness and model.
 type Step string
 
@@ -62,6 +65,8 @@ const (
 )
 
 var (
+	harnessNames = []string{HarnessClaudeCode}
+
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
 
@@ -336,8 +341,9 @@ func (c *Config) Validate() error {
 			errs = append(errs, errors.New("embeddings.ollama.model: must not be blank"))
 		}
 	}
-	if strings.TrimSpace(c.Harness.Default) == "" {
-		errs = append(errs, errors.New("harness.default: must not be blank"))
+	check("harness.default", c.Harness.Default, harnessNames)
+	if c.Steps.Loop.Harness != "" {
+		check("steps.loop.harness", c.Steps.Loop.Harness, harnessNames)
 	}
 	if strings.TrimSpace(c.Harness.ClaudeCode.Binary) == "" {
 		errs = append(errs, errors.New("harness.claude_code.binary: must not be blank"))
