@@ -105,11 +105,39 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		case rec.Key == "" && !listed:
 			return nil
 		}
+	case event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted:
+		return n.cancel(ctx, kind, e.ResourceID)
 	default:
 		return nil
 	}
 	_, err := n.ensure(ctx, kind, e.ResourceID)
 	return err
+}
+
+// cancel moves the card of a deleted resource to the cancelled status and
+// removes its record. The card itself is never deleted.
+func (n *Notifier) cancel(ctx context.Context, kind domain.Kind, id int64) error {
+	name := domain.FormatID(kind, id)
+	rec, err := n.Store.GetCard(ctx, kind, id, n.ProviderName)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("get card record of %s: %w", name, err)
+	}
+	if rec.Key != "" {
+		p, err := n.provider()
+		if err != nil {
+			return err
+		}
+		if err := p.SetStatus(ctx, rec.Key, string(domain.StatusCancelled)); err != nil {
+			return n.fail(ctx, rec, n.Now(), fmt.Errorf("cancel card %s for %s: %w", rec.Key, name, err))
+		}
+	}
+	if err := n.Store.DeleteCard(ctx, kind, id, n.ProviderName); err != nil {
+		return fmt.Errorf("delete card record of %s: %w", name, err)
+	}
+	return nil
 }
 
 // provider returns the provider, building it when it is not built yet.

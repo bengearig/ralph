@@ -3,6 +3,7 @@ package cards_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -516,9 +517,6 @@ func TestResourceGoneIsSkipped(t *testing.T) {
 			t.Errorf("%s: %v", typ, err)
 		}
 	}
-	if err := w.notify(t, event.TaskDeleted, task); err != nil {
-		t.Errorf("deleted: %v", err)
-	}
 	if got := len(w.fake.Calls()); got != seen {
 		t.Errorf("%d calls after the deletion, want none", got-seen)
 	}
@@ -601,5 +599,180 @@ func TestEndToEndThroughProcessor(t *testing.T) {
 	wantOps(t, w.fake.Calls(), "create I-1", "create I-1")
 	if r := w.record(t, domain.KindInitiative, 1); r.Key == "" || r.LastError != "" {
 		t.Errorf("record = %+v", r)
+	}
+}
+
+func cancels(calls []fake.Call) []string {
+	var keys []string
+	for _, c := range calls {
+		if c.Op == fake.OpSetStatus && c.Status == string(domain.StatusCancelled) {
+			keys = append(keys, c.Key)
+		}
+	}
+	return keys
+}
+
+func (w *world) wantNoRecord(t *testing.T, kind domain.Kind, id int64) {
+	t.Helper()
+	if _, err := w.st.GetCard(t.Context(), kind, id, providerName); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GetCard %s %d: %v, want ErrNotFound", kind, id, err)
+	}
+}
+
+func TestDeletedResourceCancelsCard(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	task := w.task(t, m, "Work")
+	w.mustNotify(t, event.TaskCreated, task)
+	key := w.record(t, domain.KindTask, task).Key
+	seen := len(w.fake.Calls())
+	if _, err := w.svc.DeleteTask(t.Context(), task, true); err != nil {
+		t.Fatal(err)
+	}
+
+	w.mustNotify(t, event.TaskDeleted, task)
+
+	calls := w.fake.Calls()[seen:]
+	wantOps(t, calls, "set_status")
+	if calls[0].Key != key || calls[0].Status != "CANCELLED" {
+		t.Errorf("set_status = %+v, want CANCELLED for %s", calls[0], key)
+	}
+	w.wantNoRecord(t, domain.KindTask, task)
+}
+
+func TestDeletedWithoutRecordIsNil(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	for _, typ := range []event.Type{event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted} {
+		if err := w.notify(t, typ, 99); err != nil {
+			t.Errorf("%s: %v", typ, err)
+		}
+	}
+	if got := w.fake.Calls(); len(got) != 0 {
+		t.Errorf("calls = %v, want none", ops(got))
+	}
+	if w.builds != 0 {
+		t.Errorf("provider built %d times, want none", w.builds)
+	}
+}
+
+func TestDeletedKeylessRecordIsRemovedWithoutCall(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	rec := taskmanager.Record{Kind: domain.KindTask, EntityID: 7, Provider: providerName, AttemptedAt: t0}
+	if err := w.st.SaveCard(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	w.mustNotify(t, event.TaskDeleted, 7)
+	w.wantNoRecord(t, domain.KindTask, 7)
+	if got := w.fake.Calls(); len(got) != 0 {
+		t.Errorf("calls = %v, want none", ops(got))
+	}
+}
+
+func TestDeletedFailureKeepsRecordAndRetries(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	task := w.task(t, m, "Work")
+	w.mustNotify(t, event.TaskCreated, task)
+	key := w.record(t, domain.KindTask, task).Key
+	if _, err := w.svc.DeleteTask(t.Context(), task, true); err != nil {
+		t.Fatal(err)
+	}
+
+	w.fake.FailNext(fake.OpSetStatus, errors.New("tracker down"))
+	w.clock.Advance(time.Minute)
+	if err := w.notify(t, event.TaskDeleted, task); err == nil {
+		t.Fatal("Notify succeeded, want the provider's error")
+	}
+	rec := w.record(t, domain.KindTask, task)
+	if rec.Key != key || !strings.Contains(rec.LastError, "tracker down") || !rec.AttemptedAt.Equal(t0.Add(time.Minute)) {
+		t.Errorf("record = %+v", rec)
+	}
+
+	w.mustNotify(t, event.TaskDeleted, task)
+	w.wantNoRecord(t, domain.KindTask, task)
+	if got := cancels(w.fake.Calls()); len(got) != 2 || got[0] != key || got[1] != key {
+		t.Errorf("cancels = %v, want two for %s", got, key)
+	}
+}
+
+func TestDeletedChildrenAndParentInAnyOrder(t *testing.T) {
+	t.Parallel()
+	orders := [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+	for _, order := range orders {
+		t.Run(fmt.Sprint(order), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, allKinds...)
+			i := w.initiative(t, "Init")
+			m := w.milestone(t, i, "Mile")
+			task := w.task(t, m, "Work")
+			w.mustNotify(t, event.InitiativeCreated, i)
+			w.mustNotify(t, event.MilestoneCreated, m)
+			w.mustNotify(t, event.TaskCreated, task)
+			seen := len(w.fake.Calls())
+			if _, err := w.svc.DeleteInitiative(t.Context(), i, true); err != nil {
+				t.Fatal(err)
+			}
+			events := []event.Event{ev(event.InitiativeDeleted, i), ev(event.MilestoneDeleted, m), ev(event.TaskDeleted, task)}
+			for _, idx := range order {
+				if err := w.n.Notify(t.Context(), events[idx]); err != nil {
+					t.Fatalf("Notify %s: %v", events[idx].Type, err)
+				}
+			}
+			if got := cancels(w.fake.Calls()[seen:]); len(got) != 3 {
+				t.Errorf("cancels = %v, want three", got)
+			}
+			w.wantNoRecord(t, domain.KindInitiative, i)
+			w.wantNoRecord(t, domain.KindMilestone, m)
+			w.wantNoRecord(t, domain.KindTask, task)
+		})
+	}
+}
+
+func TestCancelledTaskStatusMovesCard(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	task := w.task(t, m, "Work")
+	w.mustNotify(t, event.TaskCreated, task)
+	seen := len(w.fake.Calls())
+	if _, err := w.svc.SetTaskStatus(t.Context(), task, domain.StatusCancelled, "dropped"); err != nil {
+		t.Fatal(err)
+	}
+
+	w.mustNotify(t, event.TaskStatusChanged, task)
+
+	calls := w.fake.Calls()[seen:]
+	wantOps(t, calls, "update T-1", "set_status")
+	rec := w.record(t, domain.KindTask, task)
+	if calls[1].Status != "CANCELLED" || calls[1].Key != rec.Key {
+		t.Errorf("set_status = %+v", calls[1])
+	}
+}
+
+func TestDeletedNeverCallsCreateOrUpdate(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	task := w.task(t, m, "Work")
+	w.mustNotify(t, event.TaskCreated, task)
+	seen := len(w.fake.Calls())
+	if _, err := w.svc.DeleteInitiative(t.Context(), i, true); err != nil {
+		t.Fatal(err)
+	}
+	w.mustNotify(t, event.TaskDeleted, task)
+	w.mustNotify(t, event.MilestoneDeleted, m)
+	w.mustNotify(t, event.InitiativeDeleted, i)
+	for _, c := range w.fake.Calls()[seen:] {
+		if c.Op == fake.OpCreate || c.Op == fake.OpUpdate {
+			t.Errorf("unexpected %s call", c.Op)
+		}
 	}
 }
