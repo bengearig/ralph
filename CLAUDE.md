@@ -24,10 +24,8 @@ request → **H**uman review. The plan lives in ralph's store, reached through t
   has documents requires a choice, the `promote` parameter of `initiative_archive` (document IDs, `all`, or `none`);
   promoted documents become project-wide and stay visible. A document can also be promoted on its own with
   `doc_promote`.
-- Before a pull request, resolve any branch drift (the branch no longer matching ralph's record) with
-  `/ralph:reconcile` or `ralph milestone reconcile`.
 
-Slash commands: `/ralph:receive`, `/ralph:articulate`, `/ralph:status`, `/ralph:search`, `/ralph:reconcile`, `/ralph:import`. The loop
+Slash commands: `/ralph:receive`, `/ralph:articulate`, `/ralph:status`, `/ralph:search`, `/ralph:import`, `/ralph:reconcile`. The loop
 runs outside this session via `ralph loop --milestone <ID>` or `ralph loop --initiative <ID>`; a person merges a
 finished milestone with `ralph milestone merge`.
 <!-- ralph:end -->

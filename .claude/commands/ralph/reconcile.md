@@ -11,7 +11,7 @@ Milestone: $ARGUMENTS
 
 1. If no milestone ID was given above, call `status` and ask the user which milestone to reconcile, and wait.
 2. Gather the facts with read-only tools, which work inside or outside plan mode: `milestone_get` for the milestone
-   and its tasks, and `milestone_drift` for the drift report.
+   and its tasks, `milestone_drift` for the drift report, and `task_get` for any task whose details you need to judge its findings.
 3. If the report's `state` is `unchanged`, say that the branch is exactly as recorded and nothing needs reconciling,
    suggest `ralph pr create --milestone <ID>`, and stop. Change nothing.
 4. Otherwise explain the drift in plain language, starting with the `state`:
@@ -45,6 +45,8 @@ Milestone: $ARGUMENTS
      when its work was folded into another commit or deliberately dropped. Recommend one and say why. Accepting
      without reopening keeps the task `DONE` with its commit cleared and a note that no commit was found.
 
+   Accepting never reopens a task by itself: a task is reopened only when you list it to reopen.
+
    `accept` is refused for `merged`, and for `branch_missing` unless `branch` points the record at an existing branch.
    If no action can resolve the drift, say so, propose nothing, and stop.
 6. Get the user's approval in plan mode:
@@ -62,5 +64,5 @@ Milestone: $ARGUMENTS
 8. Suggest the next step: `ralph pr create --milestone <ID>` if the `after` state is `unchanged`, or
    `ralph loop --milestone <ID>` if tasks were reopened. If the milestone is still not clean, explain what remains.
 
-Never change anything without the user's approval, never edit tasks beyond reopening them through
+Nothing is applied without the user's approval. Never change anything without it, never edit tasks beyond reopening them through
 `milestone_reconcile`, and never run git commands to "fix" the branch.
