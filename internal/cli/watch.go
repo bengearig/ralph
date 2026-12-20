@@ -111,3 +111,60 @@ func watchSource[T any](fetch func(context.Context) (T, error), render func(io.W
 		return watch.Snapshot{Text: text.String(), JSON: data, State: state(detail)}, nil
 	}
 }
+
+// listWatch holds the watch flags of a list command and of status.
+type listWatch struct {
+	Watch    bool
+	Interval time.Duration
+}
+
+func addListWatchFlags(cmd *cobra.Command) *listWatch {
+	w := &listWatch{}
+	f := cmd.Flags()
+	f.BoolVarP(&w.Watch, "watch", "w", false, "poll and show the output again whenever it changes")
+	f.DurationVar(&w.Interval, "interval", watch.DefaultInterval, "how often to poll for changes with --watch (minimum 100ms)")
+	return w
+}
+
+// check rejects flag combinations that make no sense; it runs before the project is opened.
+func (w *listWatch) check(cmd *cobra.Command) error {
+	if !w.Watch {
+		if cmd.Flags().Changed("interval") {
+			return fmt.Errorf("%w: --interval requires --watch", domain.ErrInvalid)
+		}
+		return nil
+	}
+	if w.Interval < watch.MinInterval {
+		return fmt.Errorf("%w: --interval must be at least %s", domain.ErrInvalid, watch.MinInterval)
+	}
+	return nil
+}
+
+// listWatchHelp is the part of a list command's Long help that describes watching.
+func listWatchHelp(item string) string {
+	return "With --watch the " + item + " is polled every --interval and shown again whenever it changes.\n" +
+		"On a terminal the view is redrawn in place, lines that just changed are highlighted for three seconds,\n" +
+		"and a footer shows the interval and the time of the last update. Otherwise, or with --json, one compact\n" +
+		"JSON document is written per line for the first view and for every change; notices go to standard error.\n" +
+		"The watch ends on interruption (exit 130), on an error, or when an initiative or milestone named by a\n" +
+		"filter no longer exists (exit 1)."
+}
+
+// runList prints a fetched value once, or with --watch shows it again whenever it changes.
+// scope names the initiative or milestone a filter selects, or is empty.
+func runList[T any](ctx context.Context, a *app, lw *listWatch, scope string,
+	fetch func(context.Context) (T, error), render func(io.Writer, T) error) error {
+	if lw.Watch {
+		src := watchSource(fetch, render, func(T) watch.State { return watch.NotDone },
+			func(T) string { return scope })
+		return a.watch(ctx, &showWatch{Watch: true, Interval: lw.Interval}, src)
+	}
+	v, err := fetch(ctx)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, v)
+	}
+	return render(a.rt.Out, v)
+}

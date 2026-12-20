@@ -72,34 +72,42 @@ func (b *builder) milestoneCreateCommand() *cobra.Command {
 func (b *builder) milestoneListCommand() *cobra.Command {
 	var initiative string
 	var archived bool
+	var lw *listWatch
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List milestones with derived status",
+		Long:  "List milestones with derived status.\n\n" + listWatchHelp("list"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lw.check(cmd); err != nil {
+				return err
+			}
 			var initiativeID int64
+			scope := ""
 			if cmd.Flags().Changed("initiative") {
 				id, err := parseID(domain.KindInitiative, initiative)
 				if err != nil {
 					return err
 				}
 				initiativeID = id
+				scope = domain.FormatID(domain.KindInitiative, id)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
-				if err != nil {
-					return err
+				fetch := func(ctx context.Context) ([]service.MilestoneView, error) {
+					views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+					if views == nil {
+						views = []service.MilestoneView{}
+					}
+					return views, err
 				}
-				if a.json {
-					return writeJSON(a.rt.Out, views)
-				}
-				return writeMilestoneTable(a.rt.Out, views)
+				return runList(ctx, a, lw, scope, fetch, writeMilestoneTable)
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&initiative, "initiative", "", "only this initiative")
 	f.BoolVar(&archived, "archived", false, "include archived initiatives and documents, and their contents")
+	lw = addListWatchFlags(cmd)
 	return cmd
 }
 

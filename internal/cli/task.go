@@ -62,11 +62,17 @@ func (b *builder) taskListCommand() *cobra.Command {
 	var milestone, initiative string
 	var statuses []string
 	var archived bool
+	var lw *listWatch
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List tasks in loop order",
+		Long:  "List tasks in loop order.\n\n" + listWatchHelp("list"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lw.check(cmd); err != nil {
+				return err
+			}
+			scope := ""
 			filter := service.TaskFilter{IncludeArchived: archived}
 			f := cmd.Flags()
 			if f.Changed("milestone") {
@@ -75,6 +81,7 @@ func (b *builder) taskListCommand() *cobra.Command {
 					return err
 				}
 				filter.MilestoneID = id
+				scope = domain.FormatID(domain.KindMilestone, id)
 			}
 			if f.Changed("initiative") {
 				id, err := parseID(domain.KindInitiative, initiative)
@@ -82,6 +89,9 @@ func (b *builder) taskListCommand() *cobra.Command {
 					return err
 				}
 				filter.InitiativeID = id
+				if scope == "" {
+					scope = domain.FormatID(domain.KindInitiative, id)
+				}
 			}
 			for _, s := range statuses {
 				if strings.TrimSpace(s) == "" {
@@ -94,17 +104,14 @@ func (b *builder) taskListCommand() *cobra.Command {
 				filter.Statuses = append(filter.Statuses, st)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				views, err := a.svc.ListTasks(ctx, filter)
-				if err != nil {
-					return err
+				fetch := func(ctx context.Context) ([]service.TaskView, error) {
+					views, err := a.svc.ListTasks(ctx, filter)
+					if views == nil {
+						views = []service.TaskView{}
+					}
+					return views, err
 				}
-				if views == nil {
-					views = []service.TaskView{}
-				}
-				if a.json {
-					return writeJSON(a.rt.Out, views)
-				}
-				return writeTaskTable(a.rt.Out, views)
+				return runList(ctx, a, lw, scope, fetch, writeTaskTable)
 			})
 		},
 	}
@@ -113,6 +120,7 @@ func (b *builder) taskListCommand() *cobra.Command {
 	f.StringVar(&initiative, "initiative", "", "only this initiative")
 	f.StringSliceVar(&statuses, "status", nil, "only these statuses, e.g. TODO,IN_PROGRESS")
 	f.BoolVar(&archived, "archived", false, "include archived initiatives and documents, and their contents")
+	lw = addListWatchFlags(cmd)
 	return cmd
 }
 

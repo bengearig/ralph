@@ -64,33 +64,43 @@ func (b *builder) initiativeCreateCommand() *cobra.Command {
 
 func (b *builder) initiativeListCommand() *cobra.Command {
 	var archived bool
+	var lw *listWatch
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List initiatives",
+		Long:  "List initiatives.\n\n" + listWatchHelp("list"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lw.check(cmd); err != nil {
+				return err
+			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				views, err := a.svc.ListInitiatives(ctx, service.ListOptions{IncludeArchived: archived})
-				if err != nil {
-					return err
-				}
-				if a.json {
-					return writeJSON(a.rt.Out, views)
-				}
-				rows := make([][]string, len(views))
-				for i, v := range views {
-					state := "active"
-					if v.ArchivedAt != "" {
-						state = "archived"
+				fetch := func(ctx context.Context) ([]service.InitiativeView, error) {
+					views, err := a.svc.ListInitiatives(ctx, service.ListOptions{IncludeArchived: archived})
+					if views == nil {
+						views = []service.InitiativeView{}
 					}
-					rows[i] = []string{v.ID, state, v.Slug, v.Title}
+					return views, err
 				}
-				return writeTable(a.rt.Out, []string{"ID", "STATE", "SLUG", "TITLE"}, rows)
+				return runList(ctx, a, lw, "", fetch, renderInitiativeList)
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&archived, "archived", false, "include archived initiatives")
+	lw = addListWatchFlags(cmd)
 	return cmd
+}
+
+func renderInitiativeList(w io.Writer, views []service.InitiativeView) error {
+	rows := make([][]string, len(views))
+	for i, v := range views {
+		state := "active"
+		if v.ArchivedAt != "" {
+			state = "archived"
+		}
+		rows[i] = []string{v.ID, state, v.Slug, v.Title}
+	}
+	return writeTable(w, []string{"ID", "STATE", "SLUG", "TITLE"}, rows)
 }
 
 func (b *builder) initiativeShowCommand() *cobra.Command {
