@@ -1,0 +1,389 @@
+{
+  "binary_version": "fakecli 1.0.0 env=clean",
+  "commands": [
+    {
+      "path": "",
+      "short": "fakecli is a small program with nested commands.",
+      "args": "",
+      "long": "fakecli is a small program with nested commands.\n\nIt exists so the parity tests have something real to inventory.",
+      "flags": [
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "local",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for fakecli"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "local",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "list",
+      "short": "List things in order.",
+      "args": "",
+      "long": "List things in order.\n\nWith --watch the list is shown again whenever it changes.\n\nExit codes: 0 on success, 3 when a person is needed,\n1 on errors.",
+      "flags": [
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for list"
+        },
+        {
+          "name": "interval",
+          "shorthand": "",
+          "type": "duration",
+          "default": "1s",
+          "scope": "local",
+          "description": "how often to poll"
+        },
+        {
+          "name": "limit",
+          "shorthand": "",
+          "type": "int",
+          "default": "",
+          "scope": "local",
+          "description": "maximum rows"
+        },
+        {
+          "name": "name",
+          "shorthand": "",
+          "type": "string",
+          "default": "ralph-next",
+          "scope": "local",
+          "description": "name to filter by"
+        },
+        {
+          "name": "ratio",
+          "shorthand": "",
+          "type": "float",
+          "default": "0.5",
+          "scope": "local",
+          "description": "ratio of rows"
+        },
+        {
+          "name": "status",
+          "shorthand": "",
+          "type": "strings",
+          "default": "[a,b]",
+          "scope": "local",
+          "description": "only these statuses"
+        },
+        {
+          "name": "tag",
+          "shorthand": "",
+          "type": "stringArray",
+          "default": "",
+          "scope": "local",
+          "description": "tags to match"
+        },
+        {
+          "name": "watch",
+          "shorthand": "w",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "poll and show the list again whenever it changes"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "nested",
+      "short": "Nested commands",
+      "args": "",
+      "long": "Nested commands",
+      "flags": [
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for nested"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "nested deep",
+      "short": "Deeper commands",
+      "args": "",
+      "long": "Deeper commands",
+      "flags": [
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for deep"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "nested deep leaf",
+      "short": "A leaf command",
+      "args": "",
+      "long": "A leaf command",
+      "flags": [
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for leaf"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "nested show",
+      "short": "Show one thing",
+      "args": "\u003cid\u003e [name]",
+      "long": "Show one thing",
+      "flags": [
+        {
+          "name": "all",
+          "shorthand": "",
+          "type": "bool",
+          "default": "true",
+          "scope": "local",
+          "description": "include everything"
+        },
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for show"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "nested sub",
+      "short": "A subcommand",
+      "args": "",
+      "long": "A subcommand",
+      "flags": [
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for sub"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    },
+    {
+      "path": "version",
+      "short": "Print the version",
+      "args": "",
+      "long": "Print the version",
+      "flags": [
+        {
+          "name": "help",
+          "shorthand": "h",
+          "type": "bool",
+          "default": "",
+          "scope": "local",
+          "description": "help for version"
+        },
+        {
+          "name": "config",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "extra configuration file"
+        },
+        {
+          "name": "json",
+          "shorthand": "",
+          "type": "bool",
+          "default": "",
+          "scope": "global",
+          "description": "write results as JSON"
+        },
+        {
+          "name": "project-dir",
+          "shorthand": "",
+          "type": "string",
+          "default": "",
+          "scope": "global",
+          "description": "project directory (default: the working directory)"
+        }
+      ]
+    }
+  ]
+}

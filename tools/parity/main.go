@@ -1,0 +1,135 @@
+// Command parity inventories a cobra CLI and compares two inventories; it is
+// a developer tool for the parity audit and is not shipped.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+)
+
+type stringList []string
+
+func (s *stringList) String() string     { return strings.Join(*s, ",") }
+func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, os.Environ())
+	stop()
+	os.Exit(code)
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, environ []string) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintln(stderr, "usage: parity cli|diff [flags]")
+		return 2
+	}
+	var err error
+	switch args[0] {
+	case "cli":
+		err = runCLI(ctx, args[1:], stderr, environ)
+	case "diff":
+		err = runDiff(args[1:], stdout, stderr)
+	default:
+		_, _ = fmt.Fprintf(stderr, "parity: unknown command %q (want cli or diff)\n", args[0])
+		return 2
+	}
+	var usage usageError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &usage):
+		_, _ = fmt.Fprintf(stderr, "parity: %v\n", err)
+		return 2
+	default:
+		_, _ = fmt.Fprintf(stderr, "parity: %v\n", err)
+		return 1
+	}
+}
+
+type usageError struct{ msg string }
+
+func (e usageError) Error() string { return e.msg }
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet("parity "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+func runCLI(ctx context.Context, args []string, stderr io.Writer, environ []string) error {
+	fs := newFlagSet("cli", stderr)
+	binary := fs.String("binary", "", "path of the binary to inventory")
+	out := fs.String("out", "", "file to write the JSON inventory to")
+	if err := fs.Parse(args); err != nil {
+		return usageError{err.Error()}
+	}
+	if *binary == "" || *out == "" || fs.NArg() > 0 {
+		return usageError{"cli needs --binary and --out"}
+	}
+	inv, err := collectInventory(ctx, *binary, environ)
+	if err != nil {
+		return err
+	}
+	return writeInventory(*out, inv)
+}
+
+func runDiff(args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("diff", stderr)
+	poc := fs.String("poc", "", "inventory of the proof of concept")
+	next := fs.String("new", "", "inventory of the new build")
+	mapFile := fs.String("map", "", "JSON file of intentional renames")
+	final := fs.Bool("final", false, "require every gap row to cite a task")
+	var checks stringList
+	fs.Var(&checks, "check", "Markdown file to verify against the rows (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return usageError{err.Error()}
+	}
+	checks = append(checks, fs.Args()...)
+	if *poc == "" || *next == "" {
+		return usageError{"diff needs --poc and --new"}
+	}
+	if len(checks) == 0 && (*final || fs.NArg() > 0) {
+		return usageError{"--final and extra files need --check"}
+	}
+
+	pi, err := readInventory(*poc)
+	if err != nil {
+		return err
+	}
+	ni, err := readInventory(*next)
+	if err != nil {
+		return err
+	}
+	renames, err := loadRenameMap(*mapFile)
+	if err != nil {
+		return err
+	}
+	rows := diffInventories(pi, ni, renames)
+	if len(checks) == 0 {
+		return writeRows(stdout, rows)
+	}
+
+	docs := make(map[string]string, len(checks))
+	for _, f := range checks {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		docs[f] = string(data)
+	}
+	problems := checkDocuments(rows, docs, *final)
+	for _, p := range problems {
+		_, _ = fmt.Fprintln(stderr, p)
+	}
+	if len(problems) > 0 {
+		return errors.New("the documents do not account for every row")
+	}
+	return nil
+}
