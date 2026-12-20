@@ -69,6 +69,11 @@ task_manager:
   provider: none
   # Per request.
   timeout: 30s
+  # Kinds of resource that get a card: any of initiative, milestone and task.
+  # A kind needs its parent kind listed (milestone needs initiative, task
+  # needs milestone). Cards that already exist keep following their resource
+  # whatever the list says. A list in a later layer replaces an earlier one.
+  card_kinds: [initiative, milestone]
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

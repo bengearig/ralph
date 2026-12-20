@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -286,8 +287,8 @@ func TestTaskManagerDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := TaskManagerConfig{Provider: TaskManagerNone, Timeout: 30 * time.Second}
-	if l.Config.TaskManager != want {
+	want := TaskManagerConfig{Provider: TaskManagerNone, Timeout: 30 * time.Second, CardKinds: []string{"initiative", "milestone"}}
+	if !reflect.DeepEqual(l.Config.TaskManager, want) {
 		t.Errorf("defaults = %+v, want %+v", l.Config.TaskManager, want)
 	}
 }
@@ -325,5 +326,90 @@ func TestTaskManagerUnknownKeyIsRefused(t *testing.T) {
 	_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  bogus: 1\n")})
 	if err == nil || !strings.Contains(err.Error(), "task_manager.bogus") {
 		t.Errorf("err = %v, want one naming task_manager.bogus", err)
+	}
+}
+
+func loadCardKinds(t *testing.T, yaml string) (*Loaded, error) {
+	t.Helper()
+	return Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", yaml)})
+}
+
+func TestCardKindsDefault(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm := l.Config.TaskManager
+	if !reflect.DeepEqual(tm.CardKinds, []string{"initiative", "milestone"}) {
+		t.Errorf("default = %q", tm.CardKinds)
+	}
+	for kind, want := range map[string]bool{"initiative": true, "milestone": true, "task": false} {
+		if got := tm.HasCardKind(kind); got != want {
+			t.Errorf("HasCardKind(%q) = %v, want %v", kind, got, want)
+		}
+	}
+}
+
+func TestCardKindsValidation(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"[initiative, milestone, task]", "[initiative]", "[]"} {
+		if _, err := loadCardKinds(t, "task_manager:\n  card_kinds: "+ok+"\n"); err != nil {
+			t.Errorf("%s: unexpected error: %v", ok, err)
+		}
+	}
+	tests := []struct {
+		list string
+		want []string
+	}{
+		{"[milestone]", []string{"task_manager.card_kinds: milestone needs initiative to be listed too"}},
+		{"[initiative, task]", []string{"task_manager.card_kinds: task needs milestone to be listed too"}},
+		{"[task]", []string{"task_manager.card_kinds: task needs milestone to be listed too"}},
+		{"[initiative, initiative]", []string{"task_manager.card_kinds: initiative is listed more than once"}},
+		{"[epic]", []string{`task_manager.card_kinds: "epic" is not valid; allowed values: initiative, milestone, task`}},
+		{"[epic, initiative, initiative, task]", []string{
+			`"epic" is not valid`,
+			"initiative is listed more than once",
+			"task needs milestone to be listed too",
+		}},
+	}
+	for _, tt := range tests {
+		_, err := loadCardKinds(t, "task_manager:\n  card_kinds: "+tt.list+"\n")
+		if err == nil {
+			t.Errorf("%s: want an error", tt.list)
+			continue
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want one containing %q", tt.list, err, want)
+			}
+		}
+	}
+}
+
+func TestCardKindsLaterLayerReplaces(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		list string
+		want []string
+	}{
+		{"[initiative]", []string{"initiative"}},
+		{"[]", []string{}},
+	} {
+		l, err := Load(Sources{ProjectFile: writeFile(t, t.TempDir(), "project.yaml", "task_manager:\n  card_kinds: "+tt.list+"\n")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := l.Config.TaskManager.CardKinds; len(got) != len(tt.want) || (len(got) > 0 && !reflect.DeepEqual(got, tt.want)) {
+			t.Errorf("%s: card_kinds = %q, want %q", tt.list, got, tt.want)
+		}
+	}
+}
+
+func TestCardKindsValidatedWithoutProvider(t *testing.T) {
+	t.Parallel()
+	_, err := loadCardKinds(t, "task_manager:\n  provider: none\n  card_kinds: [task]\n")
+	if err == nil || !strings.Contains(err.Error(), "task_manager.card_kinds: task needs milestone to be listed too") {
+		t.Errorf("err = %v, want the parent message", err)
 	}
 }

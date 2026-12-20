@@ -129,8 +129,39 @@ type PRConfig struct {
 
 // TaskManagerConfig selects the task tracker that mirrors ralph's plan.
 type TaskManagerConfig struct {
-	Provider string        `koanf:"provider" json:"provider"`
-	Timeout  time.Duration `koanf:"timeout" json:"timeout"`
+	Provider  string        `koanf:"provider" json:"provider"`
+	Timeout   time.Duration `koanf:"timeout" json:"timeout"`
+	CardKinds []string      `koanf:"card_kinds" json:"card_kinds"`
+}
+
+// HasCardKind reports whether resources of the kind get a card.
+func (c TaskManagerConfig) HasCardKind(kind string) bool {
+	return slices.Contains(c.CardKinds, kind)
+}
+
+// cardKindParents maps each kind that may get a card to the kind whose card it
+// needs; initiatives have none.
+var cardKindParents = map[string]string{"initiative": "", "milestone": "initiative", "task": "milestone"}
+
+func (c TaskManagerConfig) validateCardKinds() []error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, k := range c.CardKinds {
+		_, known := cardKindParents[k]
+		switch {
+		case !known:
+			errs = append(errs, fmt.Errorf("task_manager.card_kinds: %q is not valid; allowed values: initiative, milestone, task", k))
+		case seen[k]:
+			errs = append(errs, fmt.Errorf("task_manager.card_kinds: %s is listed more than once", k))
+		}
+		seen[k] = true
+	}
+	for _, k := range []string{"milestone", "task"} {
+		if seen[k] && !seen[cardKindParents[k]] {
+			errs = append(errs, fmt.Errorf("task_manager.card_kinds: %s needs %s to be listed too", k, cardKindParents[k]))
+		}
+	}
+	return errs
 }
 
 // GitHubConfig locates the GitHub repository and names the token variable.
@@ -352,6 +383,7 @@ func (c *Config) Validate() error {
 	if c.TaskManager.Timeout <= 0 {
 		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))
 	}
+	errs = append(errs, c.TaskManager.validateCardKinds()...)
 	if c.Embeddings.Chunk.MaxChars < minChunkChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
 	}
