@@ -229,6 +229,90 @@ func (s *Service) AcceptSource(ctx context.Context, initiativeID int64, tracker 
 	return view, nil
 }
 
+// RefreshResult is the outcome of RefreshSource: the updated source and the
+// brief document that keeps the previous brief, empty when the brief was empty.
+type RefreshResult struct {
+	Source        SourceView `json:"source"`
+	PreviousBrief string     `json:"previous_brief,omitempty"`
+}
+
+// RefreshSource replaces the brief with the source issue's current text; see
+// RefreshSourceKeepingBrief.
+func (s *Service) RefreshSource(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (SourceView, error) {
+	res, err := s.RefreshSourceKeepingBrief(ctx, initiativeID, tracker, now)
+	return res.Source, err
+}
+
+// RefreshSourceKeepingBrief reads the source issue, then in one transaction
+// keeps the previous brief in a brief document (none when it is empty), sets
+// the brief to the issue's text, records the new hash and revision and clears
+// the drift flag. An error reading the issue changes nothing; an archived
+// initiative is an error wrapping ErrArchived.
+func (s *Service) RefreshSourceKeepingBrief(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (RefreshResult, error) {
+	_, issue, err := s.readSourceIssue(ctx, initiativeID, tracker)
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	text := issuetracker.Text(issue)
+	now = now.UTC()
+	var res RefreshResult
+	err = s.InTx(ctx, func(tx *Service) error {
+		i, err := tx.ownInitiative(ctx, initiativeID)
+		if err != nil {
+			return err
+		}
+		if err := tx.requireWritable(ctx, domain.KindInitiative, initiativeID); err != nil {
+			return err
+		}
+		src, err := tx.store.GetInitiativeSource(ctx, initiativeID)
+		if err != nil {
+			return err
+		}
+		if i.Brief != "" {
+			doc, err := tx.CreateDocument(ctx, DocumentInput{
+				InitiativeID: initiativeID,
+				Kind:         domain.DocBrief,
+				Title:        fmt.Sprintf("Brief before refresh from %s (%s)", src.Ref(), now.Format(time.DateOnly)),
+				Body:         i.Brief,
+			})
+			if err != nil {
+				return err
+			}
+			res.PreviousBrief = doc.ID
+		}
+		if _, err := tx.UpdateInitiative(ctx, initiativeID, InitiativePatch{Brief: &text}); err != nil {
+			return err
+		}
+		src.SnapshotHash = issuetracker.Hash(text)
+		src.Revision = issue.Revision
+		src.DriftFlaggedAt = time.Time{}
+		src.CheckedAt = now
+		if src, err = tx.saveSource(ctx, src); err != nil {
+			return err
+		}
+		res.Source = sourceView(src)
+		return nil
+	})
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	return res, nil
+}
+
+// sourceViews returns the source views of the project's initiatives by
+// initiative ID.
+func (s *Service) sourceViews(ctx context.Context) (map[int64]SourceView, error) {
+	srcs, err := s.store.ListInitiativeSources(ctx, s.projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]SourceView, len(srcs))
+	for _, src := range srcs {
+		out[src.InitiativeID] = sourceView(src)
+	}
+	return out, nil
+}
+
 // SourceInitiatives returns the IDs of the initiatives that have a source, in
 // ascending order; archived ones only with opts.IncludeArchived.
 func (s *Service) SourceInitiatives(ctx context.Context, opts ListOptions) ([]int64, error) {

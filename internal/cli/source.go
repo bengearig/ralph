@@ -25,7 +25,7 @@ func (b *builder) sourceCommand() *cobra.Command {
 		Use:   "source",
 		Short: "Check and accept differences in an initiative's source issue",
 	}
-	cmd.AddCommand(b.sourceCheckCommand(), b.sourceAcceptCommand())
+	cmd.AddCommand(b.sourceCheckCommand(), b.sourceAcceptCommand(), b.sourceRefreshCommand())
 	return cmd
 }
 
@@ -81,6 +81,46 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 				}
 				_, err = fmt.Fprintf(a.rt.Out, "%s %s/%s#%d: accepted, the issue's current text is now the reviewed text; the brief is unchanged\n",
 					domain.FormatID(domain.KindInitiative, id), v.Namespace, v.Repository, v.Number)
+				return err
+			})
+		},
+	}
+}
+
+func (b *builder) sourceRefreshCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "refresh I-n",
+		Short: "Replace the brief with the source issue's current text",
+		Long: "Replace the initiative's brief with the issue's current text, keep the previous brief as a brief document on the initiative, " +
+			"record the new text as reviewed and clear the drift flag. The previous brief is kept, so nothing is asked.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				id, err := parseID(domain.KindInitiative, args[0])
+				if err != nil {
+					return err
+				}
+				tracker, err := a.issueTracker()
+				if err != nil {
+					return err
+				}
+				res, err := a.svc.RefreshSourceKeepingBrief(ctx, id, tracker, b.now())
+				if err != nil {
+					return err
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, struct {
+						service.SourceView
+						PreviousBrief string `json:"previous_brief,omitempty"`
+					}{res.Source, res.PreviousBrief})
+				}
+				name := domain.FormatID(domain.KindInitiative, id)
+				kept := "; the previous brief was empty, so none is kept"
+				if res.PreviousBrief != "" {
+					kept = "; the previous brief is kept as " + res.PreviousBrief
+				}
+				_, err = fmt.Fprintf(a.rt.Out, "%s %s/%s#%d: brief replaced with the issue's current text%s\n",
+					name, res.Source.Namespace, res.Source.Repository, res.Source.Number, kept)
 				return err
 			})
 		},

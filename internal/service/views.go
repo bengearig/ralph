@@ -16,17 +16,18 @@ type ListOptions struct {
 
 // InitiativeView is an initiative as callers see it.
 type InitiativeView struct {
-	ID                string    `json:"id"`
-	Slug              string    `json:"slug"`
-	Title             string    `json:"title"`
-	Brief             string    `json:"brief"`
-	ParentCard        string    `json:"parent_card,omitempty"`
-	Sprint            string    `json:"sprint,omitempty"`
-	CreatedAt         string    `json:"created_at"`
-	UpdatedAt         string    `json:"updated_at"`
-	ArchivedAt        string    `json:"archived_at,omitempty"`
-	PromotedDocuments []string  `json:"promoted_documents,omitempty"`
-	Card              *CardView `json:"card,omitempty"`
+	ID                string      `json:"id"`
+	Slug              string      `json:"slug"`
+	Title             string      `json:"title"`
+	Brief             string      `json:"brief"`
+	ParentCard        string      `json:"parent_card,omitempty"`
+	Sprint            string      `json:"sprint,omitempty"`
+	CreatedAt         string      `json:"created_at"`
+	UpdatedAt         string      `json:"updated_at"`
+	ArchivedAt        string      `json:"archived_at,omitempty"`
+	PromotedDocuments []string    `json:"promoted_documents,omitempty"`
+	Card              *CardView   `json:"card,omitempty"`
+	Source            *SourceView `json:"source,omitempty"`
 }
 
 // MilestoneView is a milestone as callers see it.

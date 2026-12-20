@@ -110,4 +110,9 @@ Use this when the arguments are an initiative ID, typically after a kickback fro
    - move `TODO` tasks whose scope changed back to `PROPOSED`, with a reason, so they are articulated again.
 4. Finish as in step 9 above.
 
+If the initiative's `source` from `initiative_get` shows `drift` true, the issue it was written from has changed since
+the brief was reviewed. Explain the difference to the user, comparing the brief with the issue's current text, and
+suggest `source refresh <ID>` to take the new text (the previous brief is kept as a brief document) or
+`source accept <ID>` to keep the brief as it is. Never run either without the user's agreement.
+
 Do not work out task details, write acceptance criteria, promote tasks to `TODO`, or write code in this phase.

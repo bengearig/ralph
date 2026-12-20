@@ -437,3 +437,19 @@ func TestReceiveContinueKeepsApprovalRule(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiveTextSuggestsRefreshOnDrift(t *testing.T) {
+	t.Parallel()
+	for target, out := range bothTargets(t, "receive") {
+		flat := strings.Join(strings.Fields(out), " ")
+		_, revise, ok := strings.Cut(flat, "## Revising an initiative")
+		if !ok {
+			t.Fatalf("%s: no revising section", target)
+		}
+		for _, want := range []string{"`source refresh <ID>`", "`source accept <ID>`", "Never run either without the user's agreement"} {
+			if !strings.Contains(revise, want) {
+				t.Errorf("%s: revising section lacks %q", target, want)
+			}
+		}
+	}
+}

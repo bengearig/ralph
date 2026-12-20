@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/watch"
 )
@@ -176,6 +178,9 @@ func renderInitiative(w io.Writer, d initiativeDetail) error {
 		return err
 	}
 	if err := writeCardLine(w, d.Card); err != nil {
+		return err
+	}
+	if err := writeSourceLines(w, d.ID, d.Source); err != nil {
 		return err
 	}
 	if d.Brief != "" {
@@ -410,6 +415,30 @@ func writeCardFields(w io.Writer, v service.InitiativeView) error {
 		}
 	}
 	return nil
+}
+
+// writeSourceLines prints the source line and, while drift is flagged, the
+// drift line; nothing for an initiative without a source.
+func writeSourceLines(w io.Writer, id string, src *service.SourceView) error {
+	if src == nil {
+		return nil
+	}
+	line := fmt.Sprintf("source: %s/%s#%d", src.Namespace, src.Repository, src.Number)
+	if src.URL != "" {
+		line += " " + src.URL
+	}
+	if !src.CheckedAt.IsZero() {
+		line += " (checked " + src.CheckedAt.UTC().Format(time.RFC3339) + ")"
+	}
+	if _, err := fmt.Fprintln(w, line); err != nil {
+		return err
+	}
+	if !src.Drift {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "drift: flagged since %s; run `%s source accept %s` or `%s source refresh %s`\n",
+		src.DriftFlaggedAt.UTC().Format(time.RFC3339), names.Binary, id, names.Binary, id)
+	return err
 }
 
 func orNone(s string) string {

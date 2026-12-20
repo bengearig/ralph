@@ -111,6 +111,13 @@ func (s *Service) GetInitiative(ctx context.Context, id int64) (InitiativeView, 
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindInitiative, id); err != nil {
 		return InitiativeView{}, err
 	}
+	src, ok, err := s.GetSource(ctx, id)
+	if err != nil {
+		return InitiativeView{}, err
+	}
+	if ok {
+		v.Source = &src
+	}
 	return v, nil
 }
 
@@ -121,10 +128,17 @@ func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]Init
 	if err != nil {
 		return nil, err
 	}
+	sources, err := s.sourceViews(ctx)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]InitiativeView, 0, len(is))
 	cards := s.newCardReader(true)
 	for _, i := range is {
 		v := initiativeView(i)
+		if src, ok := sources[i.ID]; ok {
+			v.Source = &src
+		}
 		if v.Card, err = cards.view(ctx, domain.KindInitiative, i.ID); err != nil {
 			return nil, err
 		}

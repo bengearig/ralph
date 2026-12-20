@@ -191,3 +191,79 @@ func TestSourceCheckWithoutProviderNamesSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceRefreshOutput(t *testing.T) {
+	t.Parallel()
+	e, b, fk := sourceEnv(t, 12)
+	driftIssue(fk, 12)
+	if _, err := e.runWith(b, "source", "check", "I-1"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.runWith(b, "source", "refresh", "I-1")
+	want := "I-1 owner/repo#12: brief replaced with the issue's current text; the previous brief is kept as D-1\n"
+	if err != nil || out != want {
+		t.Fatalf("refresh: %q, %v; want %q", out, err, want)
+	}
+	show := e.mustRun("initiative", "show", "I-1", "--json")
+	if !strings.Contains(show, "Changed.") || strings.Contains(show, `"drift":true`) {
+		t.Errorf("initiative = %s, want the new brief and no drift", show)
+	}
+	out, err = e.runWith(b, "source", "check", "I-1")
+	if err != nil || out != "I-1 owner/repo#12: no drift\n" {
+		t.Fatalf("check after refresh: %q, %v", out, err)
+	}
+}
+
+func TestSourceRefreshJSON(t *testing.T) {
+	t.Parallel()
+	e, b, fk := sourceEnv(t, 12)
+	driftIssue(fk, 12)
+	out, err := e.runWith(b, "source", "refresh", "I-1", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		service.SourceView
+		PreviousBrief string `json:"previous_brief"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("invalid JSON %q: %v", out, err)
+	}
+	if got.PreviousBrief != "D-1" || got.Namespace != "owner" || got.Number != 12 || got.Drift || !got.CheckedAt.Equal(sourceClock) {
+		t.Errorf("result = %+v", got)
+	}
+}
+
+func TestInitiativeShowPrintsSourceAndDrift(t *testing.T) {
+	t.Parallel()
+	e, b, fk := sourceEnv(t, 12)
+	e.mustRun("initiative", "create", "Plain")
+
+	show := func(id string) string {
+		t.Helper()
+		out, err := e.runWith(b, "initiative", "show", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	source := "source: owner/repo#12 https://github.com/owner/repo/issues/12 (checked 2026-12-20T10:00:00Z)\n"
+	if _, err := e.runWith(b, "source", "check", "I-1"); err != nil {
+		t.Fatal(err)
+	}
+	out := show("I-1")
+	if !strings.Contains(out, source) || strings.Contains(out, "drift:") {
+		t.Errorf("unflagged show = %q", out)
+	}
+	driftIssue(fk, 12)
+	if _, err := e.runWith(b, "source", "check", "I-1"); err != nil {
+		t.Fatal(err)
+	}
+	drift := "drift: flagged since 2026-12-20T10:00:00Z; run `ralph source accept I-1` or `ralph source refresh I-1`\n"
+	if out := show("I-1"); !strings.Contains(out, source+drift) {
+		t.Errorf("flagged show = %q, want %q", out, source+drift)
+	}
+	if out := show("I-2"); strings.Contains(out, "source:") || strings.Contains(out, "drift:") {
+		t.Errorf("show without source = %q", out)
+	}
+}
