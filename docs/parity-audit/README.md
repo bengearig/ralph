@@ -1,6 +1,6 @@
 # Parity audit
 
-Compares the proof of concept (PoC) with the new build and records every difference, as decided in 'Parity audit conventions' (D-54). The audit covers the CLI commands and flags ([cli.md](cli.md)) the JSON output shapes ([json.md](json.md)), and the MCP tools, prompts and harness integration ([mcp.md](mcp.md)); the other areas are added by later audit tasks.
+Compares the proof of concept (PoC) with the new build and records every difference, as decided in 'Parity audit conventions' (D-54). The audit covers the CLI commands and flags ([cli.md](cli.md)), the JSON output shapes ([json.md](json.md)), the MCP tools, prompts and harness integration ([mcp.md](mcp.md)), and the configuration keys, defaults, validation rules, environment variables and layers ([config.md](config.md), with the renamed keys in [config-map.json](config-map.json)).
 
 ## Versions compared
 
@@ -25,6 +25,8 @@ go run ./tools/parity cli --binary "$T/ralph-next" --out "$T/new.json"
 go run ./tools/parity diff --poc "$T/poc.json" --new "$T/new.json"
 go run ./tools/parity diff --check docs/parity-audit/cli.md --poc "$T/poc.json" --new "$T/new.json"
 ```
+
+The configuration inventories, their diff and the check are in the 'Method' section of [config.md](config.md).
 
 The `diff` without `--check` prints the table that cli.md records with its Status and Reference columns filled.
 

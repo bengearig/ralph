@@ -217,7 +217,7 @@ func checkDocuments(rows []row, docs map[string]string, final bool) []string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		lines := found[k]
-		if !current[k] {
+		if !current[k] && !hasManualPrefix(k) {
 			problems = append(problems, fmt.Sprintf("%s: stale: not a current row", k))
 			continue
 		}
@@ -234,6 +234,19 @@ func checkDocuments(rows []row, docs map[string]string, final bool) []string {
 	}
 	sort.Strings(problems)
 	return problems
+}
+
+// manualPrefixes mark rows that machines cannot extract; a document may
+// record them without the diff producing them.
+var manualPrefixes = []string{"config-validate:", "config-env:", "config-layer:"}
+
+func hasManualPrefix(key string) bool {
+	for _, p := range manualPrefixes {
+		if strings.HasPrefix(key, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func checkStatus(l docLine, final bool) string {

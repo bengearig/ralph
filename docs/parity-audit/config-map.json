@@ -1,0 +1,7 @@
+{
+  "config:loop.branch_template": "config:git.branch_template",
+  "config:loop.commit_template": "config:git.commit_template",
+  "config:loop.commit_trailer": "config:git.commit_trailer",
+  "config:pr.remote": "config:git.remote",
+  "config:pr.stale_base": "config:git.stale_base"
+}
