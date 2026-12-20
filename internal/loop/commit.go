@@ -11,6 +11,8 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 )
 
+const cardTrailerKey = "Card"
+
 // commitTask commits a finished task's changes and records the commit. It
 // returns "" when nothing was committed, because per-task commits are off or
 // the task changed no files. A failure is reported and returned, and nothing
@@ -19,8 +21,9 @@ func commitTask(ctx context.Context, r branchRun, task service.TaskView) (string
 	if !r.cfg.Loop.CommitPerTask {
 		return "", nil
 	}
+	taskRef := gitnaming.LookupTask(ctx, r.svc, gitnaming.TaskRef{ID: task.ID, Title: task.Title})
 	msg, err := gitnaming.CommitMessage(r.cfg.Git.CommitTemplate,
-		gitnaming.TaskRef{ID: task.ID, Title: task.Title},
+		taskRef,
 		gitnaming.Ref{ID: r.plan.Initiative.ID, Slug: r.plan.Initiative.Slug, Title: r.plan.Initiative.Title},
 		gitnaming.Ref{ID: r.plan.Milestone.ID, Slug: r.plan.Milestone.Slug, Title: r.plan.Milestone.Title})
 	if err != nil {
@@ -29,6 +32,9 @@ func commitTask(ctx context.Context, r branchRun, task service.TaskView) (string
 	var trailers []string
 	if r.cfg.Git.CommitTrailer {
 		trailers = append(trailers, drift.TrailerKey+": "+task.ID)
+	}
+	if r.cfg.Git.CommitCardTrailer && taskRef.CardKey != "" {
+		trailers = append(trailers, cardTrailerKey+": "+taskRef.CardKey)
 	}
 	hash, committed, err := r.repo.CommitAll(ctx, msg, trailers...)
 	if err != nil {

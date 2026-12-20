@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/embed/ollama"
@@ -23,6 +24,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 )
@@ -41,6 +43,9 @@ type app struct {
 	notifiers  []notifier.Notifier
 	// sender posts webhooks; tests replace it.
 	sender *webhook.Sender
+	// cardProvider builds the task manager provider on its first use; tests
+	// replace it.
+	cardProvider func() (taskmanager.Provider, error)
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -134,6 +139,8 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		LoopGuard:      looplock.NewGuard(looplock.Path(projectDir)),
 		Index:          idx,
 		SearchLimit:    cfg.Search.Limit,
+		CardProvider:   cardProviderName(cfg),
+		CardKinds:      cfg.TaskManager.CardKinds,
 	})
 	if err != nil {
 		return nil, err
@@ -168,11 +175,27 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	return a, nil
 }
 
+// cardProviderName is the configured task manager provider, empty for none.
+func cardProviderName(cfg *config.Config) string {
+	if cfg.TaskManager.Provider == config.TaskManagerNone {
+		return ""
+	}
+	return cfg.TaskManager.Provider
+}
+
 // appOption adjusts an app before its processor is built.
 type appOption func(*app)
 
 func withNotifiers(ns []notifier.Notifier) appOption {
 	return func(a *app) { a.notifiers = ns }
+}
+
+func withCardProvider(f func() (taskmanager.Provider, error)) appOption {
+	return func(a *app) {
+		if f != nil {
+			a.cardProvider = f
+		}
+	}
 }
 
 func withSender(s *webhook.Sender) appOption {
@@ -194,7 +217,40 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]notifier.Notifier{hooks}, a.notifiers...), nil
+	list := []notifier.Notifier{hooks}
+	if a.cfg.TaskManager.Provider != config.TaskManagerNone {
+		provider := a.cardProvider
+		if provider == nil {
+			provider = a.newCardProvider
+		}
+		cn, err := cards.New(cards.Notifier{
+			Store:        a.st,
+			Source:       a.svc,
+			ProviderName: a.cfg.TaskManager.Provider,
+			Provider:     provider,
+			Config:       a.cfg.TaskManager,
+		})
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, cn)
+	}
+	return append(list, a.notifiers...), nil
+}
+
+// newCardProvider builds and validates the configured task manager provider.
+func (a *app) newCardProvider() (taskmanager.Provider, error) {
+	p, err := taskmanager.New(a.cfg, a.lookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, errors.New("no task manager provider is configured")
+	}
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // lookupEnv looks a name up in the runtime's environment, the last entry winning.
@@ -212,7 +268,7 @@ func (a *app) Close() error { return a.st.Close() }
 
 // withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
 func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
-	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender))
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider))
 	if err != nil {
 		return err
 	}

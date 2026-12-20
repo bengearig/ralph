@@ -1,10 +1,14 @@
 package gitnaming
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/domain"
 )
 
 var (
@@ -120,5 +124,158 @@ func TestSubjects(t *testing.T) {
 	}
 	if got := failing(task); got != nil {
 		t.Errorf("failing template = %q, want nil", got)
+	}
+}
+
+func keyed(r Ref, key string) Ref { r.CardKey = key; return r }
+
+func TestDefaultTemplatesUnchanged(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"", "ABC-1"} {
+		branch, err := BranchName(defaultBranch, keyed(sso, key), keyed(login, key))
+		if err != nil || branch != "ralph/login" {
+			t.Errorf("key %q: branch = %q, %v", key, branch, err)
+		}
+		tk := task
+		tk.CardKey = key
+		msg, err := CommitMessage("{{.Task.ID}}: {{.Task.Title}}", tk, keyed(sso, key), keyed(login, key))
+		if err != nil || msg != "T-3: Add route" {
+			t.Errorf("key %q: message = %q, %v", key, msg, err)
+		}
+	}
+	odd := TaskRef{ID: "T-3", Title: "- [] (x)"}
+	if msg, _ := CommitMessage("{{.Task.ID}}: {{.Task.Title}}", odd, sso, login); msg != "T-3: - [] (x)" {
+		t.Errorf("a template without a key was altered: %q", msg)
+	}
+}
+
+func TestBranchWithKeyFields(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		tmpl, withKey, without string
+	}{
+		{"{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", "ABC-12-login", "login"},
+		{"{{.Initiative.CardKey}}/{{.Milestone.Slug}}", "ABC-12/login", "login"},
+		{"{{.Milestone.CardKey}}_{{.Milestone.Slug}}", "ABC-12_login", "login"},
+		{"x/{{.Milestone.CardKey}}.{{.Milestone.Slug}}", "x/ABC-12.login", "x/login"},
+		{"{{.Milestone.CardKey}}--{{.Milestone.Slug}}", "ABC-12--login", "login"},
+	}
+	for _, tc := range tests {
+		got, err := BranchName(tc.tmpl, keyed(sso, "ABC-12"), keyed(login, "ABC-12"))
+		if err != nil || got != tc.withKey {
+			t.Errorf("%q with a key = %q, %v; want %q", tc.tmpl, got, err, tc.withKey)
+		}
+		got, err = BranchName(tc.tmpl, sso, login)
+		if err != nil || got != tc.without {
+			t.Errorf("%q without a key = %q, %v; want %q", tc.tmpl, got, err, tc.without)
+		}
+	}
+}
+
+func TestBranchInvalidWithKeyFallsBackToEmptyKeys(t *testing.T) {
+	t.Parallel()
+	got, err := BranchName("{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", sso, keyed(login, "A B"))
+	if err != nil || got != "login" {
+		t.Errorf("= %q, %v; want login", got, err)
+	}
+	if _, err := BranchName("{{.Milestone.CardKey}}~", sso, keyed(login, "ABC-1")); err == nil || !strings.Contains(err.Error(), "git.branch_template") {
+		t.Errorf("invalid even without keys: err = %v", err)
+	}
+	if _, err := BranchName("a b/{{.Milestone.Slug}}", sso, login); err == nil {
+		t.Error("a template without a key must still fail validation")
+	}
+}
+
+func TestRecordedBranchWins(t *testing.T) {
+	t.Parallel()
+	got, err := MilestoneBranch("{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", sso, keyed(login, "ABC-12"), "ralph/login")
+	if err != nil || got != "ralph/login" {
+		t.Errorf("MilestoneBranch = %q, %v", got, err)
+	}
+	l := fakeKeys{"M-2": "ABC-12"}
+	got, err = LookupMilestoneBranch(t.Context(), l, "{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", sso, login, "ralph/login")
+	if err != nil || got != "ralph/login" {
+		t.Errorf("LookupMilestoneBranch = %q, %v", got, err)
+	}
+	got, err = LookupMilestoneBranch(t.Context(), l, "{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", sso, login, "")
+	if err != nil || got != "ABC-12-login" {
+		t.Errorf("without a recorded branch = %q, %v", got, err)
+	}
+}
+
+type fakeKeys map[string]string
+
+func (f fakeKeys) CardKey(_ context.Context, kind domain.Kind, id int64) (string, error) {
+	if f["error"] != "" {
+		return "", errors.New(f["error"])
+	}
+	return f[domain.FormatID(kind, id)], nil
+}
+
+func TestLookupFailureGivesEmptyKeys(t *testing.T) {
+	t.Parallel()
+	got, err := LookupMilestoneBranch(t.Context(), fakeKeys{"error": "boom"}, "{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", sso, login, "")
+	if err != nil || got != "login" {
+		t.Errorf("= %q, %v; want login", got, err)
+	}
+	if got := LookupTask(t.Context(), fakeKeys{"error": "boom"}, task); got.CardKey != "" {
+		t.Errorf("task key = %q", got.CardKey)
+	}
+	if got := LookupTask(t.Context(), fakeKeys{"T-3": "ABC-5"}, task); got.CardKey != "ABC-5" {
+		t.Errorf("task key = %q", got.CardKey)
+	}
+	if got := LookupTask(t.Context(), nil, task); got.CardKey != "" {
+		t.Errorf("task key without a lookup = %q", got.CardKey)
+	}
+}
+
+func TestCommitWithKeyFields(t *testing.T) {
+	t.Parallel()
+	with, without := task, task
+	with.CardKey = "ABC-12"
+	const prefixed = "{{.Task.CardKeyPrefix}}{{.Task.ID}}: {{.Task.Title}}"
+	if got, err := CommitMessage(prefixed, with, sso, login); err != nil || got != "[ABC-12] T-3: Add route" {
+		t.Errorf("with a key = %q, %v", got, err)
+	}
+	if got, err := CommitMessage(prefixed, without, sso, login); err != nil || got != "T-3: Add route" {
+		t.Errorf("without a key = %q, %v", got, err)
+	}
+	tests := []struct{ tmpl, want string }{
+		{"[{{.Task.CardKey}}] {{.Task.ID}}", "T-3"},
+		{"({{.Task.CardKey}}) - {{.Task.ID}}", "T-3"},
+		{"{{.Task.CardKey}}: {{.Task.ID}}\n\nbody [] stays", "T-3\n\nbody [] stays"},
+		{"{{.Task.CardKey}}  {{.Task.ID}}   {{.Task.Title}}", "T-3 Add route"},
+		{"{{.Task.CardKey}}", "T-3: Add route"},
+	}
+	for _, tc := range tests {
+		if got, err := CommitMessage(tc.tmpl, without, sso, login); err != nil || got != tc.want {
+			t.Errorf("%q = %q, %v; want %q", tc.tmpl, got, err, tc.want)
+		}
+	}
+	if got := CommitSubject("[{{.Task.CardKey}}] {{.Task.ID}}", with, sso, login); got != "[ABC-12] T-3" {
+		t.Errorf("subject = %q", got)
+	}
+}
+
+func TestSubjectsTriesWithAndWithoutKey(t *testing.T) {
+	t.Parallel()
+	subjects, err := Subjects("{{.Task.CardKeyPrefix}}{{.Task.ID}}: {{.Task.Title}}", sso, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := task
+	with.CardKey = "ABC-12"
+	if got, want := subjects(with), []string{"[ABC-12] T-3: Add route", "T-3: Add route"}; !slices.Equal(got, want) {
+		t.Errorf("with a key = %q, want %q", got, want)
+	}
+	if got, want := subjects(task), []string{"T-3: Add route"}; !slices.Equal(got, want) {
+		t.Errorf("without a key = %q, want %q", got, want)
+	}
+	plain, err := Subjects("{{.Task.ID}}: {{.Task.Title}}", sso, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := plain(with), []string{"T-3: Add route"}; !slices.Equal(got, want) {
+		t.Errorf("a template without a key = %q, want %q", got, want)
 	}
 }

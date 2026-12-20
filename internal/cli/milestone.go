@@ -104,7 +104,9 @@ func (b *builder) milestoneListCommand() *cobra.Command {
 					}
 					return views, err
 				}
-				return runList(ctx, a, lw, scope, fetch, writeMilestoneTable)
+				return runList(ctx, a, lw, scope, fetch, func(w io.Writer, views []service.MilestoneView) error {
+					return writeMilestoneTable(w, views, a.cardColumn())
+				})
 			})
 		},
 	}
@@ -174,6 +176,9 @@ func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, er
 
 func renderMilestone(w io.Writer, d milestoneDetail) error {
 	if err := writeKeyValues(w, milestonePairs(d.MilestoneView, d.deps)); err != nil {
+		return err
+	}
+	if err := writeCardLine(w, d.Card); err != nil {
 		return err
 	}
 	if d.Description != "" {
@@ -336,10 +341,16 @@ func (a *app) writeMilestone(v service.MilestoneView) error {
 	return writeKeyValues(a.rt.Out, milestonePairs(v, nil))
 }
 
-func writeMilestoneTable(w io.Writer, views []service.MilestoneView) error {
+func writeMilestoneTable(w io.Writer, views []service.MilestoneView, card bool) error {
 	rows := make([][]string, len(views))
+	cards := make([]*service.CardView, len(views))
 	for i, v := range views {
+		cards[i] = v.Card
 		rows[i] = []string{v.ID, v.InitiativeID, fmt.Sprint(v.Position), v.Status, strings.Join(v.DependsOn, ","), v.Title}
 	}
-	return writeTable(w, []string{"ID", "INITIATIVE", "POS", "STATUS", "DEPENDS ON", "TITLE"}, rows)
+	header := []string{"ID", "INITIATIVE", "POS", "STATUS", "DEPENDS ON", "TITLE"}
+	if card {
+		header, rows = withCardColumn(header, rows, cards)
+	}
+	return writeTable(w, header, rows)
 }

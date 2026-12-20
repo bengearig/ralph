@@ -89,7 +89,14 @@ func (s *Service) GetMilestone(ctx context.Context, id int64) (MilestoneView, er
 	if err != nil {
 		return MilestoneView{}, err
 	}
-	return s.milestoneViewOf(ctx, m, !i.ArchivedAt.IsZero())
+	v, err := s.milestoneViewOf(ctx, m, !i.ArchivedAt.IsZero())
+	if err != nil {
+		return MilestoneView{}, err
+	}
+	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindMilestone, id); err != nil {
+		return MilestoneView{}, err
+	}
+	return v, nil
 }
 
 // ListMilestones returns milestones ordered by initiative, position, then ID.
@@ -122,6 +129,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 		return nil, err
 	}
 	views := make([]MilestoneView, 0, len(ms))
+	cards := s.newCardReader(true)
 	for _, m := range ms {
 		tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, MilestoneID: m.ID})
 		if err != nil {
@@ -129,6 +137,9 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 		}
 		v := milestoneView(m, tasks, archived[m.InitiativeID])
 		v.DependsOn = formatDependsOn(deps[m.ID])
+		if v.Card, err = cards.view(ctx, domain.KindMilestone, m.ID); err != nil {
+			return nil, err
+		}
 		views = append(views, v)
 	}
 	return views, nil

@@ -98,7 +98,11 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 	if err != nil {
 		return TaskView{}, err
 	}
-	return taskView(t, notes, !i.ArchivedAt.IsZero()), nil
+	v := taskView(t, notes, !i.ArchivedAt.IsZero())
+	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
+		return TaskView{}, err
+	}
+	return v, nil
 }
 
 // ListTasks returns tasks without notes in loop order: by initiative, milestone
@@ -130,8 +134,13 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 		return nil, err
 	}
 	views := make([]TaskView, 0, len(tasks))
+	cards := s.newCardReader(true)
 	for _, t := range tasks {
-		views = append(views, taskView(t, nil, archived[t.MilestoneID]))
+		v := taskView(t, nil, archived[t.MilestoneID])
+		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
+			return nil, err
+		}
+		views = append(views, v)
 	}
 	return views, nil
 }

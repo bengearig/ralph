@@ -23,6 +23,8 @@ type Service struct {
 	index          *search.Index
 	searchLimit    int
 	now            func() time.Time
+	cardProvider   string
+	cardKinds      map[domain.Kind]bool
 	// inTx is set on a Service bound to a transaction.
 	inTx bool
 }
@@ -46,6 +48,11 @@ type Options struct {
 	SearchLimit int
 	// Now is the clock for index inbox times; nil means time.Now.
 	Now func() time.Time
+	// CardProvider names the configured task manager provider; empty means
+	// none, and no card is shown.
+	CardProvider string
+	// CardKinds lists the kinds that get a card.
+	CardKinds []string
 }
 
 // New returns a Service for opts.ProjectID. It returns an error wrapping
@@ -62,6 +69,10 @@ func New(st store.Store, opts Options) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
+	cardKinds := make(map[domain.Kind]bool, len(opts.CardKinds))
+	for _, k := range opts.CardKinds {
+		cardKinds[domain.Kind(k)] = true
+	}
 	return &Service{
 		store:          st,
 		log:            log,
@@ -71,6 +82,8 @@ func New(st store.Store, opts Options) (*Service, error) {
 		index:          opts.Index,
 		searchLimit:    opts.SearchLimit,
 		now:            now,
+		cardProvider:   opts.CardProvider,
+		cardKinds:      cardKinds,
 	}, nil
 }
 

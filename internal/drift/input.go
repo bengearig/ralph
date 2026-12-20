@@ -48,7 +48,7 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 	}
 	iRef := gitnaming.Ref{ID: domain.FormatID(domain.KindInitiative, initiative.ID), Slug: initiative.Slug, Title: initiative.Title}
 	mRef := gitnaming.Ref{ID: view.ID, Slug: m.Slug, Title: m.Title}
-	branch, err := gitnaming.BranchName(cfg.Git.BranchTemplate, iRef, mRef)
+	branch, err := gitnaming.LookupMilestoneBranch(ctx, svc, cfg.Git.BranchTemplate, iRef, mRef, "")
 	if err != nil {
 		return Input{}, err
 	}
@@ -64,7 +64,7 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 		Remote:         cfg.Git.Remote,
 		TemplateBranch: branch,
 		Subjects: func(t service.TaskView) []string {
-			return subjects(gitnaming.TaskRef{ID: t.ID, Title: t.Title})
+			return subjects(gitnaming.LookupTask(ctx, svc, gitnaming.TaskRef{ID: t.ID, Title: t.Title}))
 		},
 	}, nil
 }

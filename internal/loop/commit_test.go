@@ -9,6 +9,8 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 // taskView creates an IN_PROGRESS task and returns it.
@@ -260,4 +262,73 @@ func TestRecordsHeadAfterUnfinishedIteration(t *testing.T) {
 	if _, _, head := b.milestone(t); head != b.rev(t, "HEAD") {
 		t.Errorf("head = %q, want %q", head, b.rev(t, "HEAD"))
 	}
+}
+
+func TestCommitUsesCardKeyAndTrailer(t *testing.T) {
+	t.Parallel()
+	const provider = "fake"
+	setup := func(t *testing.T, key string) (*branchEnv, service.TaskView) {
+		t.Helper()
+		b := newBranchEnv(t)
+		p, err := store.EnsureImplicitProject(t.Context(), b.st, "Demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.svc, err = service.New(b.st, service.Options{ProjectID: p.Project.ID, CardProvider: provider})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.cfg.Git.CommitTemplate = "{{.Task.CardKeyPrefix}}{{.Task.ID}}: {{.Task.Title}}"
+		b.cfg.Git.CommitCardTrailer = true
+		tv := b.taskView(t, "add login")
+		if key != "" {
+			rec := taskmanager.Record{Kind: domain.KindTask, EntityID: mustTaskID(t, tv), Provider: provider, Key: key}
+			if err := b.st.SaveCard(t.Context(), rec); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.write(t, "login.go", "package login\n")
+		return b, tv
+	}
+
+	t.Run("with a card", func(t *testing.T) {
+		t.Parallel()
+		b, tv := setup(t, "ABC-12")
+		if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+			t.Fatal(err)
+		}
+		if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "[ABC-12] T-1: add login" {
+			t.Errorf("subject = %q", subject)
+		}
+		body := gitCmd(t, b.dir, "log", "-1", "--format=%b")
+		if want := "Ralph-Task: T-1\nCard: ABC-12"; !strings.Contains(body, want) {
+			t.Errorf("body = %q, want %q", body, want)
+		}
+	})
+
+	t.Run("trailer off", func(t *testing.T) {
+		t.Parallel()
+		b, tv := setup(t, "ABC-12")
+		b.cfg.Git.CommitCardTrailer = false
+		if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+			t.Fatal(err)
+		}
+		if body := gitCmd(t, b.dir, "log", "-1", "--format=%B"); strings.Contains(body, "Card:") {
+			t.Errorf("message = %q, want no Card trailer", body)
+		}
+	})
+
+	t.Run("without a card", func(t *testing.T) {
+		t.Parallel()
+		b, tv := setup(t, "")
+		if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+			t.Fatal(err)
+		}
+		if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "T-1: add login" {
+			t.Errorf("subject = %q", subject)
+		}
+		if body := gitCmd(t, b.dir, "log", "-1", "--format=%B"); strings.Contains(body, "Card:") || !strings.Contains(body, "Ralph-Task: T-1") {
+			t.Errorf("message = %q, want the Ralph-Task trailer only", body)
+		}
+	})
 }

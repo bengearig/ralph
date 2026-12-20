@@ -106,8 +106,9 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		CommitTrailer:  cfg.Git.CommitTrailer,
 		Warnings:       warnings,
 	}
-	plan.Branch, err = gitnaming.MilestoneBranch(cfg.Git.BranchTemplate,
-		gitnaming.Ref(plan.Initiative), gitnaming.Ref(plan.Milestone), m.Branch)
+	plan.Branch, err = gitnaming.LookupMilestoneBranch(ctx, p.Service, cfg.Git.BranchTemplate,
+		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
+		gitnaming.Ref{ID: m.ID, Slug: m.Slug, Title: m.Title}, m.Branch)
 	if err != nil {
 		return Plan{}, err
 	}

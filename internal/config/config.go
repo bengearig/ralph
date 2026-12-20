@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 	"time"
 	"unicode"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 )
 
@@ -58,6 +60,12 @@ const (
 	PRBitbucketCloud = "bitbucket_cloud"
 )
 
+// Values of task_manager.provider.
+const (
+	TaskManagerNone = "none"
+	TaskManagerJira = "jira"
+)
+
 // Values of pr.bitbucket_cloud.auth.
 const (
 	BitbucketAuthBasic  = "basic"
@@ -74,6 +82,7 @@ var (
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 	prProviders        = []string{PRGitHub, PRBitbucketCloud}
+	taskManagers       = []string{TaskManagerNone, TaskManagerJira}
 	bitbucketAuths     = []string{BitbucketAuthBasic, BitbucketAuthBearer}
 	uiProgresses       = []string{UIProgressAuto, UIProgressNever}
 )
@@ -87,6 +96,9 @@ type Config struct {
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Git     GitConfig     `koanf:"git" json:"git"`
 	PR      PRConfig      `koanf:"pr" json:"pr"`
+
+	TaskManager TaskManagerConfig `koanf:"task_manager" json:"task_manager"`
+
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
 	Steps   StepSettings  `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
@@ -101,11 +113,12 @@ type Config struct {
 
 // GitConfig controls how ralph names branches and commits and talks to git.
 type GitConfig struct {
-	BranchTemplate string `koanf:"branch_template" json:"branch_template"`
-	CommitTemplate string `koanf:"commit_template" json:"commit_template"`
-	CommitTrailer  bool   `koanf:"commit_trailer" json:"commit_trailer"`
-	Remote         string `koanf:"remote" json:"remote"`
-	StaleBase      string `koanf:"stale_base" json:"stale_base"`
+	BranchTemplate    string `koanf:"branch_template" json:"branch_template"`
+	CommitTemplate    string `koanf:"commit_template" json:"commit_template"`
+	CommitTrailer     bool   `koanf:"commit_trailer" json:"commit_trailer"`
+	CommitCardTrailer bool   `koanf:"commit_card_trailer" json:"commit_card_trailer"`
+	Remote            string `koanf:"remote" json:"remote"`
+	StaleBase         string `koanf:"stale_base" json:"stale_base"`
 }
 
 // PRConfig controls opening pull requests.
@@ -115,6 +128,146 @@ type PRConfig struct {
 	Timeout        time.Duration        `koanf:"timeout" json:"timeout"`
 	GitHub         GitHubConfig         `koanf:"github" json:"github"`
 	BitbucketCloud BitbucketCloudConfig `koanf:"bitbucket_cloud" json:"bitbucket_cloud"`
+}
+
+// TaskManagerConfig selects the task tracker that mirrors ralph's plan.
+type TaskManagerConfig struct {
+	Provider  string        `koanf:"provider" json:"provider"`
+	Timeout   time.Duration `koanf:"timeout" json:"timeout"`
+	CardKinds []string      `koanf:"card_kinds" json:"card_kinds"`
+	Jira      JiraConfig    `koanf:"jira" json:"jira"`
+}
+
+// JiraConfig locates the Jira Cloud project and names the credential
+// variables.
+type JiraConfig struct {
+	BaseURL    string         `koanf:"base_url" json:"base_url"`
+	ProjectKey string         `koanf:"project_key" json:"project_key"`
+	EmailEnv   string         `koanf:"email_env" json:"email_env"`
+	TokenEnv   string         `koanf:"token_env" json:"token_env"`
+	IssueTypes JiraIssueTypes `koanf:"issue_types" json:"issue_types"`
+	Labels     []string       `koanf:"labels" json:"labels"`
+
+	// StatusMap maps a ralph status to the Jira status names to move a card
+	// through, in order. An empty list leaves cards where they are.
+	StatusMap      map[string][]string `koanf:"status_map" json:"status_map"`
+	CanceledStatus string              `koanf:"canceled_status" json:"canceled_status"`
+
+	// OriginalEstimate is the placeholder given to a card with no estimate
+	// before it moves, per kind. Empty sets nothing.
+	OriginalEstimate JiraOriginalEstimate `koanf:"original_estimate" json:"original_estimate"`
+}
+
+// JiraOriginalEstimate holds a Jira duration for each kind of card.
+type JiraOriginalEstimate struct {
+	Initiative string `koanf:"initiative" json:"initiative"`
+	Milestone  string `koanf:"milestone" json:"milestone"`
+	Task       string `koanf:"task" json:"task"`
+}
+
+var jiraDurationRE = regexp.MustCompile(`^[0-9]+[wdhm]( [0-9]+[wdhm])*$`)
+
+// JiraIssueTypes names the Jira issue type used for each kind of card.
+type JiraIssueTypes struct {
+	Initiative string `koanf:"initiative" json:"initiative"`
+	Milestone  string `koanf:"milestone" json:"milestone"`
+	Task       string `koanf:"task" json:"task"`
+}
+
+func (j JiraConfig) validate() []error {
+	var errs []error
+	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	if u, err := url.Parse(j.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		bad("task_manager.jira.base_url: %q is not valid; it must be an http or https URL with a host", j.BaseURL)
+	}
+	if strings.TrimSpace(j.ProjectKey) == "" {
+		bad("task_manager.jira.project_key: must not be empty")
+	}
+	if strings.TrimSpace(j.EmailEnv) == "" {
+		bad("task_manager.jira.email_env: must name an environment variable")
+	}
+	if strings.TrimSpace(j.TokenEnv) == "" {
+		bad("task_manager.jira.token_env: must name an environment variable")
+	}
+	for _, it := range []struct{ kind, name string }{{"initiative", j.IssueTypes.Initiative}, {"milestone", j.IssueTypes.Milestone}, {"task", j.IssueTypes.Task}} {
+		if strings.TrimSpace(it.name) == "" {
+			bad("task_manager.jira.issue_types.%s: must not be empty", it.kind)
+		}
+	}
+	for _, l := range j.Labels {
+		if l == "" || strings.IndexFunc(l, unicode.IsSpace) >= 0 {
+			bad("task_manager.jira.labels: %q is not valid; a label must be non-empty and contain no whitespace", l)
+		}
+	}
+	for _, e := range []struct{ kind, value string }{{"initiative", j.OriginalEstimate.Initiative}, {"milestone", j.OriginalEstimate.Milestone}, {"task", j.OriginalEstimate.Task}} {
+		if e.value != "" && !jiraDurationRE.MatchString(e.value) {
+			bad("task_manager.jira.original_estimate.%s: %q is not a Jira duration such as 5m, 2h, or 1d 4h", e.kind, e.value)
+		}
+	}
+	return append(errs, j.validateStatusMap()...)
+}
+
+// statusMapKey is the settings key under which status_map entries sit.
+const statusMapKey = "task_manager.jira.status_map"
+
+func (j JiraConfig) validateStatusMap() []error {
+	var errs []error
+	keys := make([]string, 0, len(j.StatusMap))
+	for k := range j.StatusMap {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		switch s := domain.Status(k); {
+		case s == domain.StatusCancelled:
+			errs = append(errs, fmt.Errorf("%s: %s is not a valid key; set task_manager.jira.canceled_status for cancelled work", statusMapKey, k))
+			continue
+		case !s.Valid():
+			errs = append(errs, fmt.Errorf("%s: %q is not a valid key; allowed keys: PROPOSED, TODO, IN_PROGRESS, BLOCKED, DONE", statusMapKey, k))
+			continue
+		}
+		names := j.StatusMap[k]
+		blank := 0
+		for _, n := range names {
+			if strings.TrimSpace(n) == "" {
+				blank++
+			}
+		}
+		if blank > 0 && blank < len(names) {
+			errs = append(errs, fmt.Errorf("%s.%s: every status name must be non-empty; use an empty value to stop %s from moving cards", statusMapKey, k, k))
+		}
+	}
+	return errs
+}
+
+// HasCardKind reports whether resources of the kind get a card.
+func (c TaskManagerConfig) HasCardKind(kind string) bool {
+	return slices.Contains(c.CardKinds, kind)
+}
+
+// cardKindParents maps each kind that may get a card to the kind whose card it
+// needs; initiatives have none.
+var cardKindParents = map[string]string{"initiative": "", "milestone": "initiative", "task": "milestone"}
+
+func (c TaskManagerConfig) validateCardKinds() []error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, k := range c.CardKinds {
+		_, known := cardKindParents[k]
+		switch {
+		case !known:
+			errs = append(errs, fmt.Errorf("task_manager.card_kinds: %q is not valid; allowed values: initiative, milestone, task", k))
+		case seen[k]:
+			errs = append(errs, fmt.Errorf("task_manager.card_kinds: %s is listed more than once", k))
+		}
+		seen[k] = true
+	}
+	for _, k := range []string{"milestone", "task"} {
+		if seen[k] && !seen[cardKindParents[k]] {
+			errs = append(errs, fmt.Errorf("task_manager.card_kinds: %s needs %s to be listed too", k, cardKindParents[k]))
+		}
+	}
+	return errs
 }
 
 // GitHubConfig locates the GitHub repository and names the token variable.
@@ -332,6 +485,14 @@ func (c *Config) Validate() error {
 	}
 	check("git.stale_base", c.Git.StaleBase, staleBases)
 	errs = append(errs, c.PR.validate()...)
+	check("task_manager.provider", c.TaskManager.Provider, taskManagers)
+	if c.TaskManager.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))
+	}
+	errs = append(errs, c.TaskManager.validateCardKinds()...)
+	if c.TaskManager.Provider == TaskManagerJira {
+		errs = append(errs, c.TaskManager.Jira.validate()...)
+	}
 	if c.Embeddings.Chunk.MaxChars < minChunkChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
 	}
