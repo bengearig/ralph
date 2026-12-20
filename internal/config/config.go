@@ -40,6 +40,9 @@ const (
 	StepLoop Step = "loop"
 )
 
+// Steps returns the configurable steps in order.
+func Steps() []Step { return []Step{StepLoop} }
+
 // Values of git.stale_base.
 const (
 	StaleBaseRefuse = "refuse"
@@ -80,7 +83,7 @@ type Config struct {
 	Git     GitConfig     `koanf:"git" json:"git"`
 	PR      PRConfig      `koanf:"pr" json:"pr"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
-	Steps   Steps         `koanf:"steps" json:"steps"`
+	Steps   StepSettings  `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
 	Import  ImportConfig  `koanf:"import" json:"import"`
 	UI      UIConfig      `koanf:"ui" json:"ui"`
@@ -149,8 +152,8 @@ type ClaudeCodeConfig struct {
 	ExtraArgs      []string `koanf:"extra_args" json:"extra_args"`
 }
 
-// Steps holds the per-step harness and model overrides.
-type Steps struct {
+// StepSettings holds the per-step harness and model overrides.
+type StepSettings struct {
 	Loop StepConfig `koanf:"loop" json:"loop"`
 }
 
@@ -162,7 +165,7 @@ type StepConfig struct {
 }
 
 // Step returns the overrides configured for step.
-func (s Steps) Step(step Step) (StepConfig, error) {
+func (s StepSettings) Step(step Step) (StepConfig, error) {
 	switch step {
 	case StepLoop:
 		return s.Loop, nil

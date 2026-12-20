@@ -177,3 +177,103 @@ func TestLogsGoToStderr(t *testing.T) {
 		t.Errorf("stdout = %q contains a log record", e.out.String())
 	}
 }
+
+func TestConfigSteps(t *testing.T) {
+	t.Parallel()
+	e := newConfigEnv(t)
+	if err := e.run("config", "steps"); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(e.out.String(), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("lines = %q", lines)
+	}
+	if got, want := strings.Fields(lines[0]), []string{"STEP", "HARNESS", "MODEL"}; !slices.Equal(got, want) {
+		t.Errorf("header = %v, want %v", got, want)
+	}
+	if got, want := strings.Fields(lines[1]), []string{"loop", "claude_code", "(harness", "default)"}; !slices.Equal(got, want) {
+		t.Errorf("row = %v, want %v", got, want)
+	}
+
+	type row struct {
+		Step    string  `json:"step"`
+		Harness string  `json:"harness"`
+		Model   *string `json:"model"`
+	}
+	decode := func() []row {
+		t.Helper()
+		if err := e.run("config", "steps", "--json"); err != nil {
+			t.Fatal(err)
+		}
+		var rows []row
+		if err := json.Unmarshal(e.out.Bytes(), &rows); err != nil {
+			t.Fatalf("invalid JSON %q: %v", e.out.String(), err)
+		}
+		if len(rows) != 1 || rows[0].Step != "loop" || rows[0].Harness != "claude_code" {
+			t.Fatalf("rows = %+v", rows)
+		}
+		return rows
+	}
+	if m := decode()[0].Model; m != nil {
+		t.Errorf("model = %q, want absent", *m)
+	}
+
+	e.writeProject(t, "embeddings: {provider: none}\nsteps:\n  loop:\n    model: m1\n")
+	if err := e.run("config", "steps"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(strings.Split(e.out.String(), "\n")[1]); !slices.Equal(got, []string{"loop", "claude_code", "m1"}) {
+		t.Errorf("row = %v", got)
+	}
+	if m := decode()[0].Model; m == nil || *m != "m1" {
+		t.Errorf("model = %v, want m1", m)
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	t.Parallel()
+	e := newConfigEnv(t)
+	if err := e.run("config", "validate"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.out.String(); got != "configuration is valid\n" {
+		t.Errorf("output = %q", got)
+	}
+	if err := e.run("config", "validate", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(e.out.String()); got != `{"valid":true}` {
+		t.Errorf("output = %q", got)
+	}
+
+	for name, tc := range map[string]struct{ content, want string }{
+		"bad value":   {"embeddings: {provider: none}\nlog: {level: loud}\n", "log.level"},
+		"unknown key": {"embeddings: {provider: none}\nbogus_key: 1\n", "unknown setting"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newConfigEnv(t)
+			e.writeProject(t, tc.content)
+			err := e.run("config", "validate")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+			if strings.Contains(e.out.String(), "configuration is valid") {
+				t.Errorf("stdout = %q", e.out.String())
+			}
+		})
+	}
+}
+
+func TestConfigHelp(t *testing.T) {
+	t.Parallel()
+	e := newConfigEnv(t)
+	if err := e.run("config", "--help"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"path", "show", "steps", "validate"} {
+		if !strings.Contains(e.out.String(), "  "+want+" ") {
+			t.Errorf("help %q lacks %q", e.out.String(), want)
+		}
+	}
+}

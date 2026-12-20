@@ -66,7 +66,7 @@ func TestForStep(t *testing.T) {
 
 	cfg := &config.Config{
 		Harness: config.HarnessConfig{Default: "test-forstep-default"},
-		Steps:   config.Steps{Loop: config.StepConfig{Model: "step-model"}},
+		Steps:   config.StepSettings{Loop: config.StepConfig{Model: "step-model"}},
 	}
 	h, res, err := harness.ForStep(cfg, config.StepLoop)
 	if want := (config.StepResolution{Step: config.StepLoop, Harness: "test-forstep-default", Model: "step-model"}); err != nil || res != want || h.Name() != "test-forstep-default" {

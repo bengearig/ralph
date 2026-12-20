@@ -217,3 +217,11 @@ func TestUIProgressValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestSteps(t *testing.T) {
+	t.Parallel()
+	got := Steps()
+	if len(got) != 1 || got[0] != StepLoop {
+		t.Errorf("Steps() = %v, want [loop]", got)
+	}
+}
