@@ -37,6 +37,9 @@ type CardRequest struct {
 	// Status is the ralph status of a task or milestone; empty for an
 	// initiative.
 	Status string
+	// StoreID is the identifier of the store that owns the card; empty for
+	// none.
+	StoreID string
 }
 
 // Hash returns the SHA-256 hex digest of the request's JSON encoding, so every
@@ -49,7 +52,8 @@ func (r CardRequest) Hash() string {
 		Description string      `json:"description"`
 		ParentKey   string      `json:"parent_key"`
 		Status      string      `json:"status"`
-	}{r.Kind, r.ID, r.Title, r.Description, r.ParentKey, r.Status})
+		StoreID     string      `json:"store_id"`
+	}{r.Kind, r.ID, r.Title, r.Description, r.ParentKey, r.Status, r.StoreID})
 	if err != nil {
 		panic("taskmanager: hashing a card request: " + err.Error())
 	}

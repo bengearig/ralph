@@ -27,6 +27,18 @@ type CardSource struct {
 // returns store.ErrNotFound when the resource no longer exists or belongs to
 // another project, and domain.ErrInvalid for a kind that has no card.
 func (s *Service) CardRequest(ctx context.Context, kind domain.Kind, id int64) (CardSource, error) {
+	src, err := s.cardRequest(ctx, kind, id)
+	if err != nil || s.cardProvider == "" {
+		return src, err
+	}
+	src.Request.StoreID, _, err = s.StoreID(ctx, true)
+	if err != nil {
+		return CardSource{}, err
+	}
+	return src, nil
+}
+
+func (s *Service) cardRequest(ctx context.Context, kind domain.Kind, id int64) (CardSource, error) {
 	req := taskmanager.CardRequest{Kind: kind, ID: domain.FormatID(kind, id)}
 	switch kind {
 	case domain.KindInitiative:

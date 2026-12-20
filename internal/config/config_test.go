@@ -613,3 +613,25 @@ func TestOriginalEstimateValidation(t *testing.T) {
 		t.Errorf("provider none: estimates were validated: %v", err)
 	}
 }
+
+func TestStoreIDNormalisedAndValidated(t *testing.T) {
+	t.Parallel()
+	l, err := loadCardKinds(t, "task_manager:\n  provider: none\n  store_id: \"  AB \"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Config.TaskManager.StoreID; got != "ab" {
+		t.Errorf("store_id = %q, want ab", got)
+	}
+	for _, ok := range []string{`""`, "ab", "abcdef", "a1b2"} {
+		if _, err := loadCardKinds(t, "task_manager:\n  provider: none\n  store_id: "+ok+"\n"); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"a", "abcdefg", "a-b"} {
+		_, err := loadCardKinds(t, "task_manager:\n  provider: none\n  store_id: "+bad+"\n")
+		if err == nil || !strings.Contains(err.Error(), "task_manager.store_id") {
+			t.Errorf("%s: err = %v, want one naming task_manager.store_id", bad, err)
+		}
+	}
+}

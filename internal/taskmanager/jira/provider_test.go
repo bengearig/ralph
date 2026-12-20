@@ -367,3 +367,98 @@ func TestUpdateWithoutParentChangeSendsNoParent(t *testing.T) {
 		})
 	}
 }
+
+func storeReq(kind domain.Kind, parent string) taskmanager.CardRequest {
+	r := req(kind, parent)
+	r.StoreID = "ab"
+	return r
+}
+
+func TestSummaryHasStorePrefixWithinLimit(t *testing.T) {
+	t.Parallel()
+	srv := newJiraServer(t)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	if _, err := p.Create(context.Background(), storeReq(domain.KindInitiative, "")); err != nil {
+		t.Fatal(err)
+	}
+	r := storeReq(domain.KindInitiative, "")
+	r.Title = strings.Repeat("é世", 150)
+	if _, err := p.Create(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.requests()
+	if len(reqs) != 2 {
+		t.Fatalf("server saw %d requests, want 2", len(reqs))
+	}
+	if got := fieldsOf(t, reqs[0])["summary"]; got != "[ab] T-3: Title" {
+		t.Errorf("summary = %v", got)
+	}
+	s := fieldsOf(t, reqs[1])["summary"].(string)
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) != 255 || !strings.HasSuffix(s, "…") || !strings.HasPrefix(s, "[ab] T-3: é世") {
+		t.Errorf("summary has %d runes, valid=%v: %q", utf8.RuneCountInString(s), utf8.ValidString(s), s)
+	}
+}
+
+func TestCreateSendsStoreLabelWithConfiguredLabels(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		configured []string
+		want       string
+	}{
+		"added":       {[]string{"ralph", "x"}, `["ralph","x","ralph-store-ab"]`},
+		"no repeat":   {[]string{"ralph-store-ab", "ralph"}, `["ralph-store-ab","ralph"]`},
+		"no labels":   {nil, `["ralph-store-ab"]`},
+		"unstamped":   {[]string{"ralph"}, `["ralph"]`},
+		"store label": {[]string{"ralph-store-ab", "ralph-store-ab"}, `["ralph-store-ab"]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := newJiraServer(t)
+			cfg := testConfig(srv.URL)
+			cfg.Labels = tt.configured
+			p := NewProvider(cfg, 0, goodEnv(), nil)
+			r := storeReq(domain.KindInitiative, "")
+			if name == "unstamped" {
+				r.StoreID = ""
+			}
+			if _, err := p.Create(context.Background(), r); err != nil {
+				t.Fatal(err)
+			}
+			labels, _ := json.Marshal(fieldsOf(t, srv.only(t))["labels"])
+			if string(labels) != tt.want {
+				t.Errorf("labels = %s, want %s", labels, tt.want)
+			}
+		})
+	}
+}
+
+func TestUpdateAddsStoreLabelOnly(t *testing.T) {
+	t.Parallel()
+	srv := newJiraServer(t)
+	cfg := testConfig(srv.URL)
+	cfg.Labels = []string{"ralph"}
+	p := NewProvider(cfg, 0, goodEnv(), nil)
+	if err := p.Update(context.Background(), "PROJ-7", storeReq(domain.KindTask, "PROJ-1")); err != nil {
+		t.Fatal(err)
+	}
+	c := srv.only(t)
+	if _, has := fieldsOf(t, c)["labels"]; has {
+		t.Errorf("fields = %v, want no full label list", fieldsOf(t, c))
+	}
+	update, _ := json.Marshal(c.body["update"])
+	if string(update) != `{"labels":[{"add":"ralph-store-ab"}]}` {
+		t.Errorf("update = %s", update)
+	}
+	if fieldsOf(t, c)["summary"] != "[ab] T-3: Title" {
+		t.Errorf("summary = %v", fieldsOf(t, c)["summary"])
+	}
+
+	srv2 := newJiraServer(t)
+	p = NewProvider(testConfig(srv2.URL), 0, goodEnv(), nil)
+	if err := p.Update(context.Background(), "PROJ-7", req(domain.KindTask, "PROJ-1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := srv2.only(t).body["update"]; has {
+		t.Error("an unstamped update sent an update operation")
+	}
+}

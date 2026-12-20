@@ -135,7 +135,10 @@ type TaskManagerConfig struct {
 	Provider  string        `koanf:"provider" json:"provider"`
 	Timeout   time.Duration `koanf:"timeout" json:"timeout"`
 	CardKinds []string      `koanf:"card_kinds" json:"card_kinds"`
-	Jira      JiraConfig    `koanf:"jira" json:"jira"`
+	// StoreID stamps this clone's cards; empty uses the identifier kept in
+	// the store. Validate normalises it.
+	StoreID string     `koanf:"store_id" json:"store_id"`
+	Jira    JiraConfig `koanf:"jira" json:"jira"`
 }
 
 // JiraConfig locates the Jira Cloud project and names the credential
@@ -164,6 +167,8 @@ type JiraOriginalEstimate struct {
 	Milestone  string `koanf:"milestone" json:"milestone"`
 	Task       string `koanf:"task" json:"task"`
 }
+
+var storeIDRE = regexp.MustCompile(`^[a-z0-9]{2,6}$`)
 
 var jiraDurationRE = regexp.MustCompile(`^[0-9]+[wdhm]( [0-9]+[wdhm])*$`)
 
@@ -490,6 +495,10 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))
 	}
 	errs = append(errs, c.TaskManager.validateCardKinds()...)
+	c.TaskManager.StoreID = strings.ToLower(strings.TrimSpace(c.TaskManager.StoreID))
+	if id := c.TaskManager.StoreID; id != "" && !storeIDRE.MatchString(id) {
+		errs = append(errs, fmt.Errorf("task_manager.store_id: %q is not valid; it must be 2 to 6 lowercase letters or digits", id))
+	}
 	if c.TaskManager.Provider == TaskManagerJira {
 		errs = append(errs, c.TaskManager.Jira.validate()...)
 	}

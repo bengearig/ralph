@@ -24,6 +24,7 @@ const (
 	maxSummaryRunes     = 255
 	maxDescriptionRunes = 30000
 	truncatedNote       = "\n\n_(truncated, see ralph)_"
+	storeLabelPrefix    = "ralph-store-"
 )
 
 var _ taskmanager.Provider = (*Provider)(nil)
@@ -103,7 +104,8 @@ func (p *Provider) Create(ctx context.Context, req taskmanager.CardRequest) (tas
 	return taskmanager.Card{Key: key, URL: strings.TrimRight(p.cfg.BaseURL, "/") + "/browse/" + key}, nil
 }
 
-// Update overwrites the summary and description of the card key, and moves an
+// Update overwrites the summary and description of the card key, adds the
+// store label, and moves an
 // initiative's card when its parent changed.
 func (p *Provider) Update(ctx context.Context, key string, req taskmanager.CardRequest) error {
 	fields, err := p.mapRequest(req)
@@ -196,12 +198,25 @@ func (p *Provider) mapRequest(req taskmanager.CardRequest) (IssueFields, error) 
 	if req.Kind != domain.KindInitiative && req.ParentKey == "" {
 		return IssueFields{}, fmt.Errorf("jira: %s needs its parent card; create the parent first", req.ID)
 	}
+	summary := req.ID + ": " + req.Title
+	labels := p.labels()
+	var addLabels []string
+	if req.StoreID != "" {
+		prefix := "[" + req.StoreID + "] "
+		summary = prefix + truncateRunes(summary, maxSummaryRunes-utf8.RuneCountInString(prefix), "…")
+		label := storeLabelPrefix + req.StoreID
+		addLabels = []string{label}
+		if !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
 	return IssueFields{
 		Project:     p.cfg.ProjectKey,
 		IssueType:   issueType,
-		Summary:     truncateRunes(req.ID+": "+req.Title, maxSummaryRunes, "…"),
+		Summary:     truncateRunes(summary, maxSummaryRunes, "…"),
 		Description: adf.FromMarkdown(body(req)).JSON(),
-		Labels:      p.labels(),
+		Labels:      labels,
+		AddLabels:   addLabels,
 		ParentKey:   req.ParentKey,
 	}, nil
 }

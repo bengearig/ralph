@@ -141,6 +141,7 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		SearchLimit:    cfg.Search.Limit,
 		CardProvider:   cardProviderName(cfg),
 		CardKinds:      cfg.TaskManager.CardKinds,
+		StoreID:        cfg.TaskManager.StoreID,
 	})
 	if err != nil {
 		return nil, err

@@ -89,6 +89,12 @@ task_manager:
   # needs milestone). Cards that already exist keep following their resource
   # whatever the list says. A list in a later layer replaces an earlier one.
   card_kinds: [initiative, milestone]
+  # Stamps this clone's cards, so clones that share a tracker project can be
+  # told apart: a summary prefix such as [ab] and a ralph-store-ab label. 2 to
+  # 6 lowercase letters or digits. Empty uses an identifier generated and kept
+  # in the store. Per clone: set it in the global config or the environment,
+  # not in the committed project file.
+  store_id: ""
   jira:
     # The site's address, for example https://example.atlassian.net.
     base_url: ""

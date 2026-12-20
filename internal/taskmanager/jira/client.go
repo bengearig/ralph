@@ -71,7 +71,10 @@ type IssueFields struct {
 	Summary     string
 	Description json.RawMessage
 	Labels      []string
-	ParentKey   string
+	// AddLabels applies only to UpdateIssue, which adds them to the card's
+	// labels.
+	AddLabels []string
+	ParentKey string
 	// ParentChange applies only to UpdateIssue.
 	ParentChange ParentChange
 }
@@ -142,8 +145,9 @@ func (c *Client) CreateIssue(ctx context.Context, f IssueFields) (string, error)
 }
 
 // UpdateIssue overwrites a card's summary and description. An empty
-// description clears the card's description. Labels are never changed. The
-// parent is sent only when f.ParentChange asks to set or clear it.
+// description clears the card's description. Labels are only added to, from
+// f.AddLabels, so labels people added stay. The parent is sent only when
+// f.ParentChange asks to set or clear it.
 func (c *Client) UpdateIssue(ctx context.Context, key string, f IssueFields) error {
 	desc := f.description()
 	if desc == nil {
@@ -165,9 +169,23 @@ func (c *Client) UpdateIssue(ctx context.Context, key string, f IssueFields) err
 	case ParentClear:
 		uf.Parent = json.RawMessage("null")
 	}
+	type labelOp struct {
+		Add string `json:"add"`
+	}
+	type updateOps struct {
+		Labels []labelOp `json:"labels"`
+	}
+	var update *updateOps
+	if len(f.AddLabels) > 0 {
+		update = &updateOps{}
+		for _, l := range f.AddLabels {
+			update.Labels = append(update.Labels, labelOp{Add: l})
+		}
+	}
 	body, err := json.Marshal(struct {
 		Fields updateFields `json:"fields"`
-	}{uf})
+		Update *updateOps   `json:"update,omitempty"`
+	}{uf, update})
 	if err != nil {
 		return fmt.Errorf("jira: encode update request: %w", err)
 	}
