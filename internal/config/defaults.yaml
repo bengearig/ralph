@@ -23,14 +23,29 @@ loop:
   prompt_template: ""
 git:
   # Go text/template for a milestone's branch name, with .Initiative and
-  # .Milestone, each having .ID, .Slug and .Title.
+  # .Milestone, each having .ID, .Slug and .Title, and the card key as
+  # .CardKey (empty without a card) and .CardKeyPrefix (the key and '-', or
+  # empty), for example "{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}".
+  # A template that uses a key has the separators an empty key leaves removed.
+  # Cards are created by the processor, so a key exists once a pass has run;
+  # processor.auto runs one before every command. A milestone keeps the branch
+  # it already has.
   branch_template: "ralph/{{.Milestone.Slug}}"
   # Go text/template for a task's commit message, with .Task (.ID and .Title),
-  # plus .Initiative and .Milestone as in branch_template.
+  # plus .Initiative and .Milestone as in branch_template. .Task also has
+  # .CardKey, the key of its card or its milestone's (empty without one), and
+  # .CardKeyPrefix, the key in square brackets and a space ("[ABC-12] ") or
+  # empty, for example "{{.Task.CardKeyPrefix}}{{.Task.ID}}: {{.Task.Title}}".
+  # A template that uses a key has the first line of a card-less task tidied.
+  # A key exists once the processor has run a pass; processor.auto runs one
+  # before every command.
   commit_template: "{{.Task.ID}}: {{.Task.Title}}"
   # Add a "Ralph-Task: <task ID>" trailer to loop commits, so commits can be
   # matched to tasks after history is rewritten. Needs git 2.32 or newer.
   commit_trailer: true
+  # Add a "Card: <key>" trailer after Ralph-Task to loop commits of a task that
+  # has a card key. Independent of commit_trailer and of commit_template.
+  commit_card_trailer: false
   # The git remote used for fetching and pushing.
   remote: origin
   # refuse | sync. What to do when the local base branch is behind the

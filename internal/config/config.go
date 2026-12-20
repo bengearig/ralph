@@ -113,11 +113,12 @@ type Config struct {
 
 // GitConfig controls how ralph names branches and commits and talks to git.
 type GitConfig struct {
-	BranchTemplate string `koanf:"branch_template" json:"branch_template"`
-	CommitTemplate string `koanf:"commit_template" json:"commit_template"`
-	CommitTrailer  bool   `koanf:"commit_trailer" json:"commit_trailer"`
-	Remote         string `koanf:"remote" json:"remote"`
-	StaleBase      string `koanf:"stale_base" json:"stale_base"`
+	BranchTemplate    string `koanf:"branch_template" json:"branch_template"`
+	CommitTemplate    string `koanf:"commit_template" json:"commit_template"`
+	CommitTrailer     bool   `koanf:"commit_trailer" json:"commit_trailer"`
+	CommitCardTrailer bool   `koanf:"commit_card_trailer" json:"commit_card_trailer"`
+	Remote            string `koanf:"remote" json:"remote"`
+	StaleBase         string `koanf:"stale_base" json:"stale_base"`
 }
 
 // PRConfig controls opening pull requests.
