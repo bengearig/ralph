@@ -11,7 +11,7 @@ import (
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("expected an error")
@@ -32,7 +32,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateAcceptsDefaults(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -196,4 +196,24 @@ func TestPRValidation(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestUIProgressValidation(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{UIProgressAuto, UIProgressNever} {
+		c := &Config{UI: UIConfig{Progress: v}}
+		if err := c.Validate(); err != nil && strings.Contains(err.Error(), "ui.progress") {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	c := &Config{UI: UIConfig{Progress: "always"}}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("always: expected an error")
+	}
+	for _, want := range []string{"ui.progress", `"always"`, "auto, never"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
 }

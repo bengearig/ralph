@@ -123,3 +123,7 @@ init:
 import:
   # Largest file `ralph import` will queue, in bytes; bigger files are skipped.
   max_file_bytes: 1048576
+ui:
+  # auto | never. auto shows progress of long commands on standard error (live
+  # on a terminal, plain lines otherwise); never turns it off.
+  progress: auto

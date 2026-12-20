@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    path: \"\"\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    path: \"\"\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -490,6 +490,25 @@ func TestInitUpdateSetting(t *testing.T) {
 	}
 }
 
+func TestUIProgressDefault(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil || l.Config.UI.Progress != UIProgressAuto {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+}
+
+func TestUIProgressFromEnvironment(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{Environ: []string{"RALPH_UI__PROGRESS=never"}})
+	if err != nil || l.Config.UI.Progress != UIProgressNever {
+		t.Fatalf("never: %+v, %v", l, err)
+	}
+	if _, err = Load(Sources{Environ: []string{"RALPH_UI__PROGRESS=always"}}); err == nil || !strings.Contains(err.Error(), "ui.progress") {
+		t.Errorf("always: err = %v, want mention of ui.progress", err)
+	}
+}
+
 func TestImportSettings(t *testing.T) {
 	t.Parallel()
 	l, err := Load(Sources{})
@@ -676,6 +695,16 @@ func TestLoopAndHarnessSettings(t *testing.T) {
 	for _, key := range []string{"harness.claude_code.binary", "harness.claude_code.max_budget_usd", "loop.max_iterations"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("several problems: %q lacks %s", err, key)
+		}
+	}
+}
+
+func TestTemplateListsUISection(t *testing.T) {
+	t.Parallel()
+	got := string(Template())
+	for _, want := range []string{"\n# ui:\n", "\n#   progress: auto\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("template lacks %q", want)
 		}
 	}
 }

@@ -23,6 +23,12 @@ const (
 	InitUpdateManual = "manual"
 )
 
+// Values of ui.progress.
+const (
+	UIProgressAuto  = "auto"
+	UIProgressNever = "never"
+)
+
 // HarnessClaudeCode names the Claude Code harness.
 const HarnessClaudeCode = "claude_code"
 
@@ -61,6 +67,7 @@ var (
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 	prProviders        = []string{PRGitHub, PRBitbucketCloud}
 	bitbucketAuths     = []string{BitbucketAuthBasic, BitbucketAuthBearer}
+	uiProgresses       = []string{UIProgressAuto, UIProgressNever}
 )
 
 // Config is the effective configuration.
@@ -76,6 +83,7 @@ type Config struct {
 	Steps   Steps         `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
 	Import  ImportConfig  `koanf:"import" json:"import"`
+	UI      UIConfig      `koanf:"ui" json:"ui"`
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
@@ -114,6 +122,11 @@ type BitbucketCloudConfig struct {
 	Auth      string `koanf:"auth" json:"auth"`
 	EmailEnv  string `koanf:"email_env" json:"email_env"`
 	TokenEnv  string `koanf:"token_env" json:"token_env"`
+}
+
+// UIConfig controls what commands show besides their results.
+type UIConfig struct {
+	Progress string `koanf:"progress" json:"progress"`
 }
 
 // ImportConfig controls ralph import.
@@ -330,6 +343,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("harness.claude_code.max_budget_usd: %g is not valid; it must not be negative", c.Harness.ClaudeCode.MaxBudgetUSD))
 	}
 	check("init.update", c.Init.Update, initUpdates)
+	check("ui.progress", c.UI.Progress, uiProgresses)
 	for _, p := range c.Init.Ignore {
 		if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, `\`) || slices.Contains(strings.Split(p, "/"), "..") {
 			errs = append(errs, fmt.Errorf("init.ignore: %q must be a non-empty, slash-separated path relative to the project root and must not contain '..'", p))
