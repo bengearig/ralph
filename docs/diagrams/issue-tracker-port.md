@@ -25,5 +25,4 @@ flowchart LR
     op1 --> gh
     op2 --> gh
     op3 --> gh
-    proc -.-> tm
 ```
