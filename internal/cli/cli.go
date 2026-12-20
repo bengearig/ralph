@@ -15,6 +15,7 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 )
@@ -37,6 +38,8 @@ type Runtime struct {
 	OutIsTerminal bool
 	// OutSize returns the size of the output terminal; ok is false when unknown. A nil function means unknown.
 	OutSize func() (width, height int, ok bool)
+	// StoreOptions are applied to every store a command opens. Production leaves it empty.
+	StoreOptions []sqlite.Option
 }
 
 type builder struct {

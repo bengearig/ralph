@@ -25,6 +25,7 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/release"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/version"
 )
 
@@ -45,7 +46,7 @@ func say(s string) string { return strings.ReplaceAll(s, names.Binary, "ralph") 
 func (h *updateEnv) run(_ string, args ...string) (string, string, error) {
 	h.t.Helper()
 	var out, errOut bytes.Buffer
-	rt := Runtime{In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: h.dir}
+	rt := Runtime{In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: h.dir, StoreOptions: []sqlite.Option{sqlite.WithoutSync()}}
 	err := Execute(context.Background(), rt, args)
 	if err != nil {
 		err = errors.New(say(err.Error()))
@@ -55,7 +56,7 @@ func (h *updateEnv) run(_ string, args ...string) (string, string, error) {
 
 func (h *updateEnv) runRaw(args ...string) (string, string, error) {
 	var out, errOut bytes.Buffer
-	rt := Runtime{In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: h.dir}
+	rt := Runtime{In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: h.dir, StoreOptions: []sqlite.Option{sqlite.WithoutSync()}}
 	err := Execute(context.Background(), rt, args)
 	return out.String(), errOut.String(), err
 }
@@ -557,7 +558,7 @@ func TestUpdateInterrupted(t *testing.T) {
 	}()
 	h := newUpdateEnv(t)
 	var out, errOut bytes.Buffer
-	err := Execute(ctx, Runtime{In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: h.dir}, []string{"update"})
+	err := Execute(ctx, Runtime{In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: h.dir, StoreOptions: []sqlite.Option{sqlite.WithoutSync()}}, []string{"update"})
 	if !errors.Is(err, errs.ErrInterrupted) {
 		t.Fatalf("err = %v, want ErrInterrupted", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
 func testRuntime(t *testing.T) (Runtime, *bytes.Buffer, *bytes.Buffer) {
@@ -18,11 +19,12 @@ func testRuntime(t *testing.T) (Runtime, *bytes.Buffer, *bytes.Buffer) {
 	var out, errOut bytes.Buffer
 	dir := t.TempDir()
 	return Runtime{
-		In:        strings.NewReader(""),
-		Out:       &out,
-		Err:       &errOut,
-		WorkDir:   dir,
-		ConfigDir: func() (string, error) { return dir, nil },
+		In:           strings.NewReader(""),
+		Out:          &out,
+		Err:          &errOut,
+		WorkDir:      dir,
+		ConfigDir:    func() (string, error) { return dir, nil },
+		StoreOptions: []sqlite.Option{sqlite.WithoutSync()},
 	}, &out, &errOut
 }
 
