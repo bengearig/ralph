@@ -26,6 +26,8 @@ type mergeEnv struct {
 	dir    string
 	origin string
 	svc    *service.Service
+	st     store.Store
+	pid    int64
 	cfg    *config.Config
 	iID    int64
 	mID    int64
@@ -103,6 +105,7 @@ func newMergeEnv(t *testing.T) *mergeEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.st, e.pid = st, p.Project.ID
 	e.svc, err = service.New(st, service.Options{ProjectID: p.Project.ID})
 	if err != nil {
 		t.Fatal(err)

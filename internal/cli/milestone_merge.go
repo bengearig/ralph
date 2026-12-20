@@ -29,6 +29,9 @@ checked out. It takes no action while a loop is running.
 git's safe delete only; if git refuses, the branch is kept and a warning says
 so. --dry-run runs every check and prints what would happen, changing nothing.
 
+A successful merge, or an already merged milestone not yet recorded, is
+recorded as merged in the plan; a dry run records nothing.
+
 Merging is a person's action, so there is no MCP tool for it.
 
 Exit codes: 0 on success or when the milestone is already merged, 3 when it
@@ -61,8 +64,10 @@ func (a *app) mergeMilestone(ctx context.Context, id int64, opts basebranch.Merg
 		return writeJSON(a.rt.Out, res)
 	}
 	if res.AlreadyMerged {
-		_, err := fmt.Fprintf(a.rt.Out, "%s is already merged into %s\n", res.Milestone, res.BaseBranch)
-		return err
+		if _, err := fmt.Fprintf(a.rt.Out, "%s is already merged into %s\n", res.Milestone, res.BaseBranch); err != nil {
+			return err
+		}
+		return a.printMergeRecorded(res)
 	}
 	verb := "merged"
 	if res.DryRun {
@@ -89,5 +94,13 @@ func (a *app) mergeMilestone(ctx context.Context, id int64, opts basebranch.Merg
 		_, err := fmt.Fprintln(a.rt.Out, "dry run: nothing changed")
 		return err
 	}
-	return nil
+	return a.printMergeRecorded(res)
+}
+
+func (a *app) printMergeRecorded(res basebranch.MergeResult) error {
+	if !res.MergedRecorded {
+		return nil
+	}
+	_, err := fmt.Fprintln(a.rt.Out, "recorded as merged")
+	return err
 }

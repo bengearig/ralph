@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -25,6 +26,26 @@ type SyncOptions struct {
 	// DeleteBranches removes, with git's safe delete, the local branches of the
 	// milestones the sync brought in.
 	DeleteBranches bool
+	// Now is the time recorded for merges; zero means the current time.
+	Now time.Time
+
+	record recordFunc
+}
+
+type recordFunc func(ctx context.Context, milestoneID int64, at time.Time) (bool, error)
+
+func (o SyncOptions) recorder(svc *service.Service) (recordFunc, time.Time) {
+	return recorderFor(svc, o.record, o.Now)
+}
+
+func recorderFor(svc *service.Service, record recordFunc, now time.Time) (recordFunc, time.Time) {
+	if record == nil {
+		record = svc.RecordMilestoneMerged
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	return record, now
 }
 
 // SyncResult is what Sync did, or with DryRun would do.
@@ -43,6 +64,8 @@ type SyncResult struct {
 	Warnings []string `json:"warnings"`
 	// NewlyMerged lists the milestones the sync brought into the base branch.
 	NewlyMerged []MergedMilestone `json:"newly_merged"`
+	// RecordedMerges lists the milestones the sync recorded as merged.
+	RecordedMerges []string `json:"recorded_merges"`
 }
 
 // MergedMilestone is a milestone a sync merged into the base branch.
@@ -71,7 +94,7 @@ func gitMessage(err error) string {
 // milestones it brought in, with git's safe delete.
 func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
 	remote := cfg.Git.Remote
-	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}}
+	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}}
 
 	proj, err := svc.GetProject(ctx)
 	if err != nil {
@@ -121,6 +144,9 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 	switch st.State {
 	case git.BaseAhead:
 		res.Warnings = append(res.Warnings, fmt.Sprintf("%s is %d commit(s) ahead of %s/%s; nothing to sync", branch, st.Ahead, remote, branch))
+		if !opts.DryRun {
+			res.recordMerges(ctx, svc, cfg, projectDir, st.Local, opts)
+		}
 	case git.BaseDiverged:
 		return res, fmt.Errorf("%w: local %s and %s/%s have diverged (%d ahead, %d behind); sync only fast-forwards, so reconcile them by hand, for example git pull --rebase %s %s",
 			errs.ErrNeedsHuman, branch, remote, branch, st.Ahead, st.Behind, remote, branch)
@@ -139,11 +165,26 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 		if err := res.reportMerged(ctx, svc, cfg, projectDir); err != nil {
 			return res, err
 		}
+		res.recordMerges(ctx, svc, cfg, projectDir, res.To, opts)
 		if opts.DeleteBranches {
 			res.deleteBranches(ctx, repo)
 		}
 	}
+	if st.State == git.BaseCurrent && !opts.DryRun {
+		res.recordMerges(ctx, svc, cfg, projectDir, st.Local, opts)
+	}
 	return res, nil
+}
+
+// recordMerges never fails the sync: an error becomes a warning.
+func (r *SyncResult) recordMerges(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, head string, opts SyncOptions) {
+	record, now := opts.recorder(svc)
+	ids, warnings, err := recordMerges(ctx, svc, record, cfg, projectDir, head, now)
+	r.RecordedMerges = append(r.RecordedMerges, ids...)
+	r.Warnings = append(r.Warnings, warnings...)
+	if err != nil {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("could not record merges: %v", err))
+	}
 }
 
 func (r *SyncResult) reportMerged(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string) error {
@@ -219,4 +260,60 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 		}
 	}
 	return out, warnings, nil
+}
+
+// RecordMerges records, in ascending ID order, the DONE milestones of
+// initiatives that are not archived and not yet recorded as merged, that are
+// merged into baseRef, and returns their IDs. A milestone whose check or
+// recording fails is skipped with a warning. It writes nothing to git.
+func RecordMerges(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
+	return recordMerges(ctx, svc, svc.RecordMilestoneMerged, cfg, projectDir, baseRef, now)
+}
+
+func recordMerges(ctx context.Context, svc *service.Service, record recordFunc, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
+	recorded, warnings := []string{}, []string{}
+	ms, err := svc.ListMilestones(ctx, 0, service.ListOptions{})
+	if err != nil {
+		return nil, nil, err
+	}
+	type candidate struct {
+		n  int64
+		id string
+	}
+	var cands []candidate
+	for _, m := range ms {
+		if m.Status != domain.MilestoneDone || m.MergedAt != "" {
+			continue
+		}
+		n, err := domain.ParseID(domain.KindMilestone, m.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		cands = append(cands, candidate{n, m.ID})
+	}
+	slices.SortFunc(cands, func(a, b candidate) int { return cmp.Compare(a.n, b.n) })
+	for _, c := range cands {
+		in, err := drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+		if err == nil {
+			var report drift.Report
+			in.BaseRef = baseRef
+			report, err = drift.Check(ctx, in)
+			if err == nil && report.State != drift.StateMerged {
+				continue
+			}
+		}
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", c.id, err))
+			continue
+		}
+		done, err := record(ctx, c.n, now)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("could not record %s as merged: %v", c.id, err))
+			continue
+		}
+		if done {
+			recorded = append(recorded, c.id)
+		}
+	}
+	return recorded, warnings, nil
 }
