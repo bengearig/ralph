@@ -5,7 +5,7 @@ The key paths and value types of the `--json` output of the read commands, run o
 | Build | Version | Commit |
 | --- | --- | --- |
 | Proof of concept (`ralph` on PATH) | `ralph v0.8.0 (b65838a9e9fc)` | `b65838a9e9fc310a23353c99fd6beeca73f7e74d` (~/projects/ralph-cli) |
-| New build (`ralph-next`) | `ralph-next dev (8018a384b69c)` | `8018a384b69c44b1ba4d207aa4147e33c15257ce` |
+| New build (`ralph-next`) | `ralph-next dev (01b879c87ae2)` | `01b879c87ae240267f592f992a00218728a41550` |
 
 ## Method
 

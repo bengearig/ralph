@@ -5,7 +5,7 @@ The MCP server and the files the harness integration installs, compared by `tool
 | Build | Version | Commit |
 | --- | --- | --- |
 | Proof of concept (`ralph` on PATH) | `ralph v0.8.0 (b65838a9e9fc)` | `b65838a9e9fc310a23353c99fd6beeca73f7e74d` (~/projects/ralph-cli) |
-| New build (`ralph-next`) | `ralph-next dev (27ee5fa2b39e)` | `27ee5fa2b39e79172dadf3797a2472728fb6826a` |
+| New build (`ralph-next`) | `ralph-next dev (01b879c87ae2)` | `01b879c87ae240267f592f992a00218728a41550` |
 
 ## Method
 
@@ -85,7 +85,7 @@ The only mismatches in what the workflows pass are the `parent_card` and `sprint
 
 | Key | Kind | PoC | New | Status | Reference |
 | --- | --- | --- | --- | --- | --- |
-| `init:.ralph/ralph.db.pre-3-<timestamp>.bak` | only-poc |  |  | gap | T-188 |
+| `init:.ralph/ralph.db.pre-3-<timestamp>.bak` | only-poc |  |  | renamed | D-59 |
 | `mcp:tool cards_sync` | only-poc | Sync cards |  | planned | M-24 |
 | `mcp:tool doc_delete output cards` | only-poc | array, null of object |  | planned | M-23 |
 | `mcp:tool initiative_archive output card` | only-poc | null, object |  | planned | M-23 |

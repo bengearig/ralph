@@ -5,7 +5,7 @@ The effective configuration of the proof of concept and of the new build, compar
 | Build | Version | Commit |
 | --- | --- | --- |
 | Proof of concept (`ralph` on PATH) | `ralph v0.8.0 (b65838a9e9fc)` | `b65838a9e9fc310a23353c99fd6beeca73f7e74d` (~/projects/ralph-cli) |
-| New build (`ralph-next`) | `ralph-next dev (8018a384b69c)` | `8018a384b69c44b1ba4d207aa4147e33c15257ce` |
+| New build (`ralph-next`) | `ralph-next dev (01b879c87ae2)` | `01b879c87ae240267f592f992a00218728a41550` |
 
 Statuses follow the decision 'Parity audit conventions' (D-54): planned (a milestone or task in the store covers it), renamed (a decision makes the difference deliberate), dropped (a decision excludes it), added (only in the new build, or a wording difference with the same behaviour) and gap (nothing covers it). Rows with no difference are not listed.
 
@@ -113,7 +113,7 @@ env -i HOME="$T/h" "PATH=$PATH" RALPH_LOOP__MAX_ITERATIONS=7 RALPH_PR__DRAFT=fal
 ```
 
 - Proof of concept (`ralph v0.8.0 (b65838a9e9fc)`): exit 0; `loop.max_iterations` is 7 and `pr.draft` is false. The unknown variables (`RALPH_BOGUS__KEY`, `RALPH_NOPE`, `RALPH_PR__NOPE`) are ignored without a message.
-- New build (`ralph-next dev (8018a384b69c)`): exit 0; `loop.max_iterations` is 7 and `pr.draft` is false. The unknown variables are ignored without a message.
+- New build (`ralph-next dev (01b879c87ae2)`): exit 0; `loop.max_iterations` is 7 and `pr.draft` is false. The unknown variables are ignored without a message.
 - Both: a single-underscore name (`RALPH_LOOP_MAX_ITERATIONS=9`) is unknown and ignored; a lowercase name (`RALPH_loop__max_iterations=9`) works; a value of the wrong type (`RALPH_PR__DRAFT=maybe`) fails with the same decoding error (`'pr.draft' cannot parse value as 'bool'`); `config path` reports the environment layer present only when a known key is set.
 - The renamed keys show as variables: with `RALPH_LOOP__BRANCH_TEMPLATE`, `RALPH_PR__REMOTE`, `RALPH_PR__STALE_BASE`, `RALPH_STEPS__PR__HARNESS` and `RALPH_TASK_MANAGER__PROVIDER=jira` set, the new build ignored all of them (`git.branch_template` stayed at its default, `git.stale_base` at `refuse`, no `task_manager` section), and `RALPH_GIT__REMOTE=gr` set `git.remote`; the proof of concept read its own names (and failed validation on `RALPH_TASK_MANAGER__PROVIDER=jira` without a Jira URL and project key). Because an unknown variable is ignored, a stale variable under an old name changes nothing silently; the rows below record each name that stops working. The variable names that both builds read are not listed.
 

@@ -7,7 +7,7 @@ Compares the proof of concept (PoC) with the new build and records every differe
 | Build | Version | Commit |
 | --- | --- | --- |
 | Proof of concept (`ralph` on PATH) | `ralph v0.8.0 (b65838a9e9fc)` | `b65838a9e9fc310a23353c99fd6beeca73f7e74d` (`git -C ~/projects/ralph-cli rev-parse HEAD`) |
-| New build (`ralph-next`) | `ralph-next dev (8018a384b69c)` | `8018a384b69c44b1ba4d207aa4147e33c15257ce` |
+| New build (`ralph-next`) | `ralph-next dev (01b879c87ae2)` | `01b879c87ae240267f592f992a00218728a41550` |
 
 ## Rerun
 
@@ -38,7 +38,7 @@ Rows per status when the audit was recorded:
 | --- | --- | --- | --- | --- | --- | --- |
 | [cli.md](cli.md) | 8 | 18 | 0 | 32 | 0 | 58 |
 | [json.md](json.md) | 33 | 131 | 10 | 1 | 0 | 175 |
-| [mcp.md](mcp.md) | 54 | 0 | 1 | 3 | 1 | 59 |
+| [mcp.md](mcp.md) | 54 | 1 | 1 | 3 | 0 | 59 |
 | [config.md](config.md) | 43 | 13 | 12 | 5 | 0 | 73 |
 
 The gaps found by the first audit were closed by the milestone 'Close the parity gaps' (M-27) or decided in 'Deliberate differences from the proof of concept' (D-59). The audit is a record of the date it was recorded.
