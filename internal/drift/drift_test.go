@@ -62,7 +62,7 @@ func newEnv(t *testing.T, titles ...string) *env {
 
 	ctx := context.Background()
 	e.dbPath = filepath.Join(t.TempDir(), "ralph.db")
-	st, err := sqlite.Open(ctx, e.dbPath)
+	st, err := sqlite.Open(ctx, e.dbPath, sqlite.WithoutSync())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ type world struct {
 
 func openTestStore(t *testing.T) *sqlite.Store {
 	t.Helper()
-	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"))
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

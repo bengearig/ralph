@@ -29,7 +29,7 @@ func docIDs(v docsOut) []string {
 
 func newSearchService(t *testing.T, ix *search.Index) *service.Service {
 	t.Helper()
-	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"))
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
 	if err != nil {
 		t.Fatal(err)
 	}

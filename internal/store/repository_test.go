@@ -21,7 +21,7 @@ type repoFixture struct {
 func newRepoFixture(t *testing.T) repoFixture {
 	t.Helper()
 	ctx := t.Context()
-	s, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "ralph.db"))
+	s, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

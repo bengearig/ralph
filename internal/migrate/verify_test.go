@@ -23,7 +23,7 @@ type target struct {
 func restoredTarget(t *testing.T) target {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ralph.db")
-	st, err := sqlite.Open(t.Context(), path)
+	st, err := sqlite.Open(t.Context(), path, sqlite.WithoutSync())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -152,7 +152,7 @@ func newOpenEnv(t *testing.T, o openOpts) *openEnv {
 	e.tip = gitCmd(t, e.dir, "rev-parse", "HEAD")
 	gitCmd(t, e.dir, "switch", "--quiet", "main")
 
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "ralph.db"))
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
 	if err != nil {
 		t.Fatal(err)
 	}
