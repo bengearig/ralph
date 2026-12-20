@@ -1,0 +1,154 @@
+// Package event defines the domain events recorded for resource changes and their versioned payloads.
+package event
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
+)
+
+// ErrUnknownVersion is returned for a payload version this package does not know.
+var ErrUnknownVersion = errors.New("unknown event payload version")
+
+// Type names a kind of event, as "<kind>.<verb>".
+type Type string
+
+// The event types.
+const (
+	InitiativeCreated    Type = "initiative.created"
+	InitiativeUpdated    Type = "initiative.updated"
+	InitiativeArchived   Type = "initiative.archived"
+	InitiativeUnarchived Type = "initiative.unarchived"
+	InitiativeDeleted    Type = "initiative.deleted"
+
+	MilestoneCreated       Type = "milestone.created"
+	MilestoneUpdated       Type = "milestone.updated"
+	MilestoneStatusChanged Type = "milestone.status_changed"
+	MilestoneDeleted       Type = "milestone.deleted"
+
+	TaskCreated       Type = "task.created"
+	TaskUpdated       Type = "task.updated"
+	TaskStatusChanged Type = "task.status_changed"
+	TaskDeleted       Type = "task.deleted"
+
+	DocumentCreated    Type = "document.created"
+	DocumentUpdated    Type = "document.updated"
+	DocumentArchived   Type = "document.archived"
+	DocumentUnarchived Type = "document.unarchived"
+	DocumentDeleted    Type = "document.deleted"
+
+	PullRequestRecorded Type = "pull_request.recorded"
+	PullRequestCleared  Type = "pull_request.cleared"
+)
+
+var kinds = map[Type]domain.Kind{
+	InitiativeCreated:      domain.KindInitiative,
+	InitiativeUpdated:      domain.KindInitiative,
+	InitiativeArchived:     domain.KindInitiative,
+	InitiativeUnarchived:   domain.KindInitiative,
+	InitiativeDeleted:      domain.KindInitiative,
+	MilestoneCreated:       domain.KindMilestone,
+	MilestoneUpdated:       domain.KindMilestone,
+	MilestoneStatusChanged: domain.KindMilestone,
+	MilestoneDeleted:       domain.KindMilestone,
+	TaskCreated:            domain.KindTask,
+	TaskUpdated:            domain.KindTask,
+	TaskStatusChanged:      domain.KindTask,
+	TaskDeleted:            domain.KindTask,
+	DocumentCreated:        domain.KindDocument,
+	DocumentUpdated:        domain.KindDocument,
+	DocumentArchived:       domain.KindDocument,
+	DocumentUnarchived:     domain.KindDocument,
+	DocumentDeleted:        domain.KindDocument,
+	PullRequestRecorded:    domain.KindMilestone,
+	PullRequestCleared:     domain.KindMilestone,
+}
+
+// Types returns every event type, in a fresh slice.
+func Types() []Type {
+	return []Type{
+		InitiativeCreated, InitiativeUpdated, InitiativeArchived, InitiativeUnarchived, InitiativeDeleted,
+		MilestoneCreated, MilestoneUpdated, MilestoneStatusChanged, MilestoneDeleted,
+		TaskCreated, TaskUpdated, TaskStatusChanged, TaskDeleted,
+		DocumentCreated, DocumentUpdated, DocumentArchived, DocumentUnarchived, DocumentDeleted,
+		PullRequestRecorded, PullRequestCleared,
+	}
+}
+
+// Valid reports whether t is a known event type.
+func (t Type) Valid() bool {
+	_, ok := kinds[t]
+	return ok
+}
+
+// Kind returns the kind of resource t is about, or "" for an invalid type.
+func (t Type) Kind() domain.Kind {
+	return kinds[t]
+}
+
+// Version returns the current payload version of t, or 0 for an invalid type.
+func Version(t Type) int {
+	if !t.Valid() {
+		return 0
+	}
+	return 1
+}
+
+// Matches reports whether t passes filter; an empty filter passes every type.
+func Matches(filter []Type, t Type) bool {
+	return len(filter) == 0 || slices.Contains(filter, t)
+}
+
+// Event is one recorded change to a resource.
+type Event struct {
+	ID         int64           `json:"id"`
+	ProjectID  int64           `json:"project_id"`
+	Type       Type            `json:"type"`
+	Version    int             `json:"version"`
+	Kind       domain.Kind     `json:"kind"`
+	ResourceID int64           `json:"resource_id"`
+	Payload    json.RawMessage `json:"payload"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+// Payload is the decoded body of an event.
+type Payload struct {
+	Resource      json.RawMessage `json:"resource"`
+	From          string          `json:"from,omitempty"`
+	To            string          `json:"to,omitempty"`
+	PreviousTitle string          `json:"previous_title,omitempty"`
+}
+
+// Change describes what moved: a status transition or a renamed title.
+type Change struct {
+	From, To, PreviousTitle string
+}
+
+// EncodePayload marshals resource and c into a payload at the current version.
+func EncodePayload(resource any, c Change) (json.RawMessage, error) {
+	raw, err := json.Marshal(resource)
+	if err != nil {
+		return nil, fmt.Errorf("encode event resource: %w", err)
+	}
+	out, err := json.Marshal(Payload{Resource: raw, From: c.From, To: c.To, PreviousTitle: c.PreviousTitle})
+	if err != nil {
+		return nil, fmt.Errorf("encode event payload: %w", err)
+	}
+	return out, nil
+}
+
+// DecodePayload parses raw, written at the given payload version.
+func DecodePayload(version int, raw json.RawMessage) (Payload, error) {
+	if version != 1 {
+		return Payload{}, fmt.Errorf("%w: %d", ErrUnknownVersion, version)
+	}
+	var p Payload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Payload{}, fmt.Errorf("decode event payload: %w", err)
+	}
+	return p, nil
+}
