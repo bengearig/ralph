@@ -9,11 +9,13 @@ import (
 // Record is what ralph remembers about the card of one resource. A zero time
 // means never.
 type Record struct {
-	Kind        domain.Kind
-	EntityID    int64
-	Provider    string
-	Key         string
-	URL         string
+	Kind     domain.Kind
+	EntityID int64
+	Provider string
+	Key      string
+	URL      string
+	// ParentKey is the parent key last sent.
+	ParentKey   string
 	ContentHash string
 	LastError   string
 	AttemptedAt time.Time

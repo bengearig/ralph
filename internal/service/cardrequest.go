@@ -16,7 +16,8 @@ type CardParent struct {
 }
 
 // CardSource is a resource's card request and the resource its card hangs
-// from; the request's ParentKey is left for the caller to fill.
+// from; the request's ParentKey is left for the caller to fill, except for an
+// initiative's, which is its parent_card.
 type CardSource struct {
 	Request taskmanager.CardRequest
 	Parent  *CardParent
@@ -33,7 +34,7 @@ func (s *Service) CardRequest(ctx context.Context, kind domain.Kind, id int64) (
 		if err != nil {
 			return CardSource{}, err
 		}
-		req.Title, req.Description = i.Title, i.Brief
+		req.Title, req.Description, req.ParentKey = i.Title, i.Brief, i.ParentCard
 		return CardSource{Request: req}, nil
 	case domain.KindMilestone:
 		m, _, err := s.ownMilestone(ctx, id)

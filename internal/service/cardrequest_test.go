@@ -156,3 +156,25 @@ func TestCardRequestHashChangesWithStatus(t *testing.T) {
 		t.Error("hash did not change with the status")
 	}
 }
+
+func TestCardRequestInitiativeParent(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := taskSvc(t, 3)
+	with, err := svc.CreateInitiative(t.Context(), InitiativeInput{Title: "With", ParentCard: "PROJ-7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := svc.CreateInitiative(t.Context(), InitiativeInput{Title: "Without"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ id, want string }{{with.ID, "PROJ-7"}, {without.ID, ""}} {
+		got, err := svc.CardRequest(t.Context(), domain.KindInitiative, parseID(t, tt.id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Request.ParentKey != tt.want {
+			t.Errorf("%s ParentKey = %q, want %q", tt.id, got.Request.ParentKey, tt.want)
+		}
+	}
+}

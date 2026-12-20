@@ -309,3 +309,61 @@ func TestClientBuildFailureIsRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func updateParent(t *testing.T, kind domain.Kind, parent, previous string) (map[string]any, bool) {
+	t.Helper()
+	srv := newJiraServer(t)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	r := req(kind, parent)
+	r.PreviousParentKey = previous
+	if err := p.Update(context.Background(), "PROJ-7", r); err != nil {
+		t.Fatal(err)
+	}
+	f := fieldsOf(t, srv.only(t))
+	v, ok := f["parent"]
+	m, _ := v.(map[string]any)
+	if ok && v != nil && m == nil {
+		t.Fatalf("parent = %v", v)
+	}
+	return m, ok
+}
+
+func TestUpdateSetsParent(t *testing.T) {
+	t.Parallel()
+	m, ok := updateParent(t, domain.KindInitiative, "PROJ-2", "PROJ-1")
+	if !ok || m["key"] != "PROJ-2" {
+		t.Errorf("parent = %v (present %v), want key PROJ-2", m, ok)
+	}
+	m, ok = updateParent(t, domain.KindInitiative, "PROJ-2", "")
+	if !ok || m["key"] != "PROJ-2" {
+		t.Errorf("first parent = %v (present %v), want key PROJ-2", m, ok)
+	}
+}
+
+func TestUpdateClearsParent(t *testing.T) {
+	t.Parallel()
+	m, ok := updateParent(t, domain.KindInitiative, "", "PROJ-1")
+	if !ok || m != nil {
+		t.Errorf("parent = %v (present %v), want an explicit null", m, ok)
+	}
+}
+
+func TestUpdateWithoutParentChangeSendsNoParent(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		kind             domain.Kind
+		parent, previous string
+	}{
+		"initiative unchanged": {domain.KindInitiative, "PROJ-1", "PROJ-1"},
+		"initiative none":      {domain.KindInitiative, "", ""},
+		"task":                 {domain.KindTask, "PROJ-1", "PROJ-1"},
+		"task new parent":      {domain.KindTask, "PROJ-2", "PROJ-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if m, ok := updateParent(t, tt.kind, tt.parent, tt.previous); ok {
+				t.Errorf("parent = %v, want none", m)
+			}
+		})
+	}
+}

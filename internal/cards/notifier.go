@@ -181,6 +181,7 @@ func (n *Notifier) ensure(ctx context.Context, kind domain.Kind, id int64) (stri
 	case err != nil:
 		return "", fmt.Errorf("get card record of %s: %w", req.ID, err)
 	}
+	req.PreviousParentKey = rec.ParentKey
 	hash := req.Hash()
 	switch rec.Pending(hash) {
 	case taskmanager.PendingNone:
@@ -274,6 +275,7 @@ func (n *Notifier) finish(ctx context.Context, p taskmanager.Provider, rec taskm
 		}
 	}
 	rec.ContentHash = hash
+	rec.ParentKey = req.ParentKey
 	rec.SyncedAt = n.Now()
 	rec.LastError = ""
 	if err := n.Store.SaveCard(ctx, rec); err != nil {

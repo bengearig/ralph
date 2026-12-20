@@ -31,6 +31,9 @@ type CardRequest struct {
 	Description string
 	// ParentKey is the key of the parent's card.
 	ParentKey string
+	// PreviousParentKey is the parent last sent to the tracker. The hash
+	// ignores it.
+	PreviousParentKey string
 	// Status is the ralph status of a task or milestone; empty for an
 	// initiative.
 	Status string

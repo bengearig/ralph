@@ -19,6 +19,7 @@ func cardValue(entityID int64) taskmanager.Record {
 		Provider:    "jira",
 		Key:         "RAL-1",
 		URL:         "https://example.test/browse/RAL-1",
+		ParentKey:   "RAL-0",
 		ContentHash: "h1",
 		LastError:   "boom",
 		AttemptedAt: cardTime,

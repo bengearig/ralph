@@ -103,11 +103,18 @@ func (p *Provider) Create(ctx context.Context, req taskmanager.CardRequest) (tas
 	return taskmanager.Card{Key: key, URL: strings.TrimRight(p.cfg.BaseURL, "/") + "/browse/" + key}, nil
 }
 
-// Update overwrites the summary and description of the card key.
+// Update overwrites the summary and description of the card key, and moves an
+// initiative's card when its parent changed.
 func (p *Provider) Update(ctx context.Context, key string, req taskmanager.CardRequest) error {
 	fields, err := p.mapRequest(req)
 	if err != nil {
 		return err
+	}
+	if req.Kind == domain.KindInitiative && req.ParentKey != req.PreviousParentKey {
+		fields.ParentChange = ParentSet
+		if req.ParentKey == "" {
+			fields.ParentChange = ParentClear
+		}
 	}
 	c, err := p.getClient()
 	if err != nil {

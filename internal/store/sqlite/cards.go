@@ -9,12 +9,12 @@ import (
 	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
-const cardColumns = `kind, entity_id, provider, card_key, url, content_hash, last_error, attempted_at, synced_at`
+const cardColumns = `kind, entity_id, provider, card_key, url, parent_key, content_hash, last_error, attempted_at, synced_at`
 
 func scanCard(row scanner) (taskmanager.Record, error) {
 	var r taskmanager.Record
 	var kind, attempted, synced string
-	if err := row.Scan(&kind, &r.EntityID, &r.Provider, &r.Key, &r.URL, &r.ContentHash, &r.LastError, &attempted, &synced); err != nil {
+	if err := row.Scan(&kind, &r.EntityID, &r.Provider, &r.Key, &r.URL, &r.ParentKey, &r.ContentHash, &r.LastError, &attempted, &synced); err != nil {
 		return taskmanager.Record{}, err
 	}
 	r.Kind = domain.Kind(kind)
@@ -42,11 +42,11 @@ func (s *Store) GetCard(ctx context.Context, kind domain.Kind, entityID int64, p
 // SaveCard inserts the record or overwrites every field of the existing one.
 func (s *Store) SaveCard(ctx context.Context, r taskmanager.Record) error {
 	_, err := s.q.ExecContext(ctx,
-		`INSERT INTO cards (`+cardColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO cards (`+cardColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (kind, entity_id, provider) DO UPDATE SET
-		   card_key = excluded.card_key, url = excluded.url, content_hash = excluded.content_hash,
+		   card_key = excluded.card_key, url = excluded.url, parent_key = excluded.parent_key, content_hash = excluded.content_hash,
 		   last_error = excluded.last_error, attempted_at = excluded.attempted_at, synced_at = excluded.synced_at`,
-		string(r.Kind), r.EntityID, r.Provider, r.Key, r.URL, r.ContentHash, r.LastError,
+		string(r.Kind), r.EntityID, r.Provider, r.Key, r.URL, r.ParentKey, r.ContentHash, r.LastError,
 		formatOptionalTime(r.AttemptedAt), formatOptionalTime(r.SyncedAt))
 	return mapError(err, "saving card record", false)
 }

@@ -81,6 +81,22 @@ func TestMigrations(t *testing.T) {
 		}
 	})
 
+	t.Run("cards gain an empty parent key column", func(t *testing.T) {
+		t.Parallel()
+		s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+		ctx := t.Context()
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO cards (kind, entity_id, provider) VALUES ('task', 1, 'jira')`); err != nil {
+			t.Fatal(err)
+		}
+		var parent string
+		if err := s.db.QueryRowContext(ctx, `SELECT parent_key FROM cards`).Scan(&parent); err != nil {
+			t.Fatal(err)
+		}
+		if parent != "" {
+			t.Errorf("default = %q, want empty", parent)
+		}
+	})
+
 	t.Run("reopening applies nothing", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "ralph.db")

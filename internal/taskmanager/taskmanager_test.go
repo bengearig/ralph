@@ -121,3 +121,23 @@ func TestRegisterDuplicatePanics(t *testing.T) {
 	}()
 	reg.register("registry-dup", f)
 }
+
+func TestHashIgnoresPreviousParentKey(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindInitiative, ID: "I-1", Title: "Title", ParentKey: "PROJ-1"}
+	other := base
+	other.PreviousParentKey = "PROJ-9"
+	if base.Hash() != other.Hash() {
+		t.Error("PreviousParentKey changed the hash")
+	}
+}
+
+func TestHashIncludesParentKey(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindInitiative, ID: "I-1", Title: "Title", ParentKey: "PROJ-1"}
+	other := base
+	other.ParentKey = "PROJ-2"
+	if base.Hash() == other.Hash() {
+		t.Error("ParentKey did not change the hash")
+	}
+}

@@ -776,3 +776,82 @@ func TestDeletedNeverCallsCreateOrUpdate(t *testing.T) {
 		}
 	}
 }
+
+func (w *world) setParent(t *testing.T, id int64, parent string) {
+	t.Helper()
+	if _, err := w.svc.UpdateInitiative(t.Context(), id, service.InitiativePatch{ParentCard: &parent}); err != nil {
+		t.Fatal(err)
+	}
+	w.mustNotify(t, event.InitiativeUpdated, id)
+}
+
+func (w *world) initiativeWithParent(t *testing.T, parent string) int64 {
+	t.Helper()
+	v, err := w.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Init", Brief: "Brief", ParentCard: parent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := parse(t, domain.KindInitiative, v.ID)
+	w.mustNotify(t, event.InitiativeCreated, id)
+	return id
+}
+
+func TestInitiativeCardCreatedUnderParent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1")
+	if got := calls[0].Request.ParentKey; got != "PROJ-7" {
+		t.Errorf("create ParentKey = %q, want PROJ-7", got)
+	}
+	if got := w.record(t, domain.KindInitiative, i).ParentKey; got != "PROJ-7" {
+		t.Errorf("record ParentKey = %q, want PROJ-7", got)
+	}
+}
+
+func TestParentChangeSendsPreviousAndNew(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	w.setParent(t, i, "PROJ-8")
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1", "update I-1")
+	if r := calls[1].Request; r.PreviousParentKey != "PROJ-7" || r.ParentKey != "PROJ-8" {
+		t.Errorf("update request parents = %q -> %q, want PROJ-7 -> PROJ-8", r.PreviousParentKey, r.ParentKey)
+	}
+	if got := w.record(t, domain.KindInitiative, i).ParentKey; got != "PROJ-8" {
+		t.Errorf("record ParentKey = %q, want PROJ-8", got)
+	}
+}
+
+func TestParentClearedSendsEmpty(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	w.setParent(t, i, "")
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1", "update I-1")
+	if r := calls[1].Request; r.PreviousParentKey != "PROJ-7" || r.ParentKey != "" {
+		t.Errorf("update request parents = %q -> %q, want PROJ-7 -> empty", r.PreviousParentKey, r.ParentKey)
+	}
+	if got := w.record(t, domain.KindInitiative, i).ParentKey; got != "" {
+		t.Errorf("record ParentKey = %q, want empty", got)
+	}
+}
+
+func TestUnchangedParentSendsNothingAboutParent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	title := "Renamed"
+	if _, err := w.svc.UpdateInitiative(t.Context(), i, service.InitiativePatch{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	w.mustNotify(t, event.InitiativeUpdated, i)
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1", "update I-1")
+	if r := calls[1].Request; r.PreviousParentKey != "PROJ-7" || r.ParentKey != r.PreviousParentKey {
+		t.Errorf("update request parents = %q -> %q, want both PROJ-7", r.PreviousParentKey, r.ParentKey)
+	}
+}
