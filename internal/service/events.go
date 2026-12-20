@@ -1,0 +1,69 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// record appends an event for the resource to the outbox. It must be called
+// from a Service bound to a transaction, so the event commits with the change.
+func (s *Service) record(ctx context.Context, typ event.Type, kind domain.Kind, id int64, resource any, change event.Change) error {
+	if s.embeds == nil {
+		return errors.New("record an event: service is not bound to a transaction")
+	}
+	if typ.Kind() != kind {
+		return fmt.Errorf("record an event: %s is not an event of a %s", typ, kind)
+	}
+	payload, err := event.EncodePayload(resource, change)
+	if err != nil {
+		return err
+	}
+	return s.store.AppendEvent(ctx, &event.Event{
+		ProjectID:  s.projectID,
+		Type:       typ,
+		Version:    event.Version(typ),
+		Kind:       kind,
+		ResourceID: id,
+		Payload:    payload,
+	})
+}
+
+// renamed returns the change for a title edit: the old title when it differs.
+func renamed(before, after string) event.Change {
+	if before == after {
+		return event.Change{}
+	}
+	return event.Change{PreviousTitle: before}
+}
+
+// derivedStatus returns the milestone's status derived from its tasks.
+func (s *Service) derivedStatus(ctx context.Context, milestoneID int64) (string, error) {
+	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, MilestoneID: milestoneID})
+	if err != nil {
+		return "", err
+	}
+	return domain.MilestoneStatus(tasks), nil
+}
+
+// recordMilestoneStatus records milestone.status_changed when the milestone's
+// derived status is no longer from.
+func (s *Service) recordMilestoneStatus(ctx context.Context, milestoneID int64, from string) error {
+	to, err := s.derivedStatus(ctx, milestoneID)
+	if err != nil || to == from {
+		return err
+	}
+	m, _, err := s.ownMilestone(ctx, milestoneID)
+	if err != nil {
+		return err
+	}
+	view, err := s.milestoneViewOf(ctx, m, false)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, event.MilestoneStatusChanged, domain.KindMilestone, milestoneID, view, event.Change{From: from, To: to})
+}

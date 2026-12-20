@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -51,6 +52,10 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		if err != nil {
 			return err
 		}
+		before, err := tx.derivedStatus(ctx, in.MilestoneID)
+		if err != nil {
+			return err
+		}
 		pos := in.Position
 		if pos == 0 {
 			next, err := tx.nextTaskPosition(ctx, in.MilestoneID)
@@ -76,7 +81,10 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 			return err
 		}
 		view = taskView(t, nil, false)
-		return nil
+		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
+			return err
+		}
+		return tx.recordMilestoneStatus(ctx, in.MilestoneID, before)
 	})
 	view.IndexWarning = warns[owner]
 	return view, err
@@ -170,6 +178,11 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 		if t.Status == domain.StatusDone || t.Status == domain.StatusCancelled {
 			return fmt.Errorf("%w: %s is %s and can no longer be edited", domain.ErrInvalid, domain.FormatID(domain.KindTask, id), t.Status)
 		}
+		previous := t.Title
+		before, err := tx.derivedStatus(ctx, t.MilestoneID)
+		if err != nil {
+			return err
+		}
 		if p.Title != nil {
 			if err := domain.RequireText("title", *p.Title); err != nil {
 				return err
@@ -199,7 +212,10 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 			return err
 		}
 		view = taskView(t, nil, false)
-		return nil
+		if err := tx.record(ctx, event.TaskUpdated, domain.KindTask, id, view, renamed(previous, t.Title)); err != nil {
+			return err
+		}
+		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
 	})
 	view.IndexWarning = warns[store.Owner{Kind: domain.KindTask, ID: id}]
 	return view, err
@@ -221,6 +237,10 @@ func (s *Service) SetTaskStatus(ctx context.Context, id int64, to domain.Status,
 		}
 		if err := t.CheckTransition(to, reason); err != nil {
 			return fmt.Errorf("%w: %w", domain.ErrInvalid, err)
+		}
+		before, err := tx.derivedStatus(ctx, t.MilestoneID)
+		if err != nil {
+			return err
 		}
 		from := t.Status
 		reason = strings.TrimSpace(reason)
@@ -248,7 +268,14 @@ func (s *Service) SetTaskStatus(ctx context.Context, id int64, to domain.Status,
 			}
 		}
 		view, err = tx.GetTask(ctx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		change := event.Change{From: string(from), To: string(to)}
+		if err := tx.record(ctx, event.TaskStatusChanged, domain.KindTask, id, view, change); err != nil {
+			return err
+		}
+		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
 	})
 	return view, err
 }

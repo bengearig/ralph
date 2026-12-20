@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -75,7 +76,10 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 			}
 		}
 		view, err = tx.milestoneViewOf(ctx, m, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.record(ctx, event.MilestoneCreated, domain.KindMilestone, m.ID, view, event.Change{})
 	})
 	view.IndexWarning = warns[owner]
 	return view, err
@@ -147,6 +151,7 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		if err := tx.requireWritable(ctx, domain.KindMilestone, id); err != nil {
 			return err
 		}
+		previous := m.Title
 		if p.Title != nil {
 			if err := domain.RequireText("title", *p.Title); err != nil {
 				return err
@@ -174,7 +179,10 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 			}
 		}
 		view, err = tx.milestoneViewOf(ctx, m, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.record(ctx, event.MilestoneUpdated, domain.KindMilestone, id, view, renamed(previous, m.Title))
 	})
 	view.IndexWarning = warns[store.Owner{Kind: domain.KindMilestone, ID: id}]
 	return view, err

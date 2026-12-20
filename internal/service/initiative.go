@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -46,7 +47,7 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 			return err
 		}
 		view = initiativeView(i)
-		return nil
+		return tx.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, view, event.Change{})
 	})
 	view.IndexWarning = warns[owner]
 	return view, err
@@ -89,6 +90,7 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 		if err := tx.requireWritable(ctx, domain.KindInitiative, id); err != nil {
 			return err
 		}
+		previous := i.Title
 		if p.Title != nil {
 			if err := domain.RequireText("title", *p.Title); err != nil {
 				return err
@@ -105,7 +107,7 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 			return err
 		}
 		view = initiativeView(i)
-		return nil
+		return tx.record(ctx, event.InitiativeUpdated, domain.KindInitiative, id, view, renamed(previous, i.Title))
 	})
 	view.IndexWarning = warns[store.Owner{Kind: domain.KindInitiative, ID: id}]
 	return view, err
