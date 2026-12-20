@@ -85,7 +85,9 @@ package is only compared with itself run the same way.
 - **Share environment once in `TestMain`, and call `t.Parallel()` in independent tests.** `t.Setenv` cannot be used in
   a parallel test, so settings every test needs, such as the home directory and the git author and committer identity,
   are set once in the package's `TestMain`. Every other test uses its own `t.TempDir()`, shares no mutable package
-  state, and calls `t.Parallel()` first. Run `go test -race -shuffle=on -count=3` on a package after making its tests
+  state, and calls `t.Parallel()` as the first statement. A test that cannot, because it changes a package-level
+  variable, the environment or the working directory, says why with `// allow-serial: <reason>` on its func line;
+  `scripts/check-test-conventions.sh` fails a top-level `TestXxx` that does neither. Run `go test -race -shuffle=on -count=3` on a package after making its tests
   parallel to expose hidden sharing.
 - **The CLI takes its streams, environment and working directory in a runtime value.** Tests pass in their own values,
   so they need no `t.Setenv`, no `os.Chdir`, and no capture of the process's standard streams, and they can run in

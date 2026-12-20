@@ -28,6 +28,8 @@ func newImportEnv(t *testing.T) *planEnv {
 }
 
 func TestImportEnvEmbeddingsOff(t *testing.T) {
+	t.Parallel()
+
 	e := newImportEnv(t)
 	loaded, err := config.Load(config.Sources{ProjectFile: config.ProjectPath(e.rt.WorkDir)})
 	if err != nil {

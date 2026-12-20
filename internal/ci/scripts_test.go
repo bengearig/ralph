@@ -19,7 +19,10 @@ func TestConventionsScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := "package x\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {\n"
+	head := "package x\n\nimport \"testing\"\n\n"
+	header := head + "func TestX(t *testing.T) {\n\tt.Parallel()\n"
+	noParallel := head + "func TestX(t *testing.T) {\n"
+	parallelMsg := "x_test.go:5: test does not call t.Parallel() first; call it, or mark the func line with // allow-serial: <reason>\n"
 	sleepLine := "\t" + sleepCall + "10 * time.Millisecond)"
 
 	tests := []struct {
@@ -33,7 +36,7 @@ func TestConventionsScript(t *testing.T) {
 			"sleep",
 			header + sleepLine + "\n}\n",
 			1,
-			"x_test.go:6: time.Sleep in a test; poll for the condition with a deadline\n",
+			"x_test.go:7: time.Sleep in a test; poll for the condition with a deadline\n",
 		},
 		{
 			"allowed",
@@ -45,7 +48,28 @@ func TestConventionsScript(t *testing.T) {
 			"allow without reason",
 			header + sleepLine + " // allow-sleep:\n}\n",
 			1,
-			"x_test.go:6: time.Sleep in a test; poll for the condition with a deadline\n",
+			"x_test.go:7: time.Sleep in a test; poll for the condition with a deadline\n",
+		},
+		{"parallel next line", noParallel[:len(noParallel)-1] + "\n\tt.Parallel()\n}\n", 0, ""},
+		{"not parallel", noParallel + "}\n", 1, parallelMsg},
+		{
+			"allow serial",
+			head + "func TestX(t *testing.T) { // allow-serial: shares a package hook\n}\n",
+			0,
+			"",
+		},
+		{"allow serial without reason", head + "func TestX(t *testing.T) { // allow-serial:\n}\n", 1, parallelMsg},
+		{
+			"TestMain and helper",
+			head + "func TestMain(m *testing.M) {\n}\n\nfunc helper(t *testing.T) {\n}\n\nfunc TestY(t *testing.T) {\n\tt.Parallel()\n}\n",
+			0,
+			"",
+		},
+		{
+			"sleep and parallel",
+			noParallel + sleepLine + "\n}\n",
+			1,
+			parallelMsg + "x_test.go:6: time.Sleep in a test; poll for the condition with a deadline\n",
 		},
 	}
 	for _, tc := range tests {
@@ -69,7 +93,7 @@ func TestConventionsScript(t *testing.T) {
 			}
 			want := ""
 			if tc.wantOut != "" {
-				want = filepath.Join(dir, "x_test.go") + strings.TrimPrefix(tc.wantOut, "x_test.go")
+				want = strings.ReplaceAll(tc.wantOut, "x_test.go", filepath.Join(dir, "x_test.go"))
 			}
 			if string(out) != want {
 				t.Errorf("output = %q, want %q", out, want)

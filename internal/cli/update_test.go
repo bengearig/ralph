@@ -279,7 +279,7 @@ func assertInstalled(t *testing.T, exe string) {
 	assertNoStaged(t, exe)
 }
 
-func TestUpdateInstalls(t *testing.T) {
+func TestUpdateInstalls(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	newFakeAPI(t, "v1.1.0", fakeRelease{tag: "v1.1.0"})
 	exe := stubUpdate(t, "v1.0.0")
 	h := newUpdateEnv(t)
@@ -301,7 +301,7 @@ func TestUpdateInstalls(t *testing.T) {
 	}
 }
 
-func TestUpdateJSON(t *testing.T) {
+func TestUpdateJSON(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	newFakeAPI(t, "v1.1.0", fakeRelease{tag: "v1.1.0"})
 	exe := stubUpdate(t, "v1.0.0")
 	h := newUpdateEnv(t)
@@ -325,7 +325,7 @@ func TestUpdateJSON(t *testing.T) {
 	}
 }
 
-func TestUpdateCheck(t *testing.T) {
+func TestUpdateCheck(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	type result struct {
 		Current         string `json:"current"`
 		Latest          string `json:"latest"`
@@ -363,7 +363,7 @@ func TestUpdateCheck(t *testing.T) {
 	}
 }
 
-func TestUpdateAlreadyCurrentAndNewer(t *testing.T) {
+func TestUpdateAlreadyCurrentAndNewer(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	t.Run("same", func(t *testing.T) {
 		newFakeAPI(t, "v1.1.0", fakeRelease{tag: "v1.1.0"})
 		exe := stubUpdate(t, "v1.1.0")
@@ -399,7 +399,7 @@ func TestUpdateAlreadyCurrentAndNewer(t *testing.T) {
 	})
 }
 
-func TestUpdateVersionAndPre(t *testing.T) {
+func TestUpdateVersionAndPre(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	releases := []fakeRelease{
 		{tag: "v1.0.0"},
 		{tag: "v1.1.0-rc.1", prerelease: true},
@@ -444,7 +444,7 @@ func TestUpdateVersionAndPre(t *testing.T) {
 	})
 }
 
-func TestUpdateDevBuild(t *testing.T) {
+func TestUpdateDevBuild(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	t.Run("refused", func(t *testing.T) {
 		api := newFakeAPI(t, "v1.1.0", fakeRelease{tag: "v1.1.0"})
 		exe := stubUpdate(t, "dev")
@@ -469,7 +469,7 @@ func TestUpdateDevBuild(t *testing.T) {
 	})
 }
 
-func TestUpdateFailures(t *testing.T) {
+func TestUpdateFailures(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	hangUp := func(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 		_, _ = w.Write(body[:len(body)/2])
@@ -539,7 +539,7 @@ func TestUpdateFailures(t *testing.T) {
 	})
 }
 
-func TestUpdateInterrupted(t *testing.T) {
+func TestUpdateInterrupted(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan struct{})
@@ -566,6 +566,8 @@ func TestUpdateInterrupted(t *testing.T) {
 }
 
 func TestUpdateHelpAndRegistration(t *testing.T) {
+	t.Parallel()
+
 	h := newUpdateEnv(t)
 	out := h.ok("update", "--help")
 	for _, flag := range []string{"--check", "--version", "--pre", "--force"} {
@@ -599,7 +601,7 @@ func changelogReleases() []fakeRelease {
 
 const changelogBlocks = "v1.1.0\n  - [K-1] M-1: First\n  - [K-1] M-2: Second\nv1.2.0\n  - [K-2] M-2: Third\n  - [K-2] M-3: Fourth\n"
 
-func TestUpdateChangelog(t *testing.T) {
+func TestUpdateChangelog(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	type entry struct {
 		Version string   `json:"tag"`
 		Lines   []string `json:"lines"`
@@ -792,7 +794,7 @@ func TestUpdateChangelog(t *testing.T) {
 	})
 }
 
-func TestUpdateUsesBinaryName(t *testing.T) {
+func TestUpdateUsesBinaryName(t *testing.T) { // allow-serial: replaces the package-level update hooks
 	var requested []string
 	api := newFakeAPI(t, "v1.1.0", fakeRelease{tag: "v1.1.0"})
 	api.onAsset = func(name string) { requested = append(requested, name) }

@@ -9,6 +9,8 @@ import (
 )
 
 func TestToolSummary(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name  string
 		input map[string]any
@@ -36,6 +38,8 @@ func TestToolSummary(t *testing.T) {
 }
 
 func TestTailBuffer(t *testing.T) {
+	t.Parallel()
+
 	b := &tailBuffer{max: 5}
 	_, _ = b.Write([]byte("abc"))
 	_, _ = b.Write([]byte("defgh"))
@@ -45,6 +49,8 @@ func TestTailBuffer(t *testing.T) {
 }
 
 func TestParserIgnoresJunk(t *testing.T) {
+	t.Parallel()
+
 	p := &streamParser{res: &harness.Result{}}
 	for _, line := range []string{"", "{", `{"type":"assistant","message":{"content":"plain string"}}`, `{"type":"unknown"}`} {
 		if p.handle([]byte(line)) {

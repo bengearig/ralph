@@ -51,6 +51,8 @@ func respond(status int, body string, headers map[string]string) *httptest.Serve
 }
 
 func TestRequestHeaders(t *testing.T) {
+	t.Parallel()
+
 	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte(testEmail+":"+testToken))
 	for _, tc := range []struct {
 		name, auth, want string
@@ -99,6 +101,8 @@ func TestRequestHeaders(t *testing.T) {
 }
 
 func TestDefaultBaseURL(t *testing.T) {
+	t.Parallel()
+
 	c, err := NewClient("acme", "widgets", testCfg(config.BitbucketAuthBasic), time.Second, env(goodEnv), nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +113,8 @@ func TestDefaultBaseURL(t *testing.T) {
 }
 
 func TestMissingEnv(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name    string
 		auth    string
@@ -135,6 +141,8 @@ func TestMissingEnv(t *testing.T) {
 }
 
 func TestBearerDoesNotRequireEmail(t *testing.T) {
+	t.Parallel()
+
 	_, err := NewClient("acme", "widgets", testCfg(config.BitbucketAuthBearer), time.Second, env(map[string]string{"RALPH_BITBUCKET_TOKEN": testToken}), nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +150,8 @@ func TestBearerDoesNotRequireEmail(t *testing.T) {
 }
 
 func TestStatusMapping(t *testing.T) {
+	t.Parallel()
+
 	long := strings.Repeat("x", 500)
 	for _, tc := range []struct {
 		name    string
@@ -207,6 +217,8 @@ func assertNoSecrets(t *testing.T, err error) {
 }
 
 func TestOversizeResponseRejected(t *testing.T) {
+	t.Parallel()
+
 	srv := respond(200, strings.Repeat("a", maxResponseBody+10), nil)
 	defer srv.Close()
 	_, err := newTestClient(t, srv.URL, 5*time.Second).do(context.Background(), "GET", "/x", nil, nil)
@@ -216,6 +228,8 @@ func TestOversizeResponseRejected(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
+	t.Parallel()
+
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -233,6 +247,8 @@ func TestTimeout(t *testing.T) {
 }
 
 func TestSingleAttempt(t *testing.T) {
+	t.Parallel()
+
 	for _, status := range []int{500, 429} {
 		var n atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
