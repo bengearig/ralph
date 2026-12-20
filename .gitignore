@@ -3,6 +3,10 @@
 /.ralph/runs/
 /.ralph/loop.lock
 
+# cutover leftovers kept for rollback
+/.ralph-poc/
+/.ralph-rolled-back/
+
 # build output
 /bin/
 /dist/
