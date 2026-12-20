@@ -203,6 +203,7 @@ func TestNameAndTypes(t *testing.T) {
 		event.InitiativeCreated, event.InitiativeUpdated, event.InitiativeDeleted,
 		event.MilestoneCreated, event.MilestoneUpdated, event.MilestoneStatusChanged, event.MilestoneDeleted,
 		event.TaskCreated, event.TaskUpdated, event.TaskStatusChanged, event.TaskDeleted,
+		event.PullRequestRecorded,
 	}
 	got := w.n.Types()
 	if len(got) != len(want) {

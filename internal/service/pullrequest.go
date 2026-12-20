@@ -7,6 +7,8 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/pr"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 // RecordMilestonePullRequest replaces a milestone's recorded pull request. Like
@@ -81,4 +83,27 @@ func (s *Service) recordPullRequest(ctx context.Context, typ event.Type, milesto
 		return err
 	}
 	return s.record(ctx, typ, domain.KindMilestone, milestoneID, view, event.Change{})
+}
+
+// PullRequestLink returns the link to show on a milestone's card for its
+// recorded pull request, or false when none is recorded.
+func (s *Service) PullRequestLink(ctx context.Context, milestoneID int64) (taskmanager.PullRequestLink, bool, error) {
+	m, _, err := s.ownMilestone(ctx, milestoneID)
+	if err != nil {
+		return taskmanager.PullRequestLink{}, false, err
+	}
+	r := m.PullRequest
+	if r.IsZero() {
+		return taskmanager.PullRequestLink{}, false, nil
+	}
+	url, ok := pr.Link(r.Provider, r.Namespace, r.Repository, r.Number)
+	if !ok {
+		return taskmanager.PullRequestLink{}, false, fmt.Errorf("%w: pull request provider %q is not registered", domain.ErrInvalid, r.Provider)
+	}
+	ref := fmt.Sprintf("%s#%d", r.Repository, r.Number)
+	return taskmanager.PullRequestLink{
+		ID:    fmt.Sprintf("%s:%s/%s", r.Provider, r.Namespace, ref),
+		Title: "Pull request " + ref,
+		URL:   url,
+	}, true, nil
 }

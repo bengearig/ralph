@@ -195,6 +195,23 @@ func (p *Provider) tokenUser(ctx context.Context, c *Client) (User, error) {
 	return u, nil
 }
 
+// LinkPullRequest shows the pull request on the card as a remote link.
+func (p *Provider) LinkPullRequest(ctx context.Context, key string, l taskmanager.PullRequestLink) error {
+	switch {
+	case strings.TrimSpace(key) == "":
+		return errors.New("jira: link pull request: card key is empty")
+	case strings.TrimSpace(l.ID) == "":
+		return errors.New("jira: link pull request: link ID is empty")
+	case strings.TrimSpace(l.URL) == "":
+		return errors.New("jira: link pull request: link URL is empty")
+	}
+	c, err := p.getClient()
+	if err != nil {
+		return err
+	}
+	return c.AddRemoteLink(ctx, key, l)
+}
+
 // AddToSprint puts a milestone's card in the sprint named by the request when
 // it is exactly one active or future sprint of the board, and otherwise in the
 // board's active sprint, with a note saying why the name was not used. It does

@@ -96,6 +96,18 @@ type SprintAdder interface {
 	AddToSprint(ctx context.Context, key string, r SprintRequest) (note string, err error)
 }
 
+// PullRequestLink is a pull request shown on a card. ID is stable for the
+// pull request, so a repeated link updates the one already there.
+type PullRequestLink struct {
+	ID, Title, URL string
+}
+
+// PullRequestLinker is implemented by providers that can link a pull request
+// to a card. Callers skip providers that do not.
+type PullRequestLinker interface {
+	LinkPullRequest(ctx context.Context, key string, l PullRequestLink) error
+}
+
 // Provider creates and updates cards in a task tracker.
 type Provider interface {
 	Name() string

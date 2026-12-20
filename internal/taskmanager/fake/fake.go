@@ -15,6 +15,7 @@ const (
 	OpCreate    = "create"
 	OpUpdate    = "update"
 	OpSetStatus = "set_status"
+	OpLink      = "link_pull_request"
 )
 
 // Call is one recorded call.
@@ -31,11 +32,19 @@ type SprintCall struct {
 	Request taskmanager.SprintRequest
 }
 
-// Provider is a recording taskmanager.Provider and taskmanager.SprintAdder.
+// LinkCall is one recorded LinkPullRequest call.
+type LinkCall struct {
+	Key  string
+	Link taskmanager.PullRequestLink
+}
+
+// Provider is a recording taskmanager.Provider, taskmanager.SprintAdder and
+// taskmanager.PullRequestLinker.
 type Provider struct {
 	mu         sync.Mutex
 	calls      []Call
 	sprints    []SprintCall
+	links      []LinkCall
 	sprintNote string
 	sprintErr  error
 	next       int
@@ -43,8 +52,9 @@ type Provider struct {
 }
 
 var (
-	_ taskmanager.Provider    = (*Provider)(nil)
-	_ taskmanager.SprintAdder = (*Provider)(nil)
+	_ taskmanager.Provider          = (*Provider)(nil)
+	_ taskmanager.SprintAdder       = (*Provider)(nil)
+	_ taskmanager.PullRequestLinker = (*Provider)(nil)
 )
 
 // New returns an empty fake provider.
@@ -126,4 +136,22 @@ func (p *Provider) AddToSprint(_ context.Context, key string, r taskmanager.Spri
 	defer p.mu.Unlock()
 	p.sprints = append(p.sprints, SprintCall{Key: key, Request: r})
 	return p.sprintNote, p.sprintErr
+}
+
+// LinkPullRequest records the call, or fails once when armed with
+// FailNext(OpLink, err). A failed call is recorded too.
+func (p *Provider) LinkPullRequest(_ context.Context, key string, l taskmanager.PullRequestLink) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.links = append(p.links, LinkCall{Key: key, Link: l})
+	err := p.fails[OpLink]
+	delete(p.fails, OpLink)
+	return err
+}
+
+// LinkCalls returns the recorded LinkPullRequest calls in order.
+func (p *Provider) LinkCalls() []LinkCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]LinkCall(nil), p.links...)
 }

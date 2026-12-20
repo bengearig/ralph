@@ -2,11 +2,16 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 func prRecord(n int) domain.PullRequestRecord {
@@ -178,5 +183,57 @@ func TestUpdateMilestoneKeepsPullRequest(t *testing.T) {
 	got := e.milestoneRecord(t)
 	if got.Title != title || got.PullRequest != prRecord(8) {
 		t.Errorf("title %q, record %+v", got.Title, got.PullRequest)
+	}
+}
+
+var prProviderNames atomic.Int64
+
+func registerPRProvider(t *testing.T) string {
+	t.Helper()
+	name := fmt.Sprintf("linktest-%d", prProviderNames.Add(1))
+	pr.Register(name, pr.Registration{
+		Locate: func(*config.Config, string) (pr.Coordinates, error) { return pr.Coordinates{}, nil },
+		New:    func(*config.Config, pr.Coordinates) pr.Provider { return nil },
+		Link: func(ns, repo string, n int) string {
+			return fmt.Sprintf("https://%s.example/%s/%s/pulls/%d", name, ns, repo, n)
+		},
+	})
+	return name
+}
+
+func TestPullRequestLink(t *testing.T) {
+	t.Parallel()
+	e := newGitEnv(t)
+	ctx := t.Context()
+
+	if _, ok, err := e.svc.PullRequestLink(ctx, e.milestone); err != nil || ok {
+		t.Fatalf("none recorded: ok = %v, err = %v", ok, err)
+	}
+
+	name := registerPRProvider(t)
+	rec := domain.PullRequestRecord{Provider: name, Namespace: "org", Repository: "repo", Number: 7}
+	if err := e.svc.RecordMilestonePullRequest(ctx, e.milestone, rec); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := e.svc.PullRequestLink(ctx, e.milestone)
+	if err != nil || !ok {
+		t.Fatalf("recorded: ok = %v, err = %v", ok, err)
+	}
+	want := taskmanager.PullRequestLink{
+		ID:    name + ":org/repo#7",
+		Title: "Pull request repo#7",
+		URL:   "https://" + name + ".example/org/repo/pulls/7",
+	}
+	if got != want {
+		t.Errorf("link = %+v, want %+v", got, want)
+	}
+
+	rec.Provider = "nowhere"
+	if err := e.svc.RecordMilestonePullRequest(ctx, e.milestone, rec); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = e.svc.PullRequestLink(ctx, e.milestone)
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "nowhere") {
+		t.Errorf("unknown provider: err = %v", err)
 	}
 }

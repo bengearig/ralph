@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,7 @@ const staleClaim = 5 * time.Minute
 // Source reads a resource as it is now and builds its card request.
 type Source interface {
 	CardRequest(ctx context.Context, kind domain.Kind, id int64) (service.CardSource, error)
+	PullRequestLink(ctx context.Context, milestoneID int64) (taskmanager.PullRequestLink, bool, error)
 }
 
 // Notifier makes the card of an event's resource match the resource.
@@ -88,6 +90,7 @@ func (n *Notifier) Types() []event.Type {
 		event.MilestoneCreated, event.MilestoneUpdated, event.MilestoneStatusChanged,
 		event.TaskCreated, event.TaskUpdated, event.TaskStatusChanged,
 		event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted,
+		event.PullRequestRecorded,
 	}
 }
 
@@ -114,6 +117,8 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		}
 	case event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted:
 		return n.cancel(ctx, kind, e.ResourceID)
+	case event.PullRequestRecorded:
+		return n.linkPullRequest(ctx, e.ResourceID)
 	default:
 		return nil
 	}
@@ -123,6 +128,51 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	})
 	return err
 }
+
+// linkPullRequest shows the milestone's recorded pull request on its card. It
+// never creates a card, and a pull request cleared since is left alone.
+func (n *Notifier) linkPullRequest(ctx context.Context, milestoneID int64) error {
+	name := domain.FormatID(domain.KindMilestone, milestoneID)
+	rec, err := n.Store.GetCard(ctx, domain.KindMilestone, milestoneID, n.ProviderName)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("get card record of %s: %w", name, err)
+	case rec.Key == "":
+		return nil
+	}
+	link, ok, err := n.Source.PullRequestLink(ctx, milestoneID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("build pull request link of %s: %w", name, err)
+	case !ok:
+		return nil
+	}
+	p, err := n.provider()
+	if err != nil {
+		return err
+	}
+	linker, ok := p.(taskmanager.PullRequestLinker)
+	if !ok {
+		return nil
+	}
+	if err := linker.LinkPullRequest(ctx, rec.Key, link); err != nil {
+		return n.fail(ctx, rec, n.Now(), fmt.Errorf("%s%s for %s: %w", linkFailure, rec.Key, name, err))
+	}
+	if strings.HasPrefix(rec.LastError, linkFailure) {
+		rec.LastError = ""
+		if err := n.Store.SaveCard(ctx, rec); err != nil {
+			return fmt.Errorf("save card record of %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// linkFailure starts the LastError of a failed pull request link.
+const linkFailure = "link pull request to card "
 
 // cancel moves the card of a deleted resource to the cancelled status and
 // removes its record. The card itself is never deleted.
