@@ -114,7 +114,10 @@ allowlist; the limit is not raised to cover it.
 CI runs it on the output of the same `go test` run that executes the tests, so the suite does not run twice. A test
 that must be slow is listed in `scripts/slow-tests.allow`, one line per test as
 `<package import path suffix> <TestName> <reason>`; the reason is required, and a line without one fails the check. An
-entry that matches no test is ignored. To run the guard locally:
+entry that matches no test is ignored. A test goes on the list only when its time comes from work it must do, such as
+building binaries, and not from waiting; the reason on its line says which. The limit was set from a run on a machine
+with many cores, so a test that is slow only on a CI runner is a candidate for the list when the cause is work. To run
+the guard locally:
 
 ```sh
 go test -json ./... | scripts/check-test-times.sh
