@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -41,6 +43,8 @@ type Notifier struct {
 	Provider func() (taskmanager.Provider, error)
 	Config   config.TaskManagerConfig
 	Now      func() time.Time
+	// Log receives warnings; nil discards them.
+	Log *slog.Logger
 
 	built *builtProvider
 }
@@ -66,6 +70,9 @@ func New(n Notifier) (*Notifier, error) {
 	}
 	if n.Now == nil {
 		n.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if n.Log == nil {
+		n.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	n.built = &builtProvider{}
 	return &n, nil
@@ -110,7 +117,10 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	default:
 		return nil
 	}
-	_, err := n.ensure(ctx, kind, e.ResourceID)
+	_, err := n.ensure(ctx, kind, e.ResourceID, ensureOpts{
+		Sprint:  true,
+		Started: e.Type == event.MilestoneStatusChanged,
+	})
 	return err
 }
 
@@ -158,9 +168,18 @@ func (n *Notifier) provider() (taskmanager.Provider, error) {
 	return p, nil
 }
 
+// ensureOpts says what ensure may do besides making the card match.
+type ensureOpts struct {
+	// Sprint allows adding a milestone's card to a sprint.
+	Sprint bool
+	// Started says the event moved the resource's status, which is when a
+	// card is added to a sprint under the started moment.
+	Started bool
+}
+
 // ensure makes the card of the resource match it and returns the card's key,
 // which is empty when the resource no longer exists.
-func (n *Notifier) ensure(ctx context.Context, kind domain.Kind, id int64) (string, error) {
+func (n *Notifier) ensure(ctx context.Context, kind domain.Kind, id int64, opts ensureOpts) (string, error) {
 	src, err := n.Source.CardRequest(ctx, kind, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -187,9 +206,9 @@ func (n *Notifier) ensure(ctx context.Context, kind domain.Kind, id int64) (stri
 	case taskmanager.PendingNone:
 		return rec.Key, nil
 	case taskmanager.PendingCreate:
-		return n.create(ctx, rec, req, hash)
+		return n.create(ctx, rec, req, hash, opts)
 	default:
-		return rec.Key, n.update(ctx, rec, req, hash)
+		return rec.Key, n.update(ctx, rec, req, hash, opts)
 	}
 }
 
@@ -207,7 +226,7 @@ func (n *Notifier) parentKey(ctx context.Context, parent service.CardParent, chi
 	if !n.Config.HasCardKind(string(parent.Kind)) {
 		return "", fmt.Errorf("card for %s needs the card of its parent %s: add %s to task_manager.card_kinds", childID, parentID, parent.Kind)
 	}
-	key, err := n.ensure(ctx, parent.Kind, parent.ID)
+	key, err := n.ensure(ctx, parent.Kind, parent.ID, ensureOpts{Sprint: true})
 	if err != nil {
 		return "", fmt.Errorf("parent card %s: %w", parentID, err)
 	}
@@ -217,7 +236,7 @@ func (n *Notifier) parentKey(ctx context.Context, parent service.CardParent, chi
 	return key, nil
 }
 
-func (n *Notifier) create(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string) (string, error) {
+func (n *Notifier) create(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string, opts ensureOpts) (string, error) {
 	p, err := n.provider()
 	if err != nil {
 		return "", err
@@ -251,10 +270,13 @@ func (n *Notifier) create(ctx context.Context, rec taskmanager.Record, req taskm
 	if err := n.finish(ctx, p, rec, req, hash); err != nil {
 		return card.Key, err
 	}
+	if opts.Sprint && n.sprintMoment() == taskmanager.SprintMomentCreated {
+		n.addToSprint(ctx, p, rec, req, taskmanager.SprintMomentCreated)
+	}
 	return card.Key, nil
 }
 
-func (n *Notifier) update(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string) error {
+func (n *Notifier) update(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string, opts ensureOpts) error {
 	p, err := n.provider()
 	if err != nil {
 		return err
@@ -263,7 +285,51 @@ func (n *Notifier) update(ctx context.Context, rec taskmanager.Record, req taskm
 	if err := p.Update(ctx, rec.Key, req); err != nil {
 		return n.fail(ctx, rec, now, fmt.Errorf("update card %s for %s: %w", rec.Key, req.ID, err))
 	}
-	return n.finish(ctx, p, rec, req, hash)
+	if err := n.finish(ctx, p, rec, req, hash); err != nil {
+		return err
+	}
+	if opts.Sprint && opts.Started && req.Status == string(domain.StatusInProgress) && n.sprintMoment() == taskmanager.SprintMomentStarted {
+		n.addToSprint(ctx, p, rec, req, taskmanager.SprintMomentStarted)
+	}
+	return nil
+}
+
+// sprintMoment returns the configured moment of a sprint add.
+func (n *Notifier) sprintMoment() string {
+	if n.Config.Jira.Sprint.When == taskmanager.SprintMomentStarted {
+		return taskmanager.SprintMomentStarted
+	}
+	return taskmanager.SprintMomentCreated
+}
+
+// addToSprint asks a provider that can to add a milestone's card to a sprint.
+// It is tried once: a failure or a note is logged and kept on the card record
+// and never fails the delivery.
+func (n *Notifier) addToSprint(ctx context.Context, p taskmanager.Provider, rec taskmanager.Record, req taskmanager.CardRequest, moment string) {
+	adder, ok := p.(taskmanager.SprintAdder)
+	if !ok || req.Kind != domain.KindMilestone {
+		return
+	}
+	note, err := adder.AddToSprint(ctx, rec.Key, taskmanager.SprintRequest{Kind: req.Kind, Moment: moment, Sprint: req.Sprint})
+	var msg string
+	switch {
+	case err != nil:
+		msg = "not added to a sprint: " + err.Error()
+	case note != "":
+		msg = "sprint: " + note
+	default:
+		return
+	}
+	n.Log.Warn("card sprint", "card", rec.Key, "id", req.ID, "problem", msg)
+	cur, err := n.Store.GetCard(ctx, rec.Kind, rec.EntityID, n.ProviderName)
+	if err != nil {
+		n.Log.Warn("card sprint: record not saved", "card", rec.Key, "id", req.ID, "error", err)
+		return
+	}
+	cur.LastError = msg
+	if err := n.Store.SaveCard(ctx, cur); err != nil {
+		n.Log.Warn("card sprint: record not saved", "card", rec.Key, "id", req.ID, "error", err)
+	}
 }
 
 // finish moves the card to the request's status and records the content as

@@ -160,3 +160,13 @@ func TestHashIncludesParentKey(t *testing.T) {
 		t.Error("ParentKey did not change the hash")
 	}
 }
+
+func TestHashIgnoresSprint(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindMilestone, ID: "M-1", Title: "Title", ParentKey: "PROJ-1", Status: "TODO"}
+	other := base
+	other.Sprint = "Sprint 42"
+	if base.Hash() != other.Hash() {
+		t.Error("Sprint changed the hash")
+	}
+}

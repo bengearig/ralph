@@ -159,6 +159,21 @@ type JiraConfig struct {
 	// OriginalEstimate is the placeholder given to a card with no estimate
 	// before it moves, per kind. Empty sets nothing.
 	OriginalEstimate JiraOriginalEstimate `koanf:"original_estimate" json:"original_estimate"`
+
+	Sprint JiraSprint `koanf:"sprint" json:"sprint"`
+}
+
+// Moments a milestone card can be added to a sprint.
+const (
+	SprintWhenCreated = "created"
+	SprintWhenStarted = "started"
+)
+
+// JiraSprint turns on adding a milestone's card to a sprint of a Jira Software
+// board. Board 0 means off.
+type JiraSprint struct {
+	Board int    `koanf:"board" json:"board"`
+	When  string `koanf:"when" json:"when"`
 }
 
 // JiraOriginalEstimate holds a Jira duration for each kind of card.
@@ -208,6 +223,12 @@ func (j JiraConfig) validate() []error {
 		if e.value != "" && !jiraDurationRE.MatchString(e.value) {
 			bad("task_manager.jira.original_estimate.%s: %q is not a Jira duration such as 5m, 2h, or 1d 4h", e.kind, e.value)
 		}
+	}
+	if j.Sprint.Board < 0 {
+		bad("task_manager.jira.sprint.board: %d is not valid; it must be a board ID, or 0 for off", j.Sprint.Board)
+	}
+	if j.Sprint.When != SprintWhenCreated && j.Sprint.When != SprintWhenStarted {
+		bad("task_manager.jira.sprint.when: %q is not valid; it must be %s or %s", j.Sprint.When, SprintWhenCreated, SprintWhenStarted)
 	}
 	return append(errs, j.validateStatusMap()...)
 }

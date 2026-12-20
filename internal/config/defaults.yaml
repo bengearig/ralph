@@ -136,6 +136,15 @@ task_manager:
       initiative: ""
       milestone: ""
       task: ""
+    # Adds a milestone's card to a sprint of a Jira Software board. board is
+    # the board's ID, the number in the board's URL; 0 means off. when is
+    # created (as the card is created) or started (when its status first
+    # moves to in progress). The sprint is the initiative's sprint name when
+    # it names an open sprint of the board, and otherwise the board's active
+    # sprint. A failure is logged and not retried.
+    sprint:
+      board: 0
+      when: created
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

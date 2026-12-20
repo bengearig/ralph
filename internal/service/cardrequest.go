@@ -49,7 +49,7 @@ func (s *Service) cardRequest(ctx context.Context, kind domain.Kind, id int64) (
 		req.Title, req.Description, req.ParentKey = i.Title, i.Brief, i.ParentCard
 		return CardSource{Request: req}, nil
 	case domain.KindMilestone:
-		m, _, err := s.ownMilestone(ctx, id)
+		m, owner, err := s.ownMilestone(ctx, id)
 		if err != nil {
 			return CardSource{}, err
 		}
@@ -58,6 +58,7 @@ func (s *Service) cardRequest(ctx context.Context, kind domain.Kind, id int64) (
 			return CardSource{}, err
 		}
 		req.Title, req.Description, req.Status = m.Title, m.Description, status
+		req.Sprint = owner.Sprint
 		return CardSource{Request: req, Parent: &CardParent{Kind: domain.KindInitiative, ID: m.InitiativeID}}, nil
 	case domain.KindTask:
 		t, _, _, err := s.ownTask(ctx, id)

@@ -27,7 +27,10 @@ const (
 	storeLabelPrefix    = "ralph-store-"
 )
 
-var _ taskmanager.Provider = (*Provider)(nil)
+var (
+	_ taskmanager.Provider    = (*Provider)(nil)
+	_ taskmanager.SprintAdder = (*Provider)(nil)
+)
 
 func init() {
 	taskmanager.Register(config.TaskManagerJira, func(cfg *config.Config, env func(string) (string, bool)) (taskmanager.Provider, error) {
@@ -141,6 +144,76 @@ func (p *Provider) SetStatus(ctx context.Context, key, status string) error {
 		prepare = func(ctx context.Context) error { return c.EnsureOriginalEstimate(ctx, key, p.estimateFor) }
 	}
 	return c.MoveIssue(ctx, key, path, prepare)
+}
+
+// AddToSprint puts a milestone's card in the sprint named by the request when
+// it is exactly one active or future sprint of the board, and otherwise in the
+// board's active sprint, with a note saying why the name was not used. It does
+// nothing when sprints are off or the kind or moment is not the configured
+// one, and leaves a card that is in a sprint that is not closed.
+func (p *Provider) AddToSprint(ctx context.Context, key string, r taskmanager.SprintRequest) (string, error) {
+	board := p.cfg.Sprint.Board
+	if board == 0 || r.Kind != domain.KindMilestone || r.Moment != p.cfg.Sprint.When {
+		return "", nil
+	}
+	c, err := p.getClient()
+	if err != nil {
+		return "", err
+	}
+	current, err := c.CardSprint(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	if current != nil && !strings.EqualFold(current.State, "closed") {
+		return "", nil
+	}
+	var reason string
+	if name := strings.TrimSpace(r.Sprint); name != "" {
+		open, err := c.BoardSprints(ctx, board, "active,future")
+		if err != nil {
+			return "", err
+		}
+		var matches []Sprint
+		for _, s := range open {
+			if strings.EqualFold(strings.TrimSpace(s.Name), name) {
+				matches = append(matches, s)
+			}
+		}
+		if len(matches) == 1 {
+			return "", c.AddToSprint(ctx, matches[0].ID, key)
+		}
+		if len(matches) == 0 {
+			reason = fmt.Sprintf("sprint %q is not an open sprint on board %d", name, board)
+		} else {
+			reason = fmt.Sprintf("sprint %q matches more than one open sprint on board %d", name, board)
+		}
+	}
+	active, err := c.BoardSprints(ctx, board, "active")
+	if err != nil {
+		if reason != "" {
+			return "", fmt.Errorf("%s; the active sprint could not be used: %w", reason, err)
+		}
+		return "", err
+	}
+	if len(active) == 0 {
+		if reason != "" {
+			return "", fmt.Errorf("%s, and board %d has no active sprint; the card stays in the backlog", reason, board)
+		}
+		return "", fmt.Errorf("board %d has no active sprint; the card stays in the backlog", board)
+	}
+	chosen := active[0]
+	for _, s := range active[1:] {
+		if s.StartDate.After(chosen.StartDate) || (s.StartDate.Equal(chosen.StartDate) && s.ID > chosen.ID) {
+			chosen = s
+		}
+	}
+	if err := c.AddToSprint(ctx, chosen.ID, key); err != nil {
+		return "", err
+	}
+	if reason != "" {
+		return reason + "; the card was added to the active sprint instead", nil
+	}
+	return "", nil
 }
 
 // estimateFor returns the placeholder estimate for the card kind whose

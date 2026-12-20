@@ -393,10 +393,14 @@ func (e *APIError) Error() string {
 
 func (e *APIError) hint() string {
 	switch e.Status {
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		if h := e.agileHint(); h != "" {
+			return h
+		}
+		if e.Status == http.StatusNotFound {
+			return "check task_manager.jira.base_url and project_key"
+		}
 		return "check the email and API token, and that the token's user can create issues in the project"
-	case http.StatusNotFound:
-		return "check task_manager.jira.base_url and project_key"
 	case http.StatusBadRequest:
 		text := strings.ToLower(strings.Join(e.Messages, " "))
 		if strings.Contains(text, "parent") {
@@ -414,6 +418,15 @@ func (e *APIError) hint() string {
 		return "rate limited"
 	}
 	return ""
+}
+
+// agileHint names the sprint setting and permission for a failure on an agile
+// path.
+func (e *APIError) agileHint() string {
+	if !strings.HasPrefix(e.path, agilePrefix) {
+		return ""
+	}
+	return "check task_manager.jira.sprint.board, that the board belongs to a Jira Software project the token's user can see, and that the user has permission to schedule issues"
 }
 
 func newAPIError(method, path string, resp *http.Response, body []byte) *APIError {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,7 @@ type app struct {
 	projectDir string
 	cfg        *config.Config
 	rt         Runtime
+	log        *slog.Logger
 	json       bool
 	watchClock watch.Clock
 	proc       *processor.Processor
@@ -150,7 +152,7 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if embedder != nil {
 		indexer = idx
 	}
-	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, sender: webhook.NewSender()}
+	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
 	for _, o := range opts {
 		o(a)
 	}
@@ -230,6 +232,7 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 			ProviderName: a.cfg.TaskManager.Provider,
 			Provider:     provider,
 			Config:       a.cfg.TaskManager,
+			Log:          a.log,
 		})
 		if err != nil {
 			return nil, err

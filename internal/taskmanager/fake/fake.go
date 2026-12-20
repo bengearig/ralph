@@ -25,15 +25,27 @@ type Call struct {
 	Status  string
 }
 
-// Provider is a recording taskmanager.Provider.
-type Provider struct {
-	mu    sync.Mutex
-	calls []Call
-	next  int
-	fails map[string]error
+// SprintCall is one recorded AddToSprint call.
+type SprintCall struct {
+	Key     string
+	Request taskmanager.SprintRequest
 }
 
-var _ taskmanager.Provider = (*Provider)(nil)
+// Provider is a recording taskmanager.Provider and taskmanager.SprintAdder.
+type Provider struct {
+	mu         sync.Mutex
+	calls      []Call
+	sprints    []SprintCall
+	sprintNote string
+	sprintErr  error
+	next       int
+	fails      map[string]error
+}
+
+var (
+	_ taskmanager.Provider    = (*Provider)(nil)
+	_ taskmanager.SprintAdder = (*Provider)(nil)
+)
 
 // New returns an empty fake provider.
 func New() *Provider { return &Provider{fails: map[string]error{}} }
@@ -91,4 +103,27 @@ func (p *Provider) SetStatus(_ context.Context, key, status string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.record(Call{Op: OpSetStatus, Key: key, Status: status})
+}
+
+// SetSprintResult sets what AddToSprint returns.
+func (p *Provider) SetSprintResult(note string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sprintNote, p.sprintErr = note, err
+}
+
+// SprintCalls returns the recorded AddToSprint calls in order.
+func (p *Provider) SprintCalls() []SprintCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]SprintCall(nil), p.sprints...)
+}
+
+// AddToSprint records the call and returns the result set with
+// SetSprintResult.
+func (p *Provider) AddToSprint(_ context.Context, key string, r taskmanager.SprintRequest) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sprints = append(p.sprints, SprintCall{Key: key, Request: r})
+	return p.sprintNote, p.sprintErr
 }

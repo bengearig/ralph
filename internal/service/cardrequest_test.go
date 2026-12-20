@@ -288,3 +288,32 @@ func TestCardRequestCarriesStoreID(t *testing.T) {
 		})
 	}
 }
+
+func TestCardRequestSprintOnlyForMilestones(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := taskSvc(t, 3)
+	v, err := svc.CreateInitiative(t.Context(), InitiativeInput{Title: "Init", Sprint: "Sprint 42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := parseID(t, v.ID)
+	ms := milestoneID(t, newMilestone(t, svc, MilestoneInput{InitiativeID: in, Title: "M"}))
+	task := readyTask(t, svc, ms, "A")
+	for _, tt := range []struct {
+		kind domain.Kind
+		id   int64
+		want string
+	}{
+		{domain.KindInitiative, in, ""},
+		{domain.KindMilestone, ms, "Sprint 42"},
+		{domain.KindTask, task, ""},
+	} {
+		got, err := svc.CardRequest(t.Context(), tt.kind, tt.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Request.Sprint != tt.want {
+			t.Errorf("%s Sprint = %q, want %q", tt.kind, got.Request.Sprint, tt.want)
+		}
+	}
+}

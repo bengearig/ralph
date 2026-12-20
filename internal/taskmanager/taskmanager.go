@@ -40,6 +40,9 @@ type CardRequest struct {
 	// StoreID is the identifier of the store that owns the card; empty for
 	// none.
 	StoreID string
+	// Sprint is the initiative's sprint name, set only for a milestone's
+	// card; empty for none. The hash ignores it.
+	Sprint string
 }
 
 // Hash returns the SHA-256 hex digest of the request's JSON encoding, so every
@@ -59,6 +62,27 @@ func (r CardRequest) Hash() string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// The moments a milestone's card can be added to a sprint.
+const (
+	SprintMomentCreated = "created"
+	SprintMomentStarted = "started"
+)
+
+// SprintRequest says which kind of card and which moment asked for a sprint
+// add. Sprint is the initiative's sprint name, empty for none.
+type SprintRequest struct {
+	Kind   domain.Kind
+	Moment string
+	Sprint string
+}
+
+// SprintAdder is implemented by providers that can add a card to a sprint.
+// Callers skip providers that do not. A non-empty note means the card was
+// added with a caveat; an error means it was not added.
+type SprintAdder interface {
+	AddToSprint(ctx context.Context, key string, r SprintRequest) (note string, err error)
 }
 
 // Provider creates and updates cards in a task tracker.
