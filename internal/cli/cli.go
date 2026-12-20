@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/watch"
 )
 
@@ -44,6 +45,8 @@ type builder struct {
 	loaded *config.Loaded
 	// watchClock drives watches; nil means the real clock.
 	watchClock watch.Clock
+	// notifiers are handed to each opened app; tests set them.
+	notifiers []notifier.Notifier
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.

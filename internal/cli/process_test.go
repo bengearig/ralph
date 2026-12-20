@@ -20,6 +20,7 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -399,5 +400,48 @@ func TestRetryNowRetriesWaitingItems(t *testing.T) {
 	}
 	if got := e.inboxLen(); got != 0 {
 		t.Errorf("inbox = %d, want empty", got)
+	}
+}
+
+type recordingNotifier struct {
+	mu   sync.Mutex
+	seen []event.Type
+}
+
+func (r *recordingNotifier) Name() string        { return "recorder" }
+func (r *recordingNotifier) Types() []event.Type { return nil }
+
+func (r *recordingNotifier) Notify(_ context.Context, e event.Event) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen = append(r.seen, e.Type)
+	return nil
+}
+
+func (r *recordingNotifier) Seen() []event.Type {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.seen)
+}
+
+func TestProcessDeliversToNotifiers(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	rec := &recordingNotifier{}
+	b := newBuilder(e.rt)
+	b.notifiers = []notifier.Notifier{rec}
+	run := func(args ...string) {
+		t.Helper()
+		if err := b.execute(t.Context(), args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+
+	run("process", "--once")
+	run("initiative", "create", "Alpha")
+	run("process", "--once")
+
+	if got := rec.Seen(); !slices.Contains(got, event.InitiativeCreated) {
+		t.Errorf("notifier saw %v, want %s", got, event.InitiativeCreated)
 	}
 }

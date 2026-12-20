@@ -16,6 +16,7 @@ import (
 	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
@@ -35,6 +36,7 @@ type app struct {
 	json       bool
 	watchClock watch.Clock
 	proc       *processor.Processor
+	notifiers  []notifier.Notifier
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -75,7 +77,7 @@ func (e notFoundError) Error() string { return e.msg }
 func (e notFoundError) Unwrap() error { return store.ErrNotFound }
 
 // openApp discovers the project, loads its configuration and opens its store. The caller closes the app.
-func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet) (*app, error) {
+func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, notifiers ...notifier.Notifier) (*app, error) {
 	flagDir, err := flags.GetString("project-dir")
 	if err != nil {
 		return nil, err
@@ -97,7 +99,7 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet) (*app, error
 	if err != nil {
 		return nil, err
 	}
-	a, err := wireApp(ctx, st, rt, projectDir, cfg)
+	a, err := wireApp(ctx, st, rt, projectDir, cfg, notifiers)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -105,7 +107,7 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet) (*app, error
 	return a, nil
 }
 
-func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string, cfg *config.Config) (*app, error) {
+func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string, cfg *config.Config, notifiers []notifier.Notifier) (*app, error) {
 	project, err := store.EnsureImplicitProject(ctx, st, cfg.ProjectName(projectDir))
 	if err != nil {
 		return nil, err
@@ -136,9 +138,12 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if embedder != nil {
 		indexer = idx
 	}
-	// Later milestones register their event handlers in this list.
-	var handlers []processor.Handler
-	proc, err := processor.New(processor.Options{
+	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, notifiers: notifiers}
+	handlers, err := notifier.Handlers(a.notifierList())
+	if err != nil {
+		return nil, err
+	}
+	a.proc, err = processor.New(processor.Options{
 		Store:     st,
 		ProjectID: project.Project.ID,
 		Handlers:  handlers,
@@ -149,15 +154,18 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if err != nil {
 		return nil, err
 	}
-	return &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, proc: proc}, nil
+	return a, nil
 }
+
+// notifierList returns the app's notifiers; it is the one place a notifier is added.
+func (a *app) notifierList() []notifier.Notifier { return a.notifiers }
 
 // Close releases the store.
 func (a *app) Close() error { return a.st.Close() }
 
 // withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
 func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
-	a, err := openApp(cmd.Context(), b.rt, cmd.Flags())
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), b.notifiers...)
 	if err != nil {
 		return err
 	}
