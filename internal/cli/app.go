@@ -19,6 +19,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/watch"
 )
 
 // app is an opened project: its store, its service and its configuration.
@@ -30,6 +31,7 @@ type app struct {
 	cfg        *config.Config
 	rt         Runtime
 	json       bool
+	watchClock watch.Clock
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -145,5 +147,6 @@ func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *ap
 	if err != nil {
 		return err
 	}
+	a.watchClock = b.watchClock
 	return errors.Join(fn(cmd.Context(), a), a.Close())
 }

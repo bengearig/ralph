@@ -12,6 +12,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/watch"
 )
 
 // initiativeDetail is an initiative with its milestones and their summed task counts.
@@ -93,52 +94,100 @@ func (b *builder) initiativeListCommand() *cobra.Command {
 }
 
 func (b *builder) initiativeShowCommand() *cobra.Command {
-	return &cobra.Command{
+	var sw *showWatch
+	cmd := &cobra.Command{
 		Use:   "show <id>",
 		Short: "Show an initiative and its progress",
-		Args:  cobra.ExactArgs(1),
+		Long: "Show an initiative and its progress.\n\n" +
+			showWatchHelp("initiative", "every milestone is DONE or CANCELLED and at least one is DONE",
+				"any task of any milestone is BLOCKED"),
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := sw.check(cmd); err != nil {
+				return err
+			}
 			id, err := parseID(domain.KindInitiative, args[0])
 			if err != nil {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.GetInitiative(ctx, id)
+				fetch := fetchInitiative(a, id)
+				if sw.Watch {
+					return a.watch(ctx, sw, watchSource(fetch, renderInitiative, initiativeState,
+						func(d initiativeDetail) string { return d.ID }))
+				}
+				detail, err := fetch(ctx)
 				if err != nil {
 					return err
-				}
-				ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{IncludeArchived: true})
-				if err != nil {
-					return err
-				}
-				detail := initiativeDetail{InitiativeView: v, TaskCounts: map[string]int{}, Milestones: ms}
-				for _, m := range ms {
-					for status, n := range m.TaskCounts {
-						detail.TaskCounts[status] += n
-					}
 				}
 				if a.json {
 					return writeJSON(a.rt.Out, detail)
 				}
-				if err := writeKeyValues(a.rt.Out, append(initiativePairs(v),
-					keyValue{"Tasks", orNone(formatCounts(detail.TaskCounts))})); err != nil {
-					return err
-				}
-				if v.Brief != "" {
-					if _, err := fmt.Fprintf(a.rt.Out, "\n%s\n", v.Brief); err != nil {
-						return err
-					}
-				}
-				if len(ms) == 0 {
-					return nil
-				}
-				if _, err := fmt.Fprintln(a.rt.Out, "\nMilestones:"); err != nil {
-					return err
-				}
-				return writeMilestoneTable(a.rt.Out, ms)
+				return renderInitiative(a.rt.Out, detail)
 			})
 		},
 	}
+	sw = addShowWatchFlags(cmd)
+	return cmd
+}
+
+func fetchInitiative(a *app, id int64) func(context.Context) (initiativeDetail, error) {
+	return func(ctx context.Context) (initiativeDetail, error) {
+		v, err := a.svc.GetInitiative(ctx, id)
+		if err != nil {
+			return initiativeDetail{}, err
+		}
+		ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{IncludeArchived: true})
+		if err != nil {
+			return initiativeDetail{}, err
+		}
+		detail := initiativeDetail{InitiativeView: v, TaskCounts: map[string]int{}, Milestones: ms}
+		for _, m := range ms {
+			for status, n := range m.TaskCounts {
+				detail.TaskCounts[status] += n
+			}
+		}
+		return detail, nil
+	}
+}
+
+func renderInitiative(w io.Writer, d initiativeDetail) error {
+	if err := writeKeyValues(w, append(initiativePairs(d.InitiativeView),
+		keyValue{"Tasks", orNone(formatCounts(d.TaskCounts))})); err != nil {
+		return err
+	}
+	if d.Brief != "" {
+		if _, err := fmt.Fprintf(w, "\n%s\n", d.Brief); err != nil {
+			return err
+		}
+	}
+	if len(d.Milestones) == 0 {
+		return nil
+	}
+	if _, err := fmt.Fprintln(w, "\nMilestones:"); err != nil {
+		return err
+	}
+	return writeMilestoneTable(w, d.Milestones)
+}
+
+func initiativeState(d initiativeDetail) watch.State {
+	if d.TaskCounts[string(domain.StatusBlocked)] > 0 {
+		return watch.Stuck
+	}
+	done := false
+	for _, m := range d.Milestones {
+		switch m.Status {
+		case domain.MilestoneDone:
+			done = true
+		case domain.MilestoneCancelled:
+		default:
+			return watch.NotDone
+		}
+	}
+	if done {
+		return watch.Done
+	}
+	return watch.NotDone
 }
 
 func (b *builder) initiativeUpdateCommand() *cobra.Command {

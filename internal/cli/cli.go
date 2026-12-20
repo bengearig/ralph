@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/watch"
 )
 
 // Runtime carries everything a command needs from the process.
@@ -41,6 +42,8 @@ type builder struct {
 	root   *cobra.Command
 	log    *slog.Logger
 	loaded *config.Loaded
+	// watchClock drives watches; nil means the real clock.
+	watchClock watch.Clock
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
