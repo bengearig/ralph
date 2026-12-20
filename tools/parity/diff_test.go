@@ -263,3 +263,170 @@ func TestRunDiffCommand(t *testing.T) {
 		t.Errorf("unreadable inventory exit %d", code)
 	}
 }
+
+func shapeOK(command string, paths ...shapePath) commandShape {
+	return commandShape{Command: command, Paths: paths}
+}
+
+func sp(path string, optional bool, types ...string) shapePath {
+	return shapePath{Path: path, Types: types, Optional: optional}
+}
+
+func TestDiffShapeRows(t *testing.T) {
+	t.Parallel()
+	poc := shapeInventory{Shapes: []commandShape{
+		shapeOK("task show T-1", sp(".", false, "object"), sp(".id", false, "string"), sp(".old", false, "number"),
+			sp(".kind", false, "string"), sp(".opt", false, "string"), sp(".renamed", false, "string"), sp(".n[].k", false, "string")),
+		{Command: "pocfails", ExitCode: 1, Error: "poc broke"},
+		{Command: "newfails", Paths: []shapePath{sp(".", false, "object")}},
+		{Command: "bothfail", ExitCode: 1, Error: "a"},
+		shapeOK("pocunique", sp(".", false, "object")),
+		shapeOK("same", sp(".", false, "object"), sp(".x", false, "string")),
+	}}
+	next := shapeInventory{Shapes: []commandShape{
+		shapeOK("task show T-1", sp(".", false, "object"), sp(".id", false, "string"), sp(".fresh", false, "null"),
+			sp(".kind", false, "null", "string"), sp(".opt", true, "string"), sp(".moved", false, "string"), sp(".n[].k", true, "string")),
+		shapeOK("pocfails", sp(".", false, "object")),
+		{Command: "newfails", ExitCode: 2, Error: "new broke"},
+		{Command: "bothfail", ExitCode: 2, Error: "b"},
+		shapeOK("newunique", sp(".", false, "object")),
+		shapeOK("same", sp(".", false, "object"), sp(".x", false, "string")),
+	}}
+	renames := renameMap{"task show T-1:.renamed": "task show T-1:.moved"}
+	rows := diffShapes(poc, next, renames)
+
+	want := map[string]string{
+		"json:task show T-1:.old":       kindOnlyPoC,
+		"json:task show T-1:.fresh":     kindOnlyNew,
+		"json:task show T-1:.kind type": kindChanged,
+		"json:pocfails":                 kindOnlyPoC,
+		"json:newfails":                 kindOnlyNew,
+		"json:pocunique":                kindOnlyPoC,
+		"json:newunique":                kindOnlyNew,
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %v, want keys %v", keys(rows), want)
+	}
+	for key, kind := range want {
+		if got := findRow(t, rows, key); got.Kind != kind {
+			t.Errorf("%s kind = %q, want %q", key, got.Kind, kind)
+		}
+	}
+	if r := findRow(t, rows, "json:task show T-1:.kind type"); r.PoC != "string" || r.New != "null, string" {
+		t.Errorf("type row = %+v", r)
+	}
+	if r := findRow(t, rows, "json:task show T-1:.old"); r.PoC != "number" || r.New != "" {
+		t.Errorf("path row = %+v", r)
+	}
+	if r := findRow(t, rows, "json:pocfails"); r.PoC != "poc broke" || r.New != "" {
+		t.Errorf("failure row = %+v", r)
+	}
+	if r := findRow(t, rows, "json:newfails"); r.New != "new broke" || r.PoC != "" {
+		t.Errorf("failure row = %+v", r)
+	}
+	for _, k := range keys(rows) {
+		for _, quiet := range []string{".opt", ".renamed", ".moved", ".n[]", "bothfail", "json:same"} {
+			if strings.Contains(k, quiet) {
+				t.Errorf("unexpected row %q", k)
+			}
+		}
+	}
+	for i := 1; i < len(rows); i++ {
+		if rows[i-1].Key >= rows[i].Key {
+			t.Errorf("rows not sorted: %q before %q", rows[i-1].Key, rows[i].Key)
+		}
+	}
+	if without := diffShapes(poc, next, nil); len(without) != len(rows)+2 {
+		t.Errorf("without the map: %v", keys(without))
+	}
+}
+
+func TestSplitShapeKey(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ in, cmd, path string }{
+		{"task show T-1:.a.b", "task show T-1", ".a.b"},
+		{"status:.", "status", "."},
+		{"list:[].id", "list", "[].id"},
+		{"x:y:.a", "x:y", ".a"},
+	} {
+		if cmd, path := splitShapeKey(c.in); cmd != c.cmd || path != c.path {
+			t.Errorf("splitShapeKey(%q) = %q, %q", c.in, cmd, path)
+		}
+	}
+}
+
+func TestCheckAcceptsShapeRows(t *testing.T) {
+	t.Parallel()
+	rows := []row{
+		{Key: "cli:a", Kind: kindOnlyPoC},
+		{Key: "json:status", Kind: kindOnlyNew, New: "broke"},
+		{Key: "json:task show T-1:.notes[].kind", Kind: kindOnlyPoC, PoC: "string"},
+		{Key: "json:task show T-1:.kind type", Kind: kindChanged},
+	}
+	header := "| Key | Kind | PoC | New | Status | Reference |\n| --- | --- | --- | --- | --- | --- |\n"
+	line := func(key, status, ref string) string {
+		return "| `" + key + "` | kind | poc | new | " + status + " | " + ref + " |\n"
+	}
+	cli := header + line("cli:a", "planned", "M-3")
+	js := header + line("json:status", "gap", "T-9") + line("json:task show T-1:.notes[].kind", "dropped", "D-2") + line("json:task show T-1:.kind type", "renamed", "D-5")
+
+	if problems := checkDocuments(rows, map[string]string{"cli.md": cli, "json.md": js}, true); len(problems) != 0 {
+		t.Errorf("problems = %v", problems)
+	}
+	missing := strings.Replace(js, line("json:status", "gap", "T-9"), "", 1)
+	if problems := checkDocuments(rows, map[string]string{"cli.md": cli, "json.md": missing}, false); len(problems) != 1 || !strings.HasPrefix(problems[0], "json:status: missing") {
+		t.Errorf("missing: %v", problems)
+	}
+	twice := map[string]string{"cli.md": cli + line("json:status", "gap", "T-9"), "json.md": js}
+	if problems := checkDocuments(rows, twice, false); len(problems) != 1 || !strings.HasPrefix(problems[0], "json:status: duplicate") {
+		t.Errorf("duplicate: %v", problems)
+	}
+	badStatus := strings.Replace(js, "dropped | D-2", "dropped | soon", 1)
+	if problems := checkDocuments(rows, map[string]string{"cli.md": cli, "json.md": badStatus}, false); len(problems) != 1 || !strings.Contains(problems[0], "needs a reference") {
+		t.Errorf("status: %v", problems)
+	}
+	noTask := strings.Replace(js, "gap | T-9", "gap | D-9", 1)
+	if problems := checkDocuments(rows, map[string]string{"cli.md": cli, "json.md": noTask}, true); len(problems) != 1 || !strings.Contains(problems[0], "gap needs a task") {
+		t.Errorf("gap: %v", problems)
+	}
+}
+
+func TestRunDiffShapes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	poc := write("poc.json", `{"binary_version":"x","shapes":[{"command":"status","exit_code":0,"error":"","paths":[{"path":".a","types":["string"],"optional":false}]}]}`)
+	next := write("new.json", `{"binary_version":"y","shapes":[{"command":"status","exit_code":0,"error":"","paths":[]}]}`)
+
+	var out, errOut bytes.Buffer
+	if code := run(t.Context(), []string{"diff", "--poc-shape", poc, "--new-shape", next}, &out, &errOut, nil); code != 0 {
+		t.Fatalf("diff exit %d: %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "| `json:status:.a` | only-poc | string |  |  |  |") {
+		t.Errorf("output = %q", out.String())
+	}
+
+	failing := write("failing.md", "no table\n")
+	errOut.Reset()
+	code := run(t.Context(), []string{"diff", "--poc-shape", poc, "--new-shape", next, "--check", failing}, &out, &errOut, nil)
+	if code != 1 || !strings.Contains(errOut.String(), "json:status:.a: missing") {
+		t.Errorf("check exit %d: %q", code, errOut.String())
+	}
+	passing := write("passing.md", "| `json:status:.a` | only-poc | string |  | dropped | D-4 |\n")
+	errOut.Reset()
+	if code := run(t.Context(), []string{"diff", "--poc-shape", poc, "--new-shape", next, "--check", passing}, &out, &errOut, nil); code != 0 {
+		t.Errorf("passing check exit %d: %q", code, errOut.String())
+	}
+	if code := run(t.Context(), []string{"diff", "--poc-shape", poc}, &out, &errOut, nil); code != 2 {
+		t.Errorf("missing --new-shape exit %d", code)
+	}
+	if code := run(t.Context(), []string{"diff"}, &out, &errOut, nil); code != 2 {
+		t.Errorf("no inputs exit %d", code)
+	}
+}

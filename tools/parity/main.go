@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 )
 
@@ -27,17 +28,19 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, environ []string) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: parity cli|diff [flags]")
+		_, _ = fmt.Fprintln(stderr, "usage: parity cli|shape|diff [flags]")
 		return 2
 	}
 	var err error
 	switch args[0] {
 	case "cli":
 		err = runCLI(ctx, args[1:], stderr, environ)
+	case "shape":
+		err = runShape(ctx, args[1:], stderr, environ)
 	case "diff":
 		err = runDiff(args[1:], stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "parity: unknown command %q (want cli or diff)\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "parity: unknown command %q (want cli, shape or diff)\n", args[0])
 		return 2
 	}
 	var usage usageError
@@ -84,6 +87,8 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("diff", stderr)
 	poc := fs.String("poc", "", "inventory of the proof of concept")
 	next := fs.String("new", "", "inventory of the new build")
+	pocShape := fs.String("poc-shape", "", "JSON shape inventory of the proof of concept")
+	newShape := fs.String("new-shape", "", "JSON shape inventory of the new build")
 	mapFile := fs.String("map", "", "JSON file of intentional renames")
 	final := fs.Bool("final", false, "require every gap row to cite a task")
 	var checks stringList
@@ -92,26 +97,44 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 		return usageError{err.Error()}
 	}
 	checks = append(checks, fs.Args()...)
-	if *poc == "" || *next == "" {
-		return usageError{"diff needs --poc and --new"}
+	if (*poc == "") != (*next == "") || (*pocShape == "") != (*newShape == "") {
+		return usageError{"diff needs --poc with --new, and --poc-shape with --new-shape"}
+	}
+	if *poc == "" && *pocShape == "" {
+		return usageError{"diff needs --poc and --new, or --poc-shape and --new-shape"}
 	}
 	if len(checks) == 0 && (*final || fs.NArg() > 0) {
 		return usageError{"--final and extra files need --check"}
 	}
 
-	pi, err := readInventory(*poc)
-	if err != nil {
-		return err
-	}
-	ni, err := readInventory(*next)
-	if err != nil {
-		return err
-	}
 	renames, err := loadRenameMap(*mapFile)
 	if err != nil {
 		return err
 	}
-	rows := diffInventories(pi, ni, renames)
+	var rows []row
+	if *poc != "" {
+		pi, err := readInventory(*poc)
+		if err != nil {
+			return err
+		}
+		ni, err := readInventory(*next)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, diffInventories(pi, ni, renames)...)
+	}
+	if *pocShape != "" {
+		ps, err := readShapes(*pocShape)
+		if err != nil {
+			return err
+		}
+		ns, err := readShapes(*newShape)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, diffShapes(ps, ns, renames)...)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Key < rows[j].Key })
 	if len(checks) == 0 {
 		return writeRows(stdout, rows)
 	}

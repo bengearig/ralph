@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -106,5 +107,76 @@ Exit codes: 0 on success, 3 when a person is needed,
 	}
 
 	root.AddCommand(list, nested)
+	root.AddCommand(shapeCommands()...)
 	return root
+}
+
+// shapeCommands are hidden so that they stay out of the help inventory.
+func shapeCommands() []*cobra.Command {
+	data := &cobra.Command{
+		Use:    "data",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), `{
+  "id": "T-1",
+  "count": 3,
+  "done": false,
+  "owner": null,
+  "meta": {"a": {"b": "x"}},
+  "tags": [],
+  "mixed": 1,
+  "notes": [{"kind": "NOTE", "body": "x"}, {"kind": "ITERATION", "extra": true}]
+}`)
+			return err
+		},
+	}
+	list := &cobra.Command{
+		Use:    "datalist",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), `[{"id": 1}, {"id": 2, "name": "n"}]`)
+			return err
+		},
+	}
+	fail := &cobra.Command{
+		Use:    "fail",
+		Hidden: true,
+		RunE: func(*cobra.Command, []string) error {
+			fmt.Fprintln(os.Stderr, "boom: it failed")
+			fmt.Fprintln(os.Stderr, "second line")
+			os.Exit(3)
+			return nil
+		},
+	}
+	text := &cobra.Command{
+		Use:    "text",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			fmt.Fprintln(os.Stderr, "warning: plain text")
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "not json at all")
+			return err
+		},
+	}
+	env := &cobra.Command{
+		Use:    "env",
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "{%q: true}\n", "env_"+envState())
+			return err
+		},
+	}
+	args := &cobra.Command{
+		Use:    "args",
+		Hidden: true,
+		Args:   cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("project-dir")
+			doc := map[string]any{"project_dir=" + dir: true}
+			for _, a := range args {
+				doc["arg="+a] = true
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+		},
+	}
+	return []*cobra.Command{data, list, fail, text, env, args}
 }
