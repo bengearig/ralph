@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/watch"
 )
@@ -16,7 +17,10 @@ import (
 // milestoneDetail is a milestone with its tasks.
 type milestoneDetail struct {
 	service.MilestoneView
-	Tasks []service.TaskView `json:"tasks"`
+	Tasks     []service.TaskView       `json:"tasks"`
+	WaitingOn []loop.DependencyFinding `json:"waiting_on,omitempty"`
+	// deps holds a finding per dependency, when they could be checked.
+	deps []loop.DependencyFinding
 }
 
 func (b *builder) milestoneCommand() *cobra.Command {
@@ -149,6 +153,7 @@ func (b *builder) milestoneShowCommand() *cobra.Command {
 }
 
 func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, error) {
+	waiting := a.newWaitingChecker()
 	return func(ctx context.Context) (milestoneDetail, error) {
 		v, err := a.svc.GetMilestone(ctx, id)
 		if err != nil {
@@ -162,12 +167,13 @@ func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, er
 			tasks = []service.TaskView{}
 		}
 		withPullRequestURL(v.PullRequest)
-		return milestoneDetail{MilestoneView: v, Tasks: tasks}, nil
+		deps := waiting.findings(ctx, v)
+		return milestoneDetail{MilestoneView: v, Tasks: tasks, WaitingOn: loop.Unsatisfied(deps), deps: deps}, nil
 	}
 }
 
 func renderMilestone(w io.Writer, d milestoneDetail) error {
-	if err := writeKeyValues(w, milestonePairs(d.MilestoneView)); err != nil {
+	if err := writeKeyValues(w, milestonePairs(d.MilestoneView, d.deps)); err != nil {
 		return err
 	}
 	if d.Description != "" {
@@ -302,14 +308,14 @@ func parseMilestoneIDs(items []string) ([]int64, error) {
 	return ids, nil
 }
 
-func milestonePairs(v service.MilestoneView) []keyValue {
+func milestonePairs(v service.MilestoneView, findings []loop.DependencyFinding) []keyValue {
 	pairs := []keyValue{
 		{"ID", v.ID}, {"Initiative", v.InitiativeID}, {"Title", v.Title}, {"Slug", v.Slug},
 		{"Position", fmt.Sprint(v.Position)}, {"Status", v.Status},
 		{"Tasks", orNone(formatCounts(v.TaskCounts))},
 	}
 	if len(v.DependsOn) > 0 {
-		pairs = append(pairs, keyValue{"Depends on", strings.Join(v.DependsOn, ", ")})
+		pairs = append(pairs, keyValue{"Depends on", dependsOnLine(v.DependsOn, findings)})
 	}
 	if v.Branch != "" {
 		pairs = append(pairs, keyValue{"Branch", v.Branch})
@@ -328,7 +334,7 @@ func (a *app) writeMilestone(v service.MilestoneView) error {
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}
-	return writeKeyValues(a.rt.Out, milestonePairs(v))
+	return writeKeyValues(a.rt.Out, milestonePairs(v, nil))
 }
 
 func writeMilestoneTable(w io.Writer, views []service.MilestoneView) error {
