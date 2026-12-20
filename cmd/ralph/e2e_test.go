@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +34,43 @@ printf '%%s\n' "$task" >> work.txt
 %[2]q task status "$task" DONE >&2 || exit 1
 printf '{"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":0.01,"num_turns":1,"duration_ms":5}\n'
 `
+
+var (
+	buildOnce  sync.Once
+	buildCount atomic.Int32
+	buildDir   string
+	buildPath  string
+	buildErr   error
+)
+
+// sharedBinary builds the binary once per test process. TestMain removes the
+// directory it lives in.
+func sharedBinary() (string, error) {
+	buildOnce.Do(func() {
+		buildCount.Add(1)
+		dir, err := os.MkdirTemp("", "ralph-e2e-bin-")
+		if err != nil {
+			buildErr = err
+			return
+		}
+		buildDir = dir
+		path := filepath.Join(dir, names.Binary)
+		if out, err := exec.CommandContext(context.Background(), "go", "build", "-o", path, ".").CombinedOutput(); err != nil {
+			buildErr = fmt.Errorf("go build: %w\n%s", err, out)
+			return
+		}
+		buildPath = path
+	})
+	return buildPath, buildErr
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if buildDir != "" {
+		_ = os.RemoveAll(buildDir)
+	}
+	os.Exit(code)
+}
 
 type e2eProject struct {
 	t      *testing.T
@@ -58,10 +97,9 @@ func newE2EProject(t *testing.T) *e2eProject {
 		}
 	}
 	root := t.TempDir()
-	bin := filepath.Join(root, names.Binary)
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
+	bin, err := sharedBinary()
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	p := &e2eProject{
@@ -317,5 +355,35 @@ func TestLoopInterruptedEndToEnd(t *testing.T) {
 	}
 	if got := p.taskStatus("T-1"); got != "DONE" {
 		t.Errorf("T-1 = %s, want DONE", got)
+	}
+}
+
+func TestE2EBinaryBuiltOnce(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	const callers = 8
+	paths := make([]string, callers)
+	errs := make([]error, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			paths[i], errs[i] = sharedBinary()
+		}()
+	}
+	wg.Wait()
+	for i := range callers {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if paths[i] != paths[0] {
+			t.Errorf("caller %d got %q, want %q", i, paths[i], paths[0])
+		}
+	}
+	if got := buildCount.Load(); got != 1 {
+		t.Errorf("build ran %d times, want 1", got)
 	}
 }
