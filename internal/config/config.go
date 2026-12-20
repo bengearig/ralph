@@ -32,6 +32,9 @@ const (
 // HarnessClaudeCode names the Claude Code harness.
 const HarnessClaudeCode = "claude_code"
 
+// Harnesses returns the registered harness names.
+func Harnesses() []string { return slices.Clone(harnessNames) }
+
 // Step is a phase of the workflow that can run on its own harness and model.
 type Step string
 
@@ -39,6 +42,9 @@ type Step string
 const (
 	StepLoop Step = "loop"
 )
+
+// Steps returns the configurable steps in order.
+func Steps() []Step { return []Step{StepLoop} }
 
 // Values of git.stale_base.
 const (
@@ -59,6 +65,8 @@ const (
 )
 
 var (
+	harnessNames = []string{HarnessClaudeCode}
+
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
 
@@ -80,7 +88,7 @@ type Config struct {
 	Git     GitConfig     `koanf:"git" json:"git"`
 	PR      PRConfig      `koanf:"pr" json:"pr"`
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
-	Steps   Steps         `koanf:"steps" json:"steps"`
+	Steps   StepSettings  `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
 	Import  ImportConfig  `koanf:"import" json:"import"`
 	UI      UIConfig      `koanf:"ui" json:"ui"`
@@ -149,8 +157,8 @@ type ClaudeCodeConfig struct {
 	ExtraArgs      []string `koanf:"extra_args" json:"extra_args"`
 }
 
-// Steps holds the per-step harness and model overrides.
-type Steps struct {
+// StepSettings holds the per-step harness and model overrides.
+type StepSettings struct {
 	Loop StepConfig `koanf:"loop" json:"loop"`
 }
 
@@ -162,7 +170,7 @@ type StepConfig struct {
 }
 
 // Step returns the overrides configured for step.
-func (s Steps) Step(step Step) (StepConfig, error) {
+func (s StepSettings) Step(step Step) (StepConfig, error) {
 	switch step {
 	case StepLoop:
 		return s.Loop, nil
@@ -333,8 +341,9 @@ func (c *Config) Validate() error {
 			errs = append(errs, errors.New("embeddings.ollama.model: must not be blank"))
 		}
 	}
-	if strings.TrimSpace(c.Harness.Default) == "" {
-		errs = append(errs, errors.New("harness.default: must not be blank"))
+	check("harness.default", c.Harness.Default, harnessNames)
+	if c.Steps.Loop.Harness != "" {
+		check("steps.loop.harness", c.Steps.Loop.Harness, harnessNames)
 	}
 	if strings.TrimSpace(c.Harness.ClaudeCode.Binary) == "" {
 		errs = append(errs, errors.New("harness.claude_code.binary: must not be blank"))

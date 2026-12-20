@@ -433,13 +433,11 @@ func TestHarnessDefault(t *testing.T) {
 	if err != nil || l.Config.Harness.Default != "claude_code" {
 		t.Fatalf("default: %+v, %v", l, err)
 	}
-	l, err = load(t, "harness:\n  default: other\n")
-	if err != nil || l.Config.Harness.Default != "other" {
-		t.Fatalf("file: %+v, %v", l, err)
+	if _, err = load(t, "harness:\n  default: other\n"); err == nil || !strings.Contains(err.Error(), `"other"`) {
+		t.Fatalf("file: err = %v, want mention of \"other\"", err)
 	}
-	l, err = load(t, "harness:\n  default: other\n", "RALPH_HARNESS__DEFAULT=third")
-	if err != nil || l.Config.Harness.Default != "third" {
-		t.Fatalf("env: %+v, %v", l, err)
+	if _, err = load(t, "harness:\n  default: other\n", "RALPH_HARNESS__DEFAULT=third"); err == nil || !strings.Contains(err.Error(), `"third"`) || strings.Contains(err.Error(), `"other"`) {
+		t.Fatalf("env: err = %v, want mention of \"third\" only", err)
 	}
 	if _, err = load(t, "harness:\n  default: \"  \"\n"); err == nil || !strings.Contains(err.Error(), "harness.default") {
 		t.Errorf("blank: err = %v, want mention of harness.default", err)
@@ -671,10 +669,11 @@ func TestLoopAndHarnessSettings(t *testing.T) {
 	if _, err = l.Config.ResolveStep("nope"); err == nil || !strings.Contains(err.Error(), `unknown step "nope"`) {
 		t.Errorf("unknown step: err = %v", err)
 	}
-	l, err = load(t, "steps:\n  loop:\n    harness: other\n")
-	if err != nil {
-		t.Fatal(err)
+	if _, err = load(t, "steps:\n  loop:\n    harness: other\n"); err == nil || !strings.Contains(err.Error(), "steps.loop.harness") {
+		t.Errorf("load unknown harness: err = %v", err)
 	}
+	l.Config.Steps.Loop.Harness = "other"
+	l.Config.Steps.Loop.Model = ""
 	if _, err = l.Config.ResolveStep(StepLoop); err == nil || !strings.Contains(err.Error(), `unknown harness "other"`) {
 		t.Errorf("unknown harness: err = %v", err)
 	}

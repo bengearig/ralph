@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -36,10 +37,7 @@ func (b *builder) statusCommand() *cobra.Command {
 				scope = domain.FormatID(domain.KindInitiative, id)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				fetch := func(ctx context.Context) (service.StatusView, error) {
-					return a.svc.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
-				}
-				return runList(ctx, a, lw, scope, fetch, writeStatus)
+				return runList(ctx, a, lw, scope, fetchStatus(a, initiativeID, archived), writeStatus)
 			})
 		},
 	}
@@ -50,7 +48,44 @@ func (b *builder) statusCommand() *cobra.Command {
 	return cmd
 }
 
-func writeStatus(w io.Writer, v service.StatusView) error {
+// statusMilestone is a milestone in the status output, with the dependencies it is waiting on.
+type statusMilestone struct {
+	service.MilestoneView
+	WaitingOn []string `json:"waiting_on,omitempty"`
+}
+
+type statusInitiative struct {
+	service.InitiativeStatus
+	Milestones []statusMilestone `json:"milestones"`
+}
+
+type statusDetail struct {
+	Initiatives []statusInitiative `json:"initiatives"`
+}
+
+func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context) (statusDetail, error) {
+	waiting := a.newWaitingChecker()
+	return func(ctx context.Context) (statusDetail, error) {
+		v, err := a.svc.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+		if err != nil {
+			return statusDetail{}, err
+		}
+		out := statusDetail{Initiatives: make([]statusInitiative, len(v.Initiatives))}
+		for i, in := range v.Initiatives {
+			ms := make([]statusMilestone, len(in.Milestones))
+			for j, m := range in.Milestones {
+				ms[j] = statusMilestone{MilestoneView: m}
+				if unmet := loop.Unsatisfied(waiting.findings(ctx, m)); len(unmet) > 0 {
+					ms[j].WaitingOn = findingIDs(unmet)
+				}
+			}
+			out.Initiatives[i] = statusInitiative{InitiativeStatus: in, Milestones: ms}
+		}
+		return out, nil
+	}
+}
+
+func writeStatus(w io.Writer, v statusDetail) error {
 	if len(v.Initiatives) == 0 {
 		_, err := fmt.Fprintln(w, "no initiatives")
 		return err
@@ -60,7 +95,11 @@ func writeStatus(w io.Writer, v service.StatusView) error {
 			return err
 		}
 		for _, m := range i.Milestones {
-			line := fmt.Sprintf("  %s [%s] %s", m.ID, m.Status, m.Title)
+			line := fmt.Sprintf("  %s [%s]", m.ID, m.Status)
+			if len(m.WaitingOn) > 0 {
+				line += "  waiting on " + strings.Join(m.WaitingOn, ", ")
+			}
+			line += " " + m.Title
 			if len(m.DependsOn) > 0 {
 				line += "  depends on " + strings.Join(m.DependsOn, ", ")
 			}

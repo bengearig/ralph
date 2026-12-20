@@ -12,6 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
+	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -224,7 +226,8 @@ func (t *tools) milestoneList(ctx context.Context, _ *mcp.CallToolRequest, in mi
 
 type milestoneDetail struct {
 	service.MilestoneView
-	Tasks []service.TaskView `json:"tasks"`
+	WaitingOn []loop.DependencyFinding `json:"waiting_on,omitempty" jsonschema:"unsatisfied dependencies and why; omitted when none or when git cannot be checked"`
+	Tasks     []service.TaskView       `json:"tasks"`
 }
 
 func (t *tools) milestoneGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, milestoneDetail, error) {
@@ -237,7 +240,42 @@ func (t *tools) milestoneGet(ctx context.Context, _ *mcp.CallToolRequest, in idI
 		return nil, milestoneDetail{}, toolError(err)
 	}
 	tasks, err := t.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
-	return nil, milestoneDetail{MilestoneView: m, Tasks: tasks}, toolError(err)
+	return nil, milestoneDetail{MilestoneView: m, WaitingOn: t.waitingOn(ctx, m), Tasks: tasks}, toolError(err)
+}
+
+// waitingOn lists m's unsatisfied dependencies. It is nil when m needs no
+// check, drift cannot be checked, or any dependency check fails.
+func (t *tools) waitingOn(ctx context.Context, m service.MilestoneView) []loop.DependencyFinding {
+	if len(m.DependsOn) == 0 || t.driftInput == nil ||
+		m.Status == domain.MilestoneDone || m.Status == domain.MilestoneCancelled {
+		return nil
+	}
+	id, err := domain.ParseID(domain.KindMilestone, m.ID)
+	if err != nil {
+		return nil
+	}
+	if _, err := t.driftInput(ctx, id); err != nil {
+		return nil
+	}
+	var fs []loop.DependencyFinding
+	for _, ref := range m.DependsOn {
+		depID, err := domain.ParseID(domain.KindMilestone, ref)
+		if err != nil {
+			return nil
+		}
+		dm, err := t.svc.GetMilestone(ctx, depID)
+		if err != nil {
+			return nil
+		}
+		f, err := loop.ClassifyDependency(ctx, dm, func(ctx context.Context) (drift.Input, error) {
+			return t.driftInput(ctx, depID)
+		})
+		if err != nil {
+			return nil
+		}
+		fs = append(fs, f)
+	}
+	return loop.Unsatisfied(fs)
 }
 
 type milestoneUpdateIn struct {
@@ -306,7 +344,7 @@ func (t *tools) registerPlanning(s *mcp.Server) error {
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_list", Annotations: readOnly("List milestones"),
 		Description: "List milestones with derived status and task counts, optionally for one initiative. Milestones of archived initiatives are hidden unless include_archived is set."}, t.milestoneList)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_get", Annotations: readOnly("Get milestone"),
-		Description: "Get a milestone with its tasks in loop order."}, t.milestoneGet)
+		Description: "Get a milestone with its tasks in loop order. waiting_on lists the dependencies that are not yet satisfied and why; it is omitted when there are none or when git cannot be checked."}, t.milestoneGet)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_update", Annotations: write("Update milestone"),
 		Description: "Edit a milestone's title, description, position, or dependencies. Omitted fields are unchanged. depends_on replaces the whole set (milestones may be in other initiatives; cycles are refused); an empty array clears it."}, t.milestoneUpdate)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_delete", Annotations: destructive("Delete milestone"),

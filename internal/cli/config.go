@@ -14,7 +14,7 @@ func (a *builder) configCommand() *cobra.Command {
 		Use:   "config",
 		Short: "Inspect how configuration is resolved",
 	}
-	cmd.AddCommand(a.configPathCommand(), a.configShowCommand())
+	cmd.AddCommand(a.configPathCommand(), a.configShowCommand(), a.configStepsCommand(), a.configValidateCommand())
 	return cmd
 }
 
@@ -92,6 +92,67 @@ func (a *builder) configShowCommand() *cobra.Command {
 				return err
 			}
 			_, err = a.rt.Out.Write(y)
+			return err
+		},
+	}
+}
+
+func (a *builder) configStepsCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "steps",
+		Short: "Show the effective harness and model for each step",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			loaded, err := a.loadLogged()
+			if err != nil {
+				return err
+			}
+			asJSON, err := cmd.Flags().GetBool("json")
+			if err != nil {
+				return err
+			}
+			steps := config.Steps()
+			resolved := make([]config.StepResolution, 0, len(steps))
+			for _, step := range steps {
+				r, err := loaded.Config.ResolveStep(step)
+				if err != nil {
+					return err
+				}
+				resolved = append(resolved, r)
+			}
+			if asJSON {
+				return writeJSON(a.rt.Out, resolved)
+			}
+			rows := make([][]string, len(resolved))
+			for i, r := range resolved {
+				model := r.Model
+				if model == "" {
+					model = "(harness default)"
+				}
+				rows[i] = []string{string(r.Step), r.Harness, model}
+			}
+			return writeTable(a.rt.Out, []string{"STEP", "HARNESS", "MODEL"}, rows)
+		},
+	}
+}
+
+func (a *builder) configValidateCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "validate",
+		Short: "Load and validate the configuration",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := a.loadLogged(); err != nil {
+				return err
+			}
+			asJSON, err := cmd.Flags().GetBool("json")
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return json.NewEncoder(a.rt.Out).Encode(map[string]bool{"valid": true})
+			}
+			_, err = fmt.Fprintln(a.rt.Out, "configuration is valid")
 			return err
 		},
 	}

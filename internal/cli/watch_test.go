@@ -334,7 +334,7 @@ func TestShowStates(t *testing.T) {
 		return out
 	}
 	initiative := func(blocked int, statuses ...string) initiativeDetail {
-		return initiativeDetail{TaskCounts: map[string]int{"BLOCKED": blocked}, Milestones: ms(statuses...)}
+		return initiativeDetail{Status: service.InitiativeStatus{TaskCounts: map[string]int{"BLOCKED": blocked}, Milestones: ms(statuses...)}}
 	}
 	for name, tc := range map[string]struct{ got, want watch.State }{
 		"initiative none":        {initiativeState(initiative(0)), watch.NotDone},
