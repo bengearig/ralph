@@ -274,7 +274,7 @@ func TestDeliverSuccess(t *testing.T) {
 	if got := r.String(); got != "0 dispatched, 0 delivered, 0 failed" {
 		t.Fatalf("String = %q", got)
 	}
-	if got := (Result{1, 2, 3}).String(); got != "1 dispatched, 2 delivered, 3 failed" {
+	if got := (Result{Dispatched: 1, Delivered: 2, Failed: 3}).String(); got != "1 dispatched, 2 delivered, 3 failed" {
 		t.Fatalf("String = %q", got)
 	}
 }
@@ -573,7 +573,7 @@ func TestRunPassesUntilCancelled(t *testing.T) {
 		return ctx.Err()
 	}
 	var passes int
-	err := p.Run(ctx, 7*time.Second, func(_ Result, err error) {
+	err := p.Run(ctx, 7*time.Second, PassOptions{}, func(_ Result, err error) {
 		if err != nil {
 			t.Errorf("pass error: %v", err)
 		}
@@ -606,7 +606,7 @@ func TestRunReportsPassErrorsAndGoesOn(t *testing.T) {
 		return ctx.Err()
 	}
 	var errs int
-	err := p.Run(ctx, time.Second, func(_ Result, err error) {
+	err := p.Run(ctx, time.Second, PassOptions{}, func(_ Result, err error) {
 		if err != nil {
 			errs++
 		}

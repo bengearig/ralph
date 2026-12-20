@@ -70,6 +70,8 @@ type PassOptions struct {
 // Result counts what a pass did.
 type Result struct {
 	Dispatched, Delivered, Failed int
+	// Embedded counts index inbox owners embedded; an owner whose embedding failed counts in Failed.
+	Embedded int
 }
 
 func (r Result) String() string {
@@ -157,7 +159,7 @@ func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
 			return res, err
 		}
 	}
-	if err := p.drainIndex(ctx, o); err != nil {
+	if err := p.drainIndex(ctx, o, &res); err != nil {
 		return res, err
 	}
 	if err := p.deliver(ctx, o, &res); err != nil {
@@ -166,14 +168,16 @@ func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
 	return res, nil
 }
 
-// Run makes a pass, reports it to onPass, waits interval and repeats until ctx
-// is done, then returns its error.
-func (p *Processor) Run(ctx context.Context, interval time.Duration, onPass func(Result, error)) error {
+// Run makes a pass with o, reports it to onPass, waits interval and repeats
+// until ctx is done, then returns its error. Only the first pass uses o, so
+// RetryNow does not defeat the backoff of every later pass.
+func (p *Processor) Run(ctx context.Context, interval time.Duration, o PassOptions, onPass func(Result, error)) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		res, err := p.Once(ctx, PassOptions{})
+		res, err := p.Once(ctx, o)
+		o = PassOptions{}
 		if cerr := ctx.Err(); cerr != nil && err != nil {
 			return cerr
 		}
@@ -282,7 +286,7 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 	}
 }
 
-func (p *Processor) drainIndex(ctx context.Context, o PassOptions) error {
+func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) error {
 	if p.indexer == nil {
 		return nil
 	}
@@ -301,7 +305,7 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := p.indexOne(ctx, it); err != nil {
+			if err := p.indexOne(ctx, it, res); err != nil {
 				return err
 			}
 		}
@@ -311,11 +315,14 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions) error {
 	}
 }
 
-func (p *Processor) indexOne(ctx context.Context, it store.IndexItem) error {
+func (p *Processor) indexOne(ctx context.Context, it store.IndexItem, res *Result) error {
 	_, ierr := p.embed(ctx, it.Owner)
 	if ierr == nil || errors.Is(ierr, store.ErrNotFound) {
 		if err := p.st.CompleteIndexItem(ctx, it.ID); err != nil {
 			return fmt.Errorf("completing index item %d: %w", it.ID, err)
+		}
+		if ierr == nil {
+			res.Embedded++
 		}
 		return nil
 	}
@@ -324,6 +331,7 @@ func (p *Processor) indexOne(ctx context.Context, it store.IndexItem) error {
 	if err := p.st.FailIndexItem(ctx, it.ID, truncate(ierr.Error(), maxErrorLength), next); err != nil {
 		return fmt.Errorf("recording failure of index item %d: %w", it.ID, err)
 	}
+	res.Failed++
 	return nil
 }
 

@@ -95,6 +95,8 @@ type Config struct {
 
 	Embeddings EmbeddingsConfig `koanf:"embeddings" json:"embeddings"`
 	Search     SearchConfig     `koanf:"search" json:"search"`
+
+	Processor ProcessorConfig `koanf:"processor" json:"processor"`
 }
 
 // GitConfig controls how ralph names branches and commits and talks to git.
@@ -216,6 +218,13 @@ type InitConfig struct {
 // SearchConfig controls search.
 type SearchConfig struct {
 	Limit int `koanf:"limit" json:"limit"`
+}
+
+// ProcessorConfig controls the processor that embeds queued text and delivers events.
+type ProcessorConfig struct {
+	Interval    time.Duration `koanf:"interval" json:"interval"`
+	Auto        bool          `koanf:"auto" json:"auto"`
+	AutoTimeout time.Duration `koanf:"auto_timeout" json:"auto_timeout"`
 }
 
 // EmbeddingsConfig controls how entity text is embedded for search.
@@ -360,6 +369,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Search.Limit < 1 {
 		errs = append(errs, fmt.Errorf("search.limit: %d is not valid; it must be at least 1", c.Search.Limit))
+	}
+	if c.Processor.Interval <= 0 {
+		errs = append(errs, fmt.Errorf("processor.interval: %s is not valid; it must be positive", c.Processor.Interval))
+	}
+	if c.Processor.AutoTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("processor.auto_timeout: %s is not valid; it must be positive", c.Processor.AutoTimeout))
 	}
 	if c.Import.MaxFileBytes < 1 {
 		errs = append(errs, fmt.Errorf("import.max_file_bytes: %d is not valid; it must be at least 1", c.Import.MaxFileBytes))

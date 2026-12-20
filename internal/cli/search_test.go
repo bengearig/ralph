@@ -59,15 +59,22 @@ func newEmbedServer(t *testing.T) *embedServer {
 	return s
 }
 
-// newEmbedEnv is an initialised project whose configuration holds embeddings.
+// newEmbedEnv is an initialised project whose configuration holds embeddings
+// and no automatic processing, so queued owners stay queued until a test runs a pass.
 func newEmbedEnv(t *testing.T, embeddings string) *planEnv {
+	t.Helper()
+	return newProjectEnv(t, "embeddings:\n"+embeddings+"processor:\n  auto: false\n")
+}
+
+// newProjectEnv is an initialised project with yaml as its project configuration.
+func newProjectEnv(t *testing.T, yaml string) *planEnv {
 	t.Helper()
 	e := newPlanEnv(t)
 	path := config.ProjectPath(e.rt.WorkDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("embeddings:\n"+embeddings), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return e

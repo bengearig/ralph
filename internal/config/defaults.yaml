@@ -92,6 +92,17 @@ embeddings:
 search:
   # Maximum results a search returns when no limit is given.
   limit: 10
+processor:
+  # How often `ralph process` looks for queued work when it runs in the
+  # background.
+  interval: 5s
+  # Make one processing pass before every command that opens the project,
+  # except `ralph process` and `ralph mcp`, so queued embeddings are done
+  # before the command runs. A failure only warns.
+  auto: true
+  # Longest a processing pass before a command may take; the rest stays
+  # queued.
+  auto_timeout: 5s
 harness:
   # Name of the agent harness ralph installs into projects and drives. The
   # registered harnesses are listed by the commands that use this setting.

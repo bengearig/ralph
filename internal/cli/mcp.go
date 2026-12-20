@@ -21,7 +21,8 @@ func (b *builder) mcpCommand() *cobra.Command {
 		Long: `Runs an MCP server on stdin/stdout for the project in the current directory.
 Agent harnesses launch it themselves; ` + "`" + names.Binary + " init`" + ` registers it with Claude Code.
 Logs go to stderr because stdout carries the protocol.`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			fresh := b.freshness(cmd)
 			if fresh.warning != "" {
