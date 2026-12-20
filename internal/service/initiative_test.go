@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -284,5 +286,97 @@ func TestInitiativeWritesAreTransactional(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Title != "Kept" {
 		t.Errorf("initiatives = %+v, want only \"Kept\"", got)
+	}
+}
+
+func TestInitiativeParentCardAndSprint(t *testing.T) {
+	t.Parallel()
+	svc, st, p := projectService(t)
+	ctx := t.Context()
+
+	v, err := svc.CreateInitiative(ctx, InitiativeInput{Title: "Alpha", ParentCard: " PROJ-123 ", Sprint: "  Sprint 42  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ParentCard != "PROJ-123" || v.Sprint != "Sprint 42" {
+		t.Fatalf("created = %q, %q, want trimmed values", v.ParentCard, v.Sprint)
+	}
+	id := parseID(t, v.ID)
+
+	got, err := svc.UpdateInitiative(ctx, id, InitiativePatch{Title: strPtr("Beta")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ParentCard != "PROJ-123" || got.Sprint != "Sprint 42" {
+		t.Errorf("update leaving them out = %q, %q, want kept", got.ParentCard, got.Sprint)
+	}
+	if got, err = svc.GetInitiative(ctx, id); err != nil || got.ParentCard != "PROJ-123" || got.Sprint != "Sprint 42" {
+		t.Errorf("get = %+v, %v", got, err)
+	}
+
+	after := len(eventsOf(t, st, p.ID))
+	if got, err = svc.UpdateInitiative(ctx, id, InitiativePatch{ParentCard: strPtr("A_B-9"), Sprint: strPtr(" Sprint 43 ")}); err != nil {
+		t.Fatal(err)
+	}
+	if got.ParentCard != "A_B-9" || got.Sprint != "Sprint 43" {
+		t.Errorf("changed = %q, %q", got.ParentCard, got.Sprint)
+	}
+	es := eventsAfter(t, st, p.ID, after)
+	requireTypes(t, es, event.InitiativeUpdated)
+	pl := decodeEvent(t, es[0])
+	if resourceField(t, pl, "parent_card") != "A_B-9" || resourceField(t, pl, "sprint") != "Sprint 43" {
+		t.Errorf("payload resource = %s, want the new values", pl.Resource)
+	}
+
+	after = len(eventsOf(t, st, p.ID))
+	if _, err = svc.UpdateInitiative(ctx, id, InitiativePatch{ParentCard: strPtr("A_B-9"), Sprint: strPtr("Sprint 43")}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(eventsOf(t, st, p.ID)); n != after {
+		t.Errorf("update changing nothing recorded %d events", n-after)
+	}
+
+	if got, err = svc.UpdateInitiative(ctx, id, InitiativePatch{ParentCard: strPtr(""), Sprint: strPtr(" ")}); err != nil {
+		t.Fatal(err)
+	}
+	if got.ParentCard != "" || got.Sprint != "" {
+		t.Errorf("cleared = %q, %q", got.ParentCard, got.Sprint)
+	}
+	cleared := decodeEvent(t, eventsAfter(t, st, p.ID, after)[0])
+	if resourceField(t, cleared, "parent_card") != nil || resourceField(t, cleared, "sprint") != nil {
+		t.Errorf("cleared payload still carries parent_card: %s", cleared.Resource)
+	}
+
+	for _, key := range []string{"PROJ-123", "A_B-9"} {
+		if _, err := svc.UpdateInitiative(ctx, id, InitiativePatch{ParentCard: strPtr(key)}); err != nil {
+			t.Errorf("parent card %q: %v", key, err)
+		}
+	}
+	long := strings.Repeat("s", 256)
+	invalid := map[string]InitiativePatch{
+		"lowercase":      {ParentCard: strPtr("proj-1")},
+		"no dash":        {ParentCard: strPtr("PROJ123")},
+		"no number":      {ParentCard: strPtr("PROJ-")},
+		"newline":        {Sprint: strPtr("Sprint\n42")},
+		"carriage":       {Sprint: strPtr("Sprint\r42")},
+		"too long":       {Sprint: strPtr(long)},
+		"invalid + good": {ParentCard: strPtr("bad"), Sprint: strPtr("fine")},
+	}
+	for name, patch := range invalid {
+		if _, err := svc.UpdateInitiative(ctx, id, patch); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("update %s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+	if _, err := svc.CreateInitiative(ctx, InitiativeInput{Title: "Bad", ParentCard: "proj-1"}); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("create with bad parent card: err = %v", err)
+	}
+	if _, err := svc.CreateInitiative(ctx, InitiativeInput{Title: "Bad", Sprint: long}); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("create with long sprint: err = %v", err)
+	}
+	if _, err := svc.UpdateInitiative(ctx, id, InitiativePatch{Sprint: strPtr(strings.Repeat("s", 255))}); err != nil {
+		t.Errorf("255-character sprint: %v", err)
+	}
+	if g, _ := svc.GetInitiative(ctx, id); g.ParentCard != "A_B-9" {
+		t.Errorf("rejected updates changed the parent card to %q", g.ParentCard)
 	}
 }

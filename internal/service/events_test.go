@@ -102,13 +102,13 @@ func TestInitiativeEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	up := eventsAfter(t, st, p.ID, 1)
-	requireTypes(t, up, event.InitiativeUpdated, event.InitiativeUpdated, event.InitiativeUpdated)
-	for i, want := range []string{"", "", "Alpha"} {
+	requireTypes(t, up, event.InitiativeUpdated, event.InitiativeUpdated)
+	for i, want := range []string{"", "Alpha"} {
 		if got := decodeEvent(t, up[i]).PreviousTitle; got != want {
 			t.Errorf("update %d previous_title = %q, want %q", i, got, want)
 		}
 	}
-	if got := resourceField(t, decodeEvent(t, up[2]), "title"); got != "Beta" {
+	if got := resourceField(t, decodeEvent(t, up[1]), "title"); got != "Beta" {
 		t.Errorf("last update resource title = %v, want Beta", got)
 	}
 }

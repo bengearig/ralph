@@ -41,6 +41,8 @@ type Initiative struct {
 	Slug       string
 	Title      string
 	Brief      string
+	ParentCard string
+	Sprint     string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	ArchivedAt time.Time

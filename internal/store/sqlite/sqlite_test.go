@@ -62,6 +62,25 @@ func TestMigrations(t *testing.T) {
 		}
 	})
 
+	t.Run("initiatives gain empty parent card and sprint columns", func(t *testing.T) {
+		t.Parallel()
+		s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+		ctx := t.Context()
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (stable_id, slug, name, created_at, updated_at) VALUES ('p', 'p', 'P', 'x', 'x')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO initiatives (stable_id, project_id, slug, title, brief, created_at, updated_at) VALUES ('i', 1, 'i', 'I', '', 'x', 'x')`); err != nil {
+			t.Fatal(err)
+		}
+		var parent, sprint string
+		if err := s.db.QueryRowContext(ctx, `SELECT parent_card, sprint FROM initiatives`).Scan(&parent, &sprint); err != nil {
+			t.Fatal(err)
+		}
+		if parent != "" || sprint != "" {
+			t.Errorf("defaults = %q, %q, want empty", parent, sprint)
+		}
+	})
+
 	t.Run("reopening applies nothing", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "ralph.db")

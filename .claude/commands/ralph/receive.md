@@ -21,7 +21,9 @@ Do the following, using the `ralph` MCP tools:
 2. Call `search` with the gist of the instructions to find related initiatives, documents, and tasks. Mention anything
    relevant.
 3. Call `initiative_create` with a short title and the instructions **verbatim** as the `brief`. Do not paraphrase the
-   brief. Note `confirm_outline` in the result; step 8 uses it.
+   brief. Note `confirm_outline` in the result; step 8 uses it. Also pass `parent_card` when the user names a parent card
+   (for example "under PROJ-123") and `sprint` when the user names a sprint (for example "in Sprint 42"). Never guess
+   either one; leave the parameter out when the user has not named it.
 4. Read the codebase only as far as needed to understand where the work lands.
 5. Ask the user high-level questions, a few at a time, most consequential first: goals and what success looks like,
    scope and non-goals, who is affected, constraints, integrations, risks, and the order in which value should be
@@ -89,7 +91,8 @@ Use this when the arguments are an initiative ID, typically after a kickback fro
 1. Load the current plan: `initiative_get`, `milestone_list` and `task_list` for the initiative, and `doc_list` for
    the initiative. Read the `KICKBACK` notes (`task_get`) to learn what prompted the revision.
 2. Discuss the high-level change with the user, as in step 5 above. Record it as `brief` or `decision` documents; the
-   initiative's brief stays verbatim.
+   initiative's brief stays verbatim. To give, change or remove the initiative's parent card or sprint, call
+   `initiative_update` with `parent_card` or `sprint` (an empty string removes it), and never guess either one.
 3. Revisions always need approval. Present the revised outline in plan mode, as in **Approving through plan mode**
    above, and once the plan is approved, apply it:
    - new milestones with `milestone_create`, changed ones with `milestone_update`, setting `depends_on` for any

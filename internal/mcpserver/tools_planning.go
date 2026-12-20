@@ -42,6 +42,9 @@ type initiativeCreateIn struct {
 	Title string `json:"title" jsonschema:"short title for the initiative"`
 	Brief string `json:"brief,omitempty" jsonschema:"the instructions exactly as received"`
 	Slug  string `json:"slug,omitempty" jsonschema:"optional slug; derived from title when omitted"`
+
+	ParentCard string `json:"parent_card,omitempty" jsonschema:"key of an existing tracker card the initiative's card goes under, such as PROJ-123; only when the user names it, never guessed"`
+	Sprint     string `json:"sprint,omitempty" jsonschema:"name of the sprint the milestone cards go to; only when the user names it, never guessed"`
 }
 
 // initiativeCreateOut adds MCP-only guidance to the shared view.
@@ -51,7 +54,7 @@ type initiativeCreateOut struct {
 }
 
 func (t *tools) initiativeCreate(ctx context.Context, _ *mcp.CallToolRequest, in initiativeCreateIn) (*mcp.CallToolResult, initiativeCreateOut, error) {
-	v, err := t.svc.CreateInitiative(ctx, service.InitiativeInput{Title: in.Title, Brief: in.Brief, Slug: in.Slug})
+	v, err := t.svc.CreateInitiative(ctx, service.InitiativeInput{Title: in.Title, Brief: in.Brief, Slug: in.Slug, ParentCard: in.ParentCard, Sprint: in.Sprint})
 	if err != nil {
 		return nil, initiativeCreateOut{}, toolError(err)
 	}
@@ -84,6 +87,9 @@ type initiativeUpdateIn struct {
 	ID    string  `json:"id" jsonschema:"initiative ID, for example I-1"`
 	Title *string `json:"title,omitempty" jsonschema:"new title"`
 	Brief *string `json:"brief,omitempty" jsonschema:"new brief, replacing the old one"`
+
+	ParentCard *string `json:"parent_card,omitempty" jsonschema:"new parent card key such as PROJ-123; an empty string removes it; omit to leave it alone"`
+	Sprint     *string `json:"sprint,omitempty" jsonschema:"new sprint name; an empty string removes it; omit to leave it alone"`
 }
 
 func (t *tools) initiativeUpdate(ctx context.Context, _ *mcp.CallToolRequest, in initiativeUpdateIn) (*mcp.CallToolResult, service.InitiativeView, error) {
@@ -91,7 +97,7 @@ func (t *tools) initiativeUpdate(ctx context.Context, _ *mcp.CallToolRequest, in
 	if err != nil {
 		return nil, service.InitiativeView{}, err
 	}
-	v, err := t.svc.UpdateInitiative(ctx, id, service.InitiativePatch{Title: in.Title, Brief: in.Brief})
+	v, err := t.svc.UpdateInitiative(ctx, id, service.InitiativePatch{Title: in.Title, Brief: in.Brief, ParentCard: in.ParentCard, Sprint: in.Sprint})
 	return nil, v, toolError(err)
 }
 
@@ -325,7 +331,7 @@ func (t *tools) registerPlanning(s *mcp.Server) error {
 	mcp.AddTool(s, &mcp.Tool{Name: "initiative_get", Annotations: readOnly("Get initiative"),
 		Description: "Get an initiative with its brief."}, t.initiativeGet)
 	mcp.AddTool(s, &mcp.Tool{Name: "initiative_update", Annotations: write("Update initiative"),
-		Description: "Edit an initiative's title or brief. Omitted fields are unchanged."}, t.initiativeUpdate)
+		Description: "Edit an initiative's title, brief or optional fields. Omitted fields are unchanged; an empty string removes an optional field."}, t.initiativeUpdate)
 	mcp.AddTool(s, &mcp.Tool{Name: "initiative_delete", Annotations: destructive("Delete initiative"),
 		Description: deletePolicy + forcePolicy + "Cascades to the initiative's milestones, their tasks and notes, and its documents. " +
 			"Refused without force when the initiative has milestones or documents, and while a loop is running on one of its milestones."}, t.initiativeDelete)
