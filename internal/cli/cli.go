@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -56,6 +57,8 @@ type builder struct {
 	sender *webhook.Sender
 	// cardProvider replaces the task manager provider's builder; nil means the default.
 	cardProvider func() (taskmanager.Provider, error)
+	// tracker replaces the issue tracker; nil means the configured one.
+	tracker issuetracker.Tracker
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
@@ -85,7 +88,7 @@ func newBuilder(rt Runtime) *builder {
 	f.Bool("json", false, "write results as JSON")
 
 	root.AddCommand(
-		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.milestoneCommand(),
+		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
 		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(),
 	)
 	a.root = root

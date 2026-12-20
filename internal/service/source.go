@@ -3,9 +3,12 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -62,4 +65,39 @@ func (s *Service) saveSource(ctx context.Context, src domain.InitiativeSource) (
 		return domain.InitiativeSource{}, err
 	}
 	return src, nil
+}
+
+// CreateInitiativeFromIssue creates an initiative from the issue, its brief
+// the issue's text, and links it to the issue, in one transaction. An issue
+// that already sources another initiative is accepted. A blank title is an
+// error wrapping domain.ErrInvalid.
+func (s *Service) CreateInitiativeFromIssue(ctx context.Context, issue issuetracker.Issue) (InitiativeView, error) {
+	if err := domain.RequireText("title", issue.Title); err != nil {
+		return InitiativeView{}, err
+	}
+	brief := issuetracker.Text(issue)
+	var view InitiativeView
+	err := s.InTx(ctx, func(tx *Service) error {
+		var err error
+		if view, err = tx.createInitiative(ctx, InitiativeInput{Title: issue.Title, Brief: brief}); err != nil {
+			return err
+		}
+		id, err := domain.ParseID(domain.KindInitiative, view.ID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.createSource(ctx, domain.InitiativeSource{
+			InitiativeID: id,
+			Provider:     issue.Ref.Provider,
+			Namespace:    issue.Ref.Namespace,
+			Repository:   issue.Ref.Repository,
+			IssueNumber:  issue.Ref.Number,
+			URL:          strings.TrimSpace(issue.URL),
+			SnapshotHash: issuetracker.Hash(brief),
+			Revision:     issue.Revision,
+			CheckedAt:    time.Now().UTC(),
+		})
+		return err
+	})
+	return view, err
 }
