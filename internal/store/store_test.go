@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
 )
 
 func TestSentinelErrors(t *testing.T) {
@@ -71,3 +74,29 @@ func TestStoreMethodSet(t *testing.T) {
 		t.Errorf("method set mismatch\n got: %v\nwant: %v", got, want)
 	}
 }
+
+func TestRestorerIsSeparateFromStore(t *testing.T) {
+	t.Parallel()
+
+	var _ Restorer = restorerStub{}
+	_ = PlanSnapshot{
+		ProjectID:    1,
+		Initiatives:  []domain.Initiative{{ID: 1}},
+		Milestones:   []domain.Milestone{{ID: 1}},
+		Dependencies: []MilestoneDependency{{MilestoneID: 2, DependsOnID: 1, CreatedAt: time.Time{}}},
+		Tasks:        []domain.Task{{ID: 1}},
+		Notes:        []domain.TaskNote{{ID: 1}},
+		Documents:    []domain.Document{{ID: 1}},
+		Imports:      []domain.Import{{ID: 1}},
+		ImportLinks:  []ImportLinkRow{{ImportID: 1, DocumentID: 1, Relation: domain.ImportCreated}},
+		Meta:         map[string]string{"k": "v"},
+		Sequences:    map[string]int64{"tasks": 1},
+	}
+	if _, ok := reflect.TypeOf((*Store)(nil)).Elem().MethodByName("RestorePlan"); ok {
+		t.Error("Store must not include RestorePlan")
+	}
+}
+
+type restorerStub struct{}
+
+func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return nil }

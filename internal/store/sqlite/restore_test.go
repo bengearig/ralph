@@ -1,0 +1,501 @@
+package sqlite
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+func restoreStore(t *testing.T) (*Store, domain.Project) {
+	t.Helper()
+	s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+	p := domain.Project{Slug: "restore", Name: "Restore"}
+	if err := s.CreateProject(t.Context(), &p); err != nil {
+		t.Fatal(err)
+	}
+	return s, p
+}
+
+func stable(t *testing.T) string {
+	t.Helper()
+	id, err := domain.NewStableID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func ptr(n int64) *int64 { return &n }
+
+// testSnapshot builds a snapshot with gaps in every ID range, nanosecond times
+// and a row of each shape.
+func testSnapshot(t *testing.T, projectID int64) store.PlanSnapshot {
+	t.Helper()
+	at := func(n int) time.Time { return time.Date(2025, 3, 4, 5, 6, 7, 123456789+n, time.UTC) }
+	archived := at(900)
+	return store.PlanSnapshot{
+		ProjectID: projectID,
+		Initiatives: []domain.Initiative{
+			{ID: 3, StableID: stable(t), ProjectID: projectID, Slug: "first", Title: "First", Brief: "Brief one", CreatedAt: at(1), UpdatedAt: at(2)},
+			{ID: 7, StableID: stable(t), ProjectID: projectID, Slug: "second", Title: "Second", Brief: "Brief two", CreatedAt: at(3), UpdatedAt: at(4), ArchivedAt: archived},
+		},
+		Milestones: []domain.Milestone{
+			{ID: 5, StableID: stable(t), InitiativeID: 3, Slug: "m-a", Title: "A", Description: "desc a", Position: 1,
+				Git:         domain.MilestoneGit{Branch: "ralph/a", BaseCommit: strings.Repeat("a", 40), HeadCommit: strings.Repeat("b", 40)},
+				PullRequest: domain.PullRequestRecord{Provider: "github", Namespace: "acme", Repository: "ralph", Number: 12},
+				CreatedAt:   at(5), UpdatedAt: at(6)},
+			{ID: 9, StableID: stable(t), InitiativeID: 3, Slug: "m-b", Title: "B", Position: 2, CreatedAt: at(7), UpdatedAt: at(8)},
+			{ID: 12, StableID: stable(t), InitiativeID: 7, Slug: "m-a", Title: "C", Position: 1, CreatedAt: at(9), UpdatedAt: at(10)},
+		},
+		Dependencies: []store.MilestoneDependency{
+			{MilestoneID: 9, DependsOnID: 5, CreatedAt: at(11)},
+			{MilestoneID: 12, DependsOnID: 5, CreatedAt: at(12)},
+		},
+		Tasks: []domain.Task{
+			{ID: 10, StableID: stable(t), MilestoneID: 5, Title: "T1", Description: "d", AcceptanceCriteria: "ac", Status: domain.StatusDone,
+				Position: 1, FailureCount: 2, Commit: strings.Repeat("c", 40), CreatedAt: at(13), UpdatedAt: at(14)},
+			{ID: 20, StableID: stable(t), MilestoneID: 5, Title: "T2", Status: domain.StatusBlocked, Position: 2, BlockedReason: "waiting", CreatedAt: at(15), UpdatedAt: at(16)},
+			{ID: 30, StableID: stable(t), MilestoneID: 12, Title: "T3", Status: domain.StatusInProgress, Position: 1, CreatedAt: at(17), UpdatedAt: at(18)},
+		},
+		Notes: []domain.TaskNote{
+			{ID: 4, StableID: stable(t), TaskID: 10, Kind: domain.NoteGeneral, Body: "general", CreatedAt: at(19)},
+			{ID: 8, StableID: stable(t), TaskID: 10, Kind: domain.NoteKickback, Body: "kickback", CreatedAt: at(20)},
+			{ID: 15, StableID: stable(t), TaskID: 20, Kind: domain.NoteIteration, Body: "iteration", CreatedAt: at(21)},
+		},
+		Documents: []domain.Document{
+			{ID: 2, StableID: stable(t), ProjectID: projectID, OriginInitiativeID: ptr(3), Kind: domain.DocDecision, Slug: "wide", Title: "Wide", Body: "uniqueterm body", CreatedAt: at(22), UpdatedAt: at(23)},
+			{ID: 6, StableID: stable(t), ProjectID: projectID, InitiativeID: ptr(7), Kind: domain.DocDesign, Slug: "wide", Title: "Scoped", CreatedAt: at(24), UpdatedAt: at(25), ArchivedAt: archived},
+			{ID: 11, StableID: stable(t), ProjectID: projectID, InitiativeID: ptr(3), Kind: domain.DocReference, Slug: "ref", Title: "Ref", CreatedAt: at(26), UpdatedAt: at(27)},
+		},
+		Imports: []domain.Import{
+			{ID: 3, ProjectID: projectID, Path: "a.md", Status: domain.ImportDone, Content: "x", ContentHash: "h1", Size: 1, LastDoneHash: "h1", Note: "n", QueuedAt: at(28), ProcessedAt: at(29)},
+			{ID: 9, ProjectID: projectID, Path: "b.md", Status: domain.ImportPending, Content: "yy", ContentHash: "h2", Size: 2, QueuedAt: at(30)},
+		},
+		ImportLinks: []store.ImportLinkRow{
+			{ImportID: 3, DocumentID: 2, Relation: domain.ImportCreated, CreatedAt: at(31)},
+			{ImportID: 3, DocumentID: 11, Relation: domain.ImportDecision, CreatedAt: at(32)},
+		},
+		Meta:      map[string]string{"alpha": "1", "beta": "two"},
+		Sequences: map[string]int64{"initiatives": 8, "milestones": 12, "tasks": 30, "task_notes": 15, "documents": 11, "imports": 9},
+	}
+}
+
+func rowCounts(t *testing.T, s *Store) map[string]int64 {
+	t.Helper()
+	rows, err := s.db.QueryContext(t.Context(), `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, n)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = rows.Close()
+	out := map[string]int64{}
+	for _, n := range names {
+		var c int64
+		if err := s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM "`+n+`"`).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		out[n] = c
+	}
+	seqs, err := s.db.QueryContext(t.Context(), `SELECT name, seq FROM sqlite_sequence`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = seqs.Close() }()
+	for seqs.Next() {
+		var n string
+		var v int64
+		if err := seqs.Scan(&n, &v); err != nil {
+			t.Fatal(err)
+		}
+		out["sequence:"+n] = v
+	}
+	return out
+}
+
+func assertUnchanged(t *testing.T, s *Store, before map[string]int64) {
+	t.Helper()
+	if after := rowCounts(t, s); !maps.Equal(before, after) {
+		t.Fatalf("store changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+func TestRestorePlanRoundTrip(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	ctx := t.Context()
+	snap := testSnapshot(t, p.ID)
+	if err := s.RestorePlan(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(name string, got, want any) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
+	}
+
+	inits, err := s.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("initiatives", inits, snap.Initiatives)
+	for _, want := range snap.Initiatives {
+		got, err := s.GetInitiative(ctx, want.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(fmt.Sprintf("initiative %d", want.ID), got, want)
+	}
+
+	ms, err := s.ListMilestones(ctx, store.MilestoneFilter{ProjectID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(ms, func(a, b domain.Milestone) int { return int(a.ID - b.ID) })
+	check("milestones", ms, snap.Milestones)
+
+	deps, err := s.ListMilestoneDependencies(ctx, p.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("dependencies", deps, map[int64][]int64{9: {5}, 12: {5}})
+
+	tasks, err := s.ListTasks(ctx, store.TaskFilter{ProjectID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(tasks, func(a, b domain.Task) int { return int(a.ID - b.ID) })
+	check("tasks", tasks, snap.Tasks)
+
+	var notes []domain.TaskNote
+	for _, task := range snap.Tasks {
+		got, err := s.ListTaskNotes(ctx, task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes = append(notes, got...)
+	}
+	slices.SortFunc(notes, func(a, b domain.TaskNote) int { return int(a.ID - b.ID) })
+	check("notes", notes, snap.Notes)
+
+	docs, err := s.ListDocuments(ctx, store.DocumentFilter{ProjectID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("documents", docs, snap.Documents)
+
+	imports, err := s.ListImports(ctx, p.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("imports", imports, snap.Imports)
+	var links []store.ImportLinkRow
+	for _, im := range snap.Imports {
+		got, err := s.ListImportLinks(ctx, im.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range got {
+			links = append(links, store.ImportLinkRow{ImportID: im.ID, DocumentID: l.DocumentID, Relation: l.Relation, CreatedAt: l.CreatedAt})
+		}
+	}
+	slices.SortFunc(links, func(a, b store.ImportLinkRow) int { return int(a.DocumentID - b.DocumentID) })
+	check("import links", links, snap.ImportLinks)
+
+	for k, want := range snap.Meta {
+		got, err := s.GetMeta(ctx, k)
+		if err != nil || got != want {
+			t.Errorf("meta %q = %q, %v; want %q", k, got, err, want)
+		}
+	}
+}
+
+func TestRestorePlanReplacesMeta(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	if _, err := s.SetMetaIfAbsent(t.Context(), "alpha", "old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestorePlan(t.Context(), testSnapshot(t, p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetMeta(t.Context(), "alpha"); err != nil || got != "1" {
+		t.Fatalf("alpha = %q, %v; want 1", got, err)
+	}
+}
+
+func TestRestorePlanSequences(t *testing.T) {
+	t.Parallel()
+
+	// next creates one row of each table and returns their IDs.
+	next := func(t *testing.T, s *Store, p domain.Project) map[string]int64 {
+		t.Helper()
+		ctx := t.Context()
+		in := domain.Initiative{ProjectID: p.ID, Slug: "new", Title: "New"}
+		if err := s.CreateInitiative(ctx, &in); err != nil {
+			t.Fatal(err)
+		}
+		m := domain.Milestone{InitiativeID: in.ID, Slug: "new", Title: "New", Position: 1}
+		if err := s.CreateMilestone(ctx, &m); err != nil {
+			t.Fatal(err)
+		}
+		task := domain.Task{MilestoneID: m.ID, Title: "New", Status: domain.StatusTodo, Position: 1}
+		if err := s.CreateTask(ctx, &task); err != nil {
+			t.Fatal(err)
+		}
+		n := domain.TaskNote{TaskID: task.ID, Kind: domain.NoteGeneral, Body: "new"}
+		if err := s.AddTaskNote(ctx, &n); err != nil {
+			t.Fatal(err)
+		}
+		d := domain.Document{ProjectID: p.ID, Kind: domain.DocNote, Slug: "new", Title: "New"}
+		if err := s.CreateDocument(ctx, &d); err != nil {
+			t.Fatal(err)
+		}
+		im := domain.Import{ProjectID: p.ID, Path: "new.md", Status: domain.ImportPending, Content: "c", ContentHash: "h", Size: 1}
+		if err := s.CreateImport(ctx, &im); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]int64{"initiatives": in.ID, "milestones": m.ID, "tasks": task.ID, "task_notes": n.ID, "documents": d.ID, "imports": im.ID}
+	}
+
+	for _, tc := range []struct {
+		name string
+		seq  func(largest int64) int64
+	}{
+		{"counter above the largest ID", func(largest int64) int64 { return largest + 100 }},
+		{"counter below the largest ID", func(int64) int64 { return 1 }},
+		{"counter missing", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, p := restoreStore(t)
+			snap := testSnapshot(t, p.ID)
+			largest := map[string]int64{"initiatives": 7, "milestones": 12, "tasks": 30, "task_notes": 15, "documents": 11, "imports": 9}
+			snap.Sequences = map[string]int64{}
+			if tc.seq != nil {
+				for table, l := range largest {
+					snap.Sequences[table] = tc.seq(l)
+				}
+			}
+			if err := s.RestorePlan(t.Context(), snap); err != nil {
+				t.Fatal(err)
+			}
+			for table, id := range next(t, s, p) {
+				want := max(largest[table], snap.Sequences[table])
+				if id != want+1 {
+					t.Errorf("%s: next ID %d, want %d", table, id, want+1)
+				}
+			}
+		})
+	}
+}
+
+func TestRestorePlanRequiresEmptyProject(t *testing.T) {
+	t.Parallel()
+
+	seeds := map[string]func(t *testing.T, s *Store, p domain.Project){
+		"initiative": func(t *testing.T, s *Store, p domain.Project) {
+			if err := s.CreateInitiative(t.Context(), &domain.Initiative{ProjectID: p.ID, Slug: "x", Title: "X"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"document": func(t *testing.T, s *Store, p domain.Project) {
+			if err := s.CreateDocument(t.Context(), &domain.Document{ProjectID: p.ID, Kind: domain.DocNote, Slug: "x", Title: "X"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"import": func(t *testing.T, s *Store, p domain.Project) {
+			im := domain.Import{ProjectID: p.ID, Path: "x.md", Status: domain.ImportPending, Content: "c", ContentHash: "h", Size: 1}
+			if err := s.CreateImport(t.Context(), &im); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for noun, seed := range seeds {
+		t.Run(noun, func(t *testing.T) {
+			t.Parallel()
+			s, p := restoreStore(t)
+			seed(t, s, p)
+			before := rowCounts(t, s)
+			err := s.RestorePlan(t.Context(), testSnapshot(t, p.ID))
+			if !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("error %v does not wrap ErrConflict", err)
+			}
+			if want := "target project already holds 1 " + noun; !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not contain %q", err, want)
+			}
+			assertUnchanged(t, s, before)
+		})
+	}
+
+	t.Run("several kinds", func(t *testing.T) {
+		t.Parallel()
+		s, p := restoreStore(t)
+		for _, seed := range seeds {
+			seed(t, s, p)
+		}
+		err := s.RestorePlan(t.Context(), testSnapshot(t, p.ID))
+		if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), "1 initiative, 1 document, 1 import") {
+			t.Fatalf("error %v", err)
+		}
+	})
+
+	t.Run("missing project", func(t *testing.T) {
+		t.Parallel()
+		s, p := restoreStore(t)
+		before := rowCounts(t, s)
+		err := s.RestorePlan(t.Context(), testSnapshot(t, p.ID+100))
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("error %v does not wrap ErrNotFound", err)
+		}
+		assertUnchanged(t, s, before)
+	})
+}
+
+func TestRestorePlanAtomic(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	before := rowCounts(t, s)
+	snap := testSnapshot(t, p.ID)
+	snap.ImportLinks = append(snap.ImportLinks, store.ImportLinkRow{ImportID: 9, DocumentID: 999, Relation: domain.ImportUpdated, CreatedAt: snap.Imports[0].QueuedAt})
+	if err := s.RestorePlan(t.Context(), snap); err == nil {
+		t.Fatal("RestorePlan succeeded with a link to a missing document")
+	}
+	assertUnchanged(t, s, before)
+}
+
+func TestRestorePlanConflicts(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(snap *store.PlanSnapshot){
+		"duplicate stable ID": func(snap *store.PlanSnapshot) {
+			snap.Tasks[1].StableID = snap.Tasks[0].StableID
+		},
+		"duplicate initiative slug": func(snap *store.PlanSnapshot) {
+			snap.Initiatives[1].Slug = snap.Initiatives[0].Slug
+		},
+		"duplicate milestone slug": func(snap *store.PlanSnapshot) {
+			snap.Milestones[2].InitiativeID = 3
+		},
+		"duplicate document slug": func(snap *store.PlanSnapshot) {
+			snap.Documents[1].InitiativeID = nil
+		},
+		"duplicate ID": func(snap *store.PlanSnapshot) {
+			snap.Notes[1].ID = snap.Notes[0].ID
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, p := restoreStore(t)
+			before := rowCounts(t, s)
+			snap := testSnapshot(t, p.ID)
+			mutate(&snap)
+			err := s.RestorePlan(t.Context(), snap)
+			if !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("error %v does not wrap ErrConflict", err)
+			}
+			assertUnchanged(t, s, before)
+		})
+	}
+}
+
+func TestRestorePlanNoSideEffects(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	ctx := t.Context()
+	if err := s.RestorePlan(ctx, testSnapshot(t, p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE '%outbox%' OR name LIKE '%inbox%' OR name = 'chunks')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, n)
+	}
+	_ = rows.Close()
+	if !slices.Contains(names, "chunks") {
+		t.Fatalf("no chunks table among %v", names)
+	}
+	for _, n := range names {
+		var c int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM "`+n+`"`).Scan(&c); err != nil || c != 0 {
+			t.Errorf("table %s holds %d rows, err %v; want none", n, c, err)
+		}
+	}
+	hits, err := s.KeywordSearch(ctx, "uniqueterm", store.ChunkFilter{ProjectID: p.ID}, 10)
+	if err != nil || len(hits) != 0 {
+		t.Errorf("search found %d hits, err %v; want none", len(hits), err)
+	}
+}
+
+func TestRestorePlanInTransaction(t *testing.T) {
+	t.Parallel()
+	restorer := func(st store.Store) store.Restorer {
+		r, ok := st.(store.Restorer)
+		if !ok {
+			t.Fatal("a store bound to a transaction is not a Restorer")
+		}
+		return r
+	}
+
+	t.Run("error rolls back", func(t *testing.T) {
+		t.Parallel()
+		s, p := restoreStore(t)
+		before := rowCounts(t, s)
+		boom := errors.New("boom")
+		err := s.InTx(t.Context(), func(tx store.Store) error {
+			if err := restorer(tx).RestorePlan(t.Context(), testSnapshot(t, p.ID)); err != nil {
+				return err
+			}
+			if _, err := tx.GetInitiative(t.Context(), 3); err != nil {
+				return err
+			}
+			return boom
+		})
+		if !errors.Is(err, boom) {
+			t.Fatalf("error %v, want boom", err)
+		}
+		assertUnchanged(t, s, before)
+	})
+
+	t.Run("nil commits", func(t *testing.T) {
+		t.Parallel()
+		s, p := restoreStore(t)
+		err := s.InTx(t.Context(), func(tx store.Store) error {
+			return restorer(tx).RestorePlan(t.Context(), testSnapshot(t, p.ID))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.GetInitiative(t.Context(), 3); err != nil || got.Slug != "first" {
+			t.Fatalf("initiative 3 = %+v, %v", got, err)
+		}
+	})
+}
