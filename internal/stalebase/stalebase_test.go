@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
+	"github.com/bengearig/ralph/internal/gittest"
 )
 
 // TestMain gives every test one throwaway HOME and git identity, so tests need
@@ -47,7 +48,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func gitCmd(t *testing.T, dir string, args ...string) string {
+func gitCmd(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {
@@ -56,7 +57,7 @@ func gitCmd(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func commitFile(t *testing.T, dir, name string) {
+func commitFile(t testing.TB, dir, name string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,15 +72,19 @@ type env struct {
 	bare string
 }
 
+// workTree is main with the base commit, before any remote exists.
+var workTree = gittest.NewTemplate(func(t testing.TB, dir string) {
+	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
+	commitFile(t, dir, "base.txt")
+})
+
 func newEnv(t *testing.T) env {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	dir, bare := t.TempDir(), t.TempDir()
+	dir, bare := workTree.Restore(t), t.TempDir()
 	gitCmd(t, bare, "init", "--quiet", "--bare", "--initial-branch=main")
-	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
-	commitFile(t, dir, "base.txt")
 	gitCmd(t, dir, "push", "--quiet", bare, "main")
 	gitCmd(t, dir, "remote", "add", "origin", bare)
 	gitCmd(t, dir, "fetch", "--quiet", "origin")

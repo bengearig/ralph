@@ -22,8 +22,7 @@ func newDepEnv(t *testing.T) *env {
 		t.Skip("git not installed")
 	}
 	e := newEnv(t)
-	gitCmd(t, e.dir, "init", "--quiet", "--initial-branch=main")
-	commitFile(t, e.dir, "README.md")
+	e.dir = readmeRepo.Restore(t)
 	return e
 }
 

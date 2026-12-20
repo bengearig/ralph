@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/gittest"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/pr"
 	_ "github.com/bengearig/ralph/internal/pr/github"
@@ -125,6 +126,20 @@ type openOpts struct {
 	wrap func(store.Store) store.Store
 }
 
+// openTree is main with one commit and the milestone branch one commit ahead,
+// main checked out.
+var openTree = gittest.NewTemplate(func(t testing.TB, dir string) {
+	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
+	writeFile(t, dir, "README.md")
+	gitCmd(t, dir, "add", "README.md")
+	gitCmd(t, dir, "commit", "--quiet", "-m", "initial")
+	gitCmd(t, dir, "switch", "--quiet", "-c", testBranch)
+	writeFile(t, dir, "work.txt")
+	gitCmd(t, dir, "add", "work.txt")
+	gitCmd(t, dir, "commit", "--quiet", "-m", "T-1: work")
+	gitCmd(t, dir, "switch", "--quiet", "main")
+})
+
 // newOpenEnv builds a work tree on main with a bare remote named origin, the
 // milestone branch with one commit, and milestone M-1 DONE with a recorded git
 // state and a clean drift check.
@@ -134,23 +149,14 @@ func newOpenEnv(t *testing.T, o openOpts) *openEnv {
 		t.Skip("git not installed")
 	}
 	ctx := t.Context()
-	e := &openEnv{dir: t.TempDir(), origin: filepath.Join(t.TempDir(), "origin.git"), fake: &fakeProvider{
+	e := &openEnv{dir: openTree.Restore(t), origin: filepath.Join(t.TempDir(), "origin.git"), fake: &fakeProvider{
 		created: pr.PullRequest{Namespace: "acme", Repository: "widgets", Number: 7, URL: "provider-url"},
 	}}
-	gitCmd(t, e.dir, "init", "--quiet", "--initial-branch=main")
-	writeFile(t, e.dir, "README.md")
-	gitCmd(t, e.dir, "add", "README.md")
-	gitCmd(t, e.dir, "commit", "--quiet", "-m", "initial")
 	gitCmd(t, filepath.Dir(e.origin), "init", "--quiet", "--bare", "--initial-branch=main", e.origin)
 	gitCmd(t, e.dir, "remote", "add", "origin", e.origin)
 	gitCmd(t, e.dir, "push", "--quiet", "origin", "main")
 	base := gitCmd(t, e.dir, "rev-parse", "main")
-	gitCmd(t, e.dir, "switch", "--quiet", "-c", testBranch)
-	writeFile(t, e.dir, "work.txt")
-	gitCmd(t, e.dir, "add", "work.txt")
-	gitCmd(t, e.dir, "commit", "--quiet", "-m", "T-1: work")
-	e.tip = gitCmd(t, e.dir, "rev-parse", "HEAD")
-	gitCmd(t, e.dir, "switch", "--quiet", "main")
+	e.tip = gitCmd(t, e.dir, "rev-parse", testBranch)
 
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
 	if err != nil {
@@ -207,7 +213,7 @@ func mustID(t *testing.T, kind domain.Kind, s string) int64 {
 	return id
 }
 
-func writeFile(t *testing.T, dir, name string) {
+func writeFile(t testing.TB, dir, name string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
 		t.Fatal(err)

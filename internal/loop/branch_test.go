@@ -28,8 +28,7 @@ func newBranchEnv(t *testing.T) *branchEnv {
 		t.Skip("git not installed")
 	}
 	e := newEnv(t)
-	gitCmd(t, e.dir, "init", "--quiet", "--initial-branch=main")
-	commitFile(t, e.dir, "README.md")
+	e.dir = readmeRepo.Restore(t)
 	return &branchEnv{env: e, repo: git.Repo{Dir: e.dir, Exclude: ".ralph"}}
 }
 

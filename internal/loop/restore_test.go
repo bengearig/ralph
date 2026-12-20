@@ -9,9 +9,10 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/git"
+	"github.com/bengearig/ralph/internal/gittest"
 )
 
-func gitCmd(t *testing.T, dir string, args ...string) string {
+func gitCmd(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
@@ -22,19 +23,22 @@ func gitCmd(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// readmeRepo is a repository on main with one commit.
+var readmeRepo = gittest.NewTemplate(func(t testing.TB, dir string) {
+	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
+	commitFile(t, dir, "README.md")
+})
+
 // newRepo creates a repository on main with one commit.
 func newRepo(t *testing.T) git.Repo {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	dir := t.TempDir()
-	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
-	commitFile(t, dir, "README.md")
-	return git.Repo{Dir: dir, Exclude: ".ralph"}
+	return git.Repo{Dir: readmeRepo.Restore(t), Exclude: ".ralph"}
 }
 
-func commitFile(t *testing.T, dir, name string) {
+func commitFile(t testing.TB, dir, name string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
