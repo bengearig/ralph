@@ -87,10 +87,11 @@
   # item otherwise; never turns it off.
 #   progress: auto
 
-# init:
+init:
   # auto | manual. auto brings ralph's integration files up to date by itself
   # when a newer ralph needs it; manual only warns and leaves ralph init to you.
-#   update: auto
+  # manual until the cutover: the installed proof-of-concept binary's template differs from the committed one.
+  update: manual
   # Project-relative paths of integration files you customized on purpose; the
   # freshness check and the update never touch or report them.
 #   ignore: []
