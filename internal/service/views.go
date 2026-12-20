@@ -298,3 +298,17 @@ func importView(im domain.Import, links []ImportLinkView, withContent bool) Impo
 	}
 	return v
 }
+
+// SourceView is an initiative's link to its source issue; the times are
+// omitted when unset and Drift is true while the issue is flagged as drifted.
+type SourceView struct {
+	Provider       string    `json:"provider"`
+	Namespace      string    `json:"namespace"`
+	Repository     string    `json:"repository"`
+	Number         int       `json:"number"`
+	URL            string    `json:"url,omitempty"`
+	Revision       string    `json:"revision,omitempty"`
+	CheckedAt      time.Time `json:"checked_at,omitzero"`
+	DriftFlaggedAt time.Time `json:"drift_flagged_at,omitzero"`
+	Drift          bool      `json:"drift"`
+}

@@ -48,6 +48,32 @@ type Initiative struct {
 	ArchivedAt time.Time
 }
 
+// InitiativeSource links an initiative to the issue it was written from.
+// SnapshotHash and Revision describe the issue as last reviewed against the
+// brief; DriftFlaggedAt is zero when there is no drift.
+type InitiativeSource struct {
+	InitiativeID   int64
+	Provider       string
+	Namespace      string
+	Repository     string
+	IssueNumber    int
+	URL            string
+	SnapshotHash   string
+	Revision       string
+	CheckedAt      time.Time
+	DriftFlaggedAt time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// DriftFlagged reports whether the issue has drifted from the brief.
+func (s InitiativeSource) DriftFlagged() bool { return !s.DriftFlaggedAt.IsZero() }
+
+// Ref returns the issue as namespace/repository#number.
+func (s InitiativeSource) Ref() string {
+	return fmt.Sprintf("%s/%s#%d", s.Namespace, s.Repository, s.IssueNumber)
+}
+
 // MilestoneGit is the git record of a milestone.
 type MilestoneGit struct {
 	Branch     string

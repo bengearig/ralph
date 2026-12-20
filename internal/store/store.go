@@ -387,6 +387,24 @@ type Store interface {
 	// of 0 means 50. The result is never nil.
 	ListWebhookDeliveries(ctx context.Context, projectID int64, f webhook.DeliveryFilter) ([]webhook.Delivery, error)
 
+	// GetInitiativeSource returns the initiative's source link, or an error
+	// wrapping ErrNotFound when it has none.
+	GetInitiativeSource(ctx context.Context, initiativeID int64) (domain.InitiativeSource, error)
+	// CreateInitiativeSource links the initiative to its source issue and sets
+	// CreatedAt and UpdatedAt. It returns an error wrapping ErrConflict when
+	// the initiative has a source and ErrNotFound when it does not exist.
+	CreateInitiativeSource(ctx context.Context, src *domain.InitiativeSource) error
+	// UpdateInitiativeSource writes every field but the initiative and creation
+	// time and sets UpdatedAt. It returns an error wrapping ErrNotFound when
+	// the initiative has no source.
+	UpdateInitiativeSource(ctx context.Context, src *domain.InitiativeSource) error
+	// ListInitiativeSources returns the links of the project's initiatives,
+	// archived ones included, in ascending initiative ID order.
+	ListInitiativeSources(ctx context.Context, projectID int64) ([]domain.InitiativeSource, error)
+	// ListInitiativeSourcesByIssue returns the project's links to one issue in
+	// ascending initiative ID order.
+	ListInitiativeSourcesByIssue(ctx context.Context, projectID int64, provider, namespace, repository string, number int) ([]domain.InitiativeSource, error)
+
 	// GetCard returns the record of the entity's card at the provider, or an
 	// error wrapping ErrNotFound when there is none.
 	GetCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) (taskmanager.Record, error)
