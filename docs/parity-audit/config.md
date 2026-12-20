@@ -5,7 +5,7 @@ The effective configuration of the proof of concept and of the new build, compar
 | Build | Version | Commit |
 | --- | --- | --- |
 | Proof of concept (`ralph` on PATH) | `ralph v0.8.0 (b65838a9e9fc)` | `b65838a9e9fc310a23353c99fd6beeca73f7e74d` (~/projects/ralph-cli) |
-| New build (`ralph-next`) | `ralph-next dev (9713b1a6d52d) dirty` | `9713b1a6d52de048db8c3cc05822a819ecf9c993` plus the uncommitted `tools/parity` config mode (the binary is unaffected) |
+| New build (`ralph-next`) | `ralph-next dev (8018a384b69c)` | `8018a384b69c44b1ba4d207aa4147e33c15257ce` |
 
 Statuses follow the decision 'Parity audit conventions' (D-54): planned (a milestone or task in the store covers it), renamed (a decision makes the difference deliberate), dropped (a decision excludes it), added (only in the new build, or a wording difference with the same behaviour) and gap (nothing covers it). Rows with no difference are not listed.
 
@@ -34,12 +34,12 @@ The inventory lists every leaf key with its type and default; an array is one ke
 | `config:loop.commit_card_trailer` | only-poc | boolean false |  | planned | M-23 |
 | `config:pr.base_branch` | only-poc | string "main" |  | dropped | D-52 |
 | `config:pr.provider default` | changed | "bitbucket_cloud" | "" | renamed | D-52 |
-| `config:steps.articulate.harness` | only-poc | string "" |  | gap | T-185 |
-| `config:steps.articulate.model` | only-poc | string "" |  | gap | T-185 |
-| `config:steps.pr.harness` | only-poc | string "" |  | gap | T-185 |
-| `config:steps.pr.model` | only-poc | string "" |  | gap | T-185 |
-| `config:steps.receive.harness` | only-poc | string "" |  | gap | T-185 |
-| `config:steps.receive.model` | only-poc | string "" |  | gap | T-185 |
+| `config:steps.articulate.harness` | only-poc | string "" |  | dropped | D-59 |
+| `config:steps.articulate.model` | only-poc | string "" |  | dropped | D-59 |
+| `config:steps.pr.harness` | only-poc | string "" |  | dropped | D-59 |
+| `config:steps.pr.model` | only-poc | string "" |  | dropped | D-59 |
+| `config:steps.receive.harness` | only-poc | string "" |  | dropped | D-59 |
+| `config:steps.receive.model` | only-poc | string "" |  | dropped | D-59 |
 | `config:task_manager.card_kinds` | only-poc | array [ "initiative", "milestone" ] |  | planned | M-23 |
 | `config:task_manager.jira.assign_on_start` | only-poc | boolean false |  | planned | M-24 |
 | `config:task_manager.jira.base_url` | only-poc | string "" |  | planned | M-23 |
@@ -62,7 +62,6 @@ The inventory lists every leaf key with its type and default; an array is one ke
 | `config:task_manager.provider` | only-poc | string "none" |  | planned | M-23 |
 | `config:task_manager.store_id` | only-poc | string "" |  | planned | M-24 |
 | `config:task_manager.timeout` | only-poc | number 10000000000 |  | planned | M-23 |
-| `config:ui.progress` | only-poc | string "auto" |  | planned | T-82 |
 
 ## Validation rules
 
@@ -73,8 +72,6 @@ Read from `internal/config/config.go` (`Validate` and `PRConfig.validate`) in th
 | `config-validate:embeddings.chunk.max_chars` | changed | at least 1 | at least 100 | added |  |
 | `config-validate:loop.stall_threshold` | changed | at least 1 | at least 0; 0 turns the stall check off | added |  |
 | `config-validate:storage.path` | changed | must not be blank | may be empty; the database is then `<project>/.ralph/ralph.db` | added |  |
-| `config-validate:harness.default` | changed | one of the registered harnesses (`claude_code`) | must not be blank; an unknown name fails only when a step is resolved | gap | T-186 |
-| `config-validate:steps.loop.harness` | changed | when set, one of the registered harnesses, checked at load | not checked at load; an unknown name fails when the step is resolved | gap | T-186 |
 | `config-validate:pr.provider` | changed | always one of `bitbucket_cloud`, `github` | empty is accepted; an empty or unknown value is an error when a pull request is opened | renamed | D-52 |
 | `config-validate:pr.github.owner` | changed | required when the provider is `github` | `owner` and `repo` both set or both empty; empty falls back to the remote URL | renamed | D-52 |
 | `config-validate:pr.github.repo` | changed | required when the provider is `github` | `owner` and `repo` both set or both empty; empty falls back to the remote URL | renamed | D-52 |
@@ -83,7 +80,6 @@ Read from `internal/config/config.go` (`Validate` and `PRConfig.validate`) in th
 | `config-validate:pr.bitbucket_cloud.repo_slug` | changed | no rule | `workspace` and `repo_slug` both set or both empty; empty falls back to the remote URL | renamed | D-52 |
 | `config-validate:pr.base_branch` | only-poc | must not be blank |  | dropped | D-52 |
 | `config-validate:pr.remote` | changed | must not be blank (as `pr.remote`) | must not be blank and contain no whitespace (as `git.remote`) | renamed | D-52 |
-| `config-validate:ui.progress` | only-poc | one of `auto`, `never` |  | planned | T-82 |
 | `config-validate:task_manager.provider` | only-poc | one of `none`, `jira` |  | planned | M-23 |
 | `config-validate:task_manager.timeout` | only-poc | must be positive |  | planned | M-23 |
 | `config-validate:task_manager.card_kinds` | only-poc | each of `initiative`, `milestone`, `task`, no repeats, a kind needs its parent kind |  | planned | M-23 |
@@ -117,9 +113,9 @@ env -i HOME="$T/h" "PATH=$PATH" RALPH_LOOP__MAX_ITERATIONS=7 RALPH_PR__DRAFT=fal
 ```
 
 - Proof of concept (`ralph v0.8.0 (b65838a9e9fc)`): exit 0; `loop.max_iterations` is 7 and `pr.draft` is false. The unknown variables (`RALPH_BOGUS__KEY`, `RALPH_NOPE`, `RALPH_PR__NOPE`) are ignored without a message.
-- New build (`ralph-next dev (9713b1a6d52d)`): exit 0; `loop.max_iterations` is 7 and `pr.draft` is false. The unknown variables are ignored without a message.
+- New build (`ralph-next dev (8018a384b69c)`): exit 0; `loop.max_iterations` is 7 and `pr.draft` is false. The unknown variables are ignored without a message.
 - Both: a single-underscore name (`RALPH_LOOP_MAX_ITERATIONS=9`) is unknown and ignored; a lowercase name (`RALPH_loop__max_iterations=9`) works; a value of the wrong type (`RALPH_PR__DRAFT=maybe`) fails with the same decoding error (`'pr.draft' cannot parse value as 'bool'`); `config path` reports the environment layer present only when a known key is set.
-- The renamed keys show as variables: with `RALPH_LOOP__BRANCH_TEMPLATE`, `RALPH_PR__REMOTE`, `RALPH_PR__STALE_BASE`, `RALPH_UI__PROGRESS`, `RALPH_STEPS__PR__HARNESS` and `RALPH_TASK_MANAGER__PROVIDER=jira` set, the new build ignored all of them (`git.branch_template` stayed at its default, `git.stale_base` at `refuse`, no `ui` and no `task_manager` section), and `RALPH_GIT__REMOTE=gr` set `git.remote`; the proof of concept read its own names (and failed validation on `RALPH_TASK_MANAGER__PROVIDER=jira` without a Jira URL and project key). Because an unknown variable is ignored, a stale variable under an old name changes nothing silently; the rows below record each name that stops working. The variable names that both builds read are not listed.
+- The renamed keys show as variables: with `RALPH_LOOP__BRANCH_TEMPLATE`, `RALPH_PR__REMOTE`, `RALPH_PR__STALE_BASE`, `RALPH_STEPS__PR__HARNESS` and `RALPH_TASK_MANAGER__PROVIDER=jira` set, the new build ignored all of them (`git.branch_template` stayed at its default, `git.stale_base` at `refuse`, no `task_manager` section), and `RALPH_GIT__REMOTE=gr` set `git.remote`; the proof of concept read its own names (and failed validation on `RALPH_TASK_MANAGER__PROVIDER=jira` without a Jira URL and project key). Because an unknown variable is ignored, a stale variable under an old name changes nothing silently; the rows below record each name that stops working. The variable names that both builds read are not listed.
 
 | Key | Kind | PoC | New | Status | Reference |
 | --- | --- | --- | --- | --- | --- |
@@ -130,10 +126,9 @@ env -i HOME="$T/h" "PATH=$PATH" RALPH_LOOP__MAX_ITERATIONS=7 RALPH_PR__DRAFT=fal
 | `config-env:RALPH_PR__REMOTE` | only-poc | sets `pr.remote` | ignored; use `RALPH_GIT__REMOTE` | renamed | D-52 |
 | `config-env:RALPH_PR__STALE_BASE` | only-poc | sets `pr.stale_base` | ignored; use `RALPH_GIT__STALE_BASE` | renamed | D-52 |
 | `config-env:RALPH_PR__BASE_BRANCH` | only-poc | sets `pr.base_branch` | ignored; there is no base branch setting | dropped | D-52 |
-| `config-env:RALPH_UI__PROGRESS` | only-poc | sets `ui.progress` | ignored | planned | T-82 |
-| `config-env:RALPH_STEPS__RECEIVE__*` | only-poc | `RALPH_STEPS__RECEIVE__HARNESS` and `__MODEL` set the step override | ignored | gap | T-185 |
-| `config-env:RALPH_STEPS__ARTICULATE__*` | only-poc | `RALPH_STEPS__ARTICULATE__HARNESS` and `__MODEL` set the step override | ignored | gap | T-185 |
-| `config-env:RALPH_STEPS__PR__*` | only-poc | `RALPH_STEPS__PR__HARNESS` and `__MODEL` set the step override | ignored | gap | T-185 |
+| `config-env:RALPH_STEPS__RECEIVE__*` | only-poc | `RALPH_STEPS__RECEIVE__HARNESS` and `__MODEL` set the step override | ignored | dropped | D-59 |
+| `config-env:RALPH_STEPS__ARTICULATE__*` | only-poc | `RALPH_STEPS__ARTICULATE__HARNESS` and `__MODEL` set the step override | ignored | dropped | D-59 |
+| `config-env:RALPH_STEPS__PR__*` | only-poc | `RALPH_STEPS__PR__HARNESS` and `__MODEL` set the step override | ignored | dropped | D-59 |
 | `config-env:RALPH_TASK_MANAGER__*` | only-poc | every `task_manager.*` key has a variable (for example `RALPH_TASK_MANAGER__PROVIDER=jira`) | ignored | planned | M-23 |
 
 ## Layers and file locations

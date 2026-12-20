@@ -40,7 +40,7 @@ go run ./tools/parity diff --check docs/parity-audit/mcp.md --poc-mcp "$T/poc-mc
 
 - **Tools.** Both builds have the tools of the planning, knowledge, import, drift and search groups under the same names with the same annotations and input schemas, except for the rows below. `import_get`, `import_list`, `import_queue`, `import_resolve`, `task_import`, `search`, `milestone_drift` and `milestone_reconcile` exist in the new build (D-48 left them to later milestones, which have since added them) and have no row: their annotations and schemas are the same. `search` adds an output field `pending`, the number of chunks not yet embedded. `project_get` is new (D-48).
 - **Cards.** `cards_sync` and the `card`, `card_warning`, `card_conflict` and `cards` output fields exist only because of the task manager. They are covered by the Jira card milestones in the events initiative (M-23 for creating and updating cards, M-24 for syncing, parent card and sprint); the parent card and sprint inputs and outputs belong to M-24, as in cli.md.
-- **Gaps.** `initiative_create` accepts `depends_on` in the PoC and the new build has no initiative dependency; `milestone_get` returns `waiting_on` in the PoC and the new build does not; the PoC's `init` leaves a database backup (`ralph.db.pre-3-<timestamp>.bak`) that the new build does not write. No milestone, task or decision covers these.
+- **Deliberate differences.** `initiative_create` accepts `depends_on` in the PoC but its handler never passes it on, and the new build has no initiative dependency (D-59). `milestone_get` returns `waiting_on` in both builds. The PoC's `init` leaves a database backup (`ralph.db.pre-3-<timestamp>.bak`) that the new build does not write on a fresh database, and writes only before applying a pending migration to a database that holds data. No decision covers the `init` difference, so its row keeps the status gap.
 - **Prompts.** Both builds serve the prompts `articulate`, `import`, `receive`, `reconcile`, `search` and `status` with the same arguments. Neither serves resources.
 - **Installed files.** Both builds install the six command files, the settings permission rule, `.mcp.json`, the configuration file, the database, the `.gitignore` entries and the marked CLAUDE.md section under their own names. The only difference is the backup file above.
 
@@ -64,7 +64,7 @@ The tools named by the PoC's workflow templates (`internal/workflow/workflows/*.
 | milestone_create | import, receive | `depends_on` | present |
 | milestone_delete | receive | | present |
 | milestone_drift | reconcile | | present |
-| milestone_get | articulate, import, reconcile, search | | differs (output `waiting_on`, gap; `card`, `card_warning`, planned M-23; the workflows read none of them) |
+| milestone_get | articulate, import, reconcile, search | | differs (output `card`, `card_warning`: planned M-23; the workflows read none of them) |
 | milestone_list | receive | | present |
 | milestone_reconcile | reconcile | | present |
 | milestone_update | articulate, receive | `depends_on` | differs (output `card`, `card_warning`: planned M-23) |
@@ -92,7 +92,7 @@ The only mismatches in what the workflows pass are the `parent_card` and `sprint
 | `mcp:tool initiative_archive output card_warning` | only-poc | string |  | planned | M-23 |
 | `mcp:tool initiative_archive output parent_card` | only-poc | string |  | planned | M-24 |
 | `mcp:tool initiative_archive output sprint` | only-poc | string |  | planned | M-24 |
-| `mcp:tool initiative_create input depends_on` | only-poc | array, null of string |  | gap | T-187 |
+| `mcp:tool initiative_create input depends_on` | only-poc | array, null of string |  | dropped | D-59 |
 | `mcp:tool initiative_create input parent_card` | only-poc | string |  | planned | M-24 |
 | `mcp:tool initiative_create input sprint` | only-poc | string |  | planned | M-24 |
 | `mcp:tool initiative_create output card` | only-poc | null, object |  | planned | M-23 |
@@ -119,7 +119,6 @@ The only mismatches in what the workflows pass are the `parent_card` and `sprint
 | `mcp:tool milestone_delete output cards` | only-poc | array, null of object |  | planned | M-23 |
 | `mcp:tool milestone_get output card` | only-poc | null, object |  | planned | M-23 |
 | `mcp:tool milestone_get output card_warning` | only-poc | string |  | planned | M-23 |
-| `mcp:tool milestone_get output waiting_on` | only-poc | array, null of object |  | gap | T-187 |
 | `mcp:tool milestone_update output card` | only-poc | null, object |  | planned | M-23 |
 | `mcp:tool milestone_update output card_warning` | only-poc | string |  | planned | M-23 |
 | `mcp:tool note_delete output cards` | only-poc | array, null of object |  | planned | M-23 |

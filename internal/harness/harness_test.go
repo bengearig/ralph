@@ -3,6 +3,7 @@ package harness_test
 import (
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/config"
@@ -16,11 +17,15 @@ func (fakeInstaller) Install(string, harness.InstallOptions) ([]harness.Change, 
 	return nil, nil
 }
 
+var registerInstallers sync.Once
+
 func TestRegistry(t *testing.T) {
 	t.Parallel()
 	factory := func(*config.Config) (harness.Installer, error) { return fakeInstaller{}, nil }
-	harness.RegisterInstaller("test-registry-b", factory)
-	harness.RegisterInstaller("test-registry-a", factory)
+	registerInstallers.Do(func() {
+		harness.RegisterInstaller("test-registry-b", factory)
+		harness.RegisterInstaller("test-registry-a", factory)
+	})
 
 	got, err := harness.NewInstaller("test-registry-a", &config.Config{})
 	if err != nil {

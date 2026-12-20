@@ -76,6 +76,18 @@ func RegisterInstaller(name string, f InstallerFactory) {
 	installers[name] = f
 }
 
+// ReplaceInstaller swaps the factory registered under name. It exists for
+// tests that need an installer built differently; it panics if name is not
+// registered.
+func ReplaceInstaller(name string, f InstallerFactory) {
+	mu.Lock()
+	defer mu.Unlock()
+	if _, ok := installers[name]; !ok {
+		panic("harness: replacing unregistered installer " + name)
+	}
+	installers[name] = f
+}
+
 // NewInstaller builds the named installer.
 func NewInstaller(name string, cfg *config.Config) (Installer, error) {
 	mu.RLock()

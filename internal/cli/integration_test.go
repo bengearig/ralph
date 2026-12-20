@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	earlierHarness = "test_earlier_templates"
 	earlierReceive = "an earlier receive template\n"
 )
 
@@ -33,21 +32,21 @@ var (
 func useEarlierHarness() {
 	registerEarlier.Do(func() {
 		earlier := map[string][]string{"receive.md": {claudecode.CommandDigest([]byte(earlierReceive))}}
-		harness.RegisterInstaller(earlierHarness, func(*config.Config) (harness.Installer, error) {
+		harness.ReplaceInstaller(claudecode.Name, func(*config.Config) (harness.Installer, error) {
 			return claudecode.NewWithEarlier(earlier), nil
 		})
 	})
 }
 
 // staleProject installs the integration, then regresses receive.md to an
-// earlier template and selects the harness that recognizes it.
+// earlier template and makes the installer recognize it.
 func staleProject(t *testing.T, update string) (Runtime, *bytes.Buffer, *bytes.Buffer, string) {
 	t.Helper()
 	useEarlierHarness()
 	rt, out, errOut := testRuntime(t)
 	initProject(t, rt)
 	dir := rt.WorkDir
-	cfg := "harness:\n  default: " + earlierHarness + "\ninit:\n  update: " + update + "\n"
+	cfg := "harness:\n  default: " + claudecode.Name + "\ninit:\n  update: " + update + "\n"
 	if err := os.WriteFile(config.ProjectPath(dir), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
