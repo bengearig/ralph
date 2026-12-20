@@ -17,6 +17,7 @@ const (
 	OpSetStatus = "set_status"
 	OpLink      = "link_pull_request"
 	OpPreflight = "preflight"
+	OpSearch    = "search"
 )
 
 // Call is one recorded call.
@@ -191,5 +192,9 @@ func (p *Provider) FindOpenCards(_ context.Context, s taskmanager.CardSearch) ([
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.searches = append(p.searches, s)
+	if err := p.fails[OpSearch]; err != nil {
+		delete(p.fails, OpSearch)
+		return nil, err
+	}
 	return append([]taskmanager.CardCandidate(nil), p.found...), nil
 }

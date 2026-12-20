@@ -19,7 +19,7 @@ func (b *builder) cardsCommand() *cobra.Command {
 		Use:   "cards",
 		Short: "Work with the cards that mirror the plan in the task manager",
 	}
-	cmd.AddCommand(b.cardsIDCommand(), b.cardsSyncCommand())
+	cmd.AddCommand(b.cardsIDCommand(), b.cardsSyncCommand(), b.cardsReconcileCommand())
 	return cmd
 }
 
@@ -77,6 +77,99 @@ func (b *builder) cardsSyncCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "include archived initiatives and documents")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "list the work already in sync and show progress on standard error")
 	return cmd
+}
+
+func (b *builder) cardsReconcileCommand() *cobra.Command {
+	var createdAfter string
+	var apply bool
+	cmd := &cobra.Command{
+		Use:   "reconcile",
+		Short: "Find open cards that nothing in ralph owns and cancel them on request",
+		Long: "Search the tracker for open cards that carry every configured label and classify each one. A card is an\n" +
+			"orphan when no ralph work owns it. Without --apply nothing changes. --apply moves each orphan to the\n" +
+			"cancelled status and needs --created-after and task_manager.jira.canceled_status; it never deletes a card\n" +
+			"and exits with code 3 after printing the report when any card failed.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.cardsReconcile(ctx, createdAfter, apply)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&createdAfter, "created-after", "", "only cards created on or after this date, as "+reconcileDateLayout)
+	cmd.Flags().BoolVar(&apply, "apply", false, "cancel the orphans instead of only listing them")
+	return cmd
+}
+
+const reconcileDateLayout = "YYYY-MM-DD"
+
+func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply bool) error {
+	opts := cards.ReconcileOptions{Apply: apply}
+	if createdAfter != "" {
+		t, err := time.Parse(time.DateOnly, createdAfter)
+		if err != nil {
+			return fmt.Errorf("%w: --created-after %q is not a date in the layout %s", domain.ErrInvalid, createdAfter, reconcileDateLayout)
+		}
+		opts.CreatedAfter = t
+	}
+	if apply {
+		opts.OnItem = func(it cards.ReconcileItem) {
+			if it.Outcome != cards.ReconcileSkipped {
+				_, _ = fmt.Fprintln(a.rt.Err, reconcileItemLine(it))
+			}
+		}
+	}
+	engine, err := cards.NewEngine(cards.Engine{
+		Store:        a.st,
+		Source:       a.svc,
+		ProviderName: a.cfg.TaskManager.Provider,
+		Provider:     a.cardProviderFunc(),
+		Config:       a.cfg.TaskManager,
+		Now:          func() time.Time { return time.Now().UTC() },
+		Log:          a.log,
+	})
+	if err != nil {
+		return err
+	}
+	report, err := (&cards.Reconciler{Engine: engine, Finder: a.svc}).Reconcile(ctx, opts)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		err = writeJSON(a.rt.Out, report)
+	} else {
+		err = writeReconcileText(a.rt.Out, report)
+	}
+	if err != nil {
+		return err
+	}
+	if report.Failed > 0 {
+		return fmt.Errorf("%w: %d card(s) failed to cancel", errs.ErrNeedsHuman, report.Failed)
+	}
+	return nil
+}
+
+func writeReconcileText(w io.Writer, r cards.ReconcileReport) error {
+	if _, err := fmt.Fprintf(w, "orphans %d, cancelled %d, skipped %d, failed %d\n",
+		r.Orphans, r.Cancelled, r.Skipped, r.Failed); err != nil {
+		return err
+	}
+	for _, it := range r.Items {
+		if _, err := fmt.Fprintln(w, reconcileItemLine(it)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reconcileItemLine describes one item's outcome on a line.
+func reconcileItemLine(it cards.ReconcileItem) string {
+	switch it.Outcome {
+	case cards.ReconcileOrphan, cards.ReconcileCancelled:
+		return fmt.Sprintf("%s %s: %s", it.Outcome, it.Key, it.Summary)
+	default:
+		return fmt.Sprintf("%s %s: %s", it.Outcome, it.Key, it.Reason)
+	}
 }
 
 func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived, verbose bool) error {

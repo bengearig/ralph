@@ -89,3 +89,16 @@ func TestCardsSyncIsNotAnMCPTool(t *testing.T) {
 		}
 	}
 }
+
+func TestCardsReconcileIsNotAnMCPTool(t *testing.T) {
+	t.Parallel()
+	tl, err := connect(t, newTestService(t), "dev", Options{}).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tl.Tools {
+		if strings.Contains(tool.Name, "card") && strings.Contains(tool.Name, "reconcile") {
+			t.Errorf("tool %q reconciles cards; card reconcile is CLI only", tool.Name)
+		}
+	}
+}
