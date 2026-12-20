@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strconv"
@@ -201,4 +202,47 @@ func awaitReader(done <-chan error, pipe *os.File, expired <-chan struct{}) erro
 		}
 		return err
 	}
+}
+
+var _ harness.Interactive = (*Harness)(nil)
+
+// LaunchCommand builds the interactive invocation: no --print, the prompt as
+// the initial prompt argument.
+func (h *Harness) LaunchCommand(req harness.LaunchRequest) []string {
+	argv := []string{h.cfg.Binary}
+	if h.cfg.Model != "" {
+		argv = append(argv, "--model", h.cfg.Model)
+	}
+	return append(argv, req.Prompt)
+}
+
+// Launch runs an interactive session attached to req's streams and returns
+// its exit code.
+func (h *Harness) Launch(ctx context.Context, req harness.LaunchRequest) (int, error) {
+	argv := h.LaunchCommand(req)
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, exec.ErrNotFound) {
+			err = errors.Join(exec.ErrNotFound, err)
+		}
+		return 0, fmt.Errorf("starting %s: %w", argv[0], err)
+	}
+	cmd := exec.CommandContext(ctx, path, argv[1:]...)
+	cmd.Dir = req.WorkDir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = req.Stdin, req.Stdout, req.Stderr
+	err = cmd.Run()
+	if cerr := ctx.Err(); cerr != nil {
+		return 0, cerr
+	}
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case errors.As(err, &exitErr):
+		if code := exitErr.ExitCode(); code > 0 {
+			return code, nil
+		}
+		return 1, nil
+	}
+	return 0, fmt.Errorf("starting %s: %w", argv[0], err)
 }

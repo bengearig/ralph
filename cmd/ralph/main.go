@@ -54,9 +54,12 @@ func isTerminalFile(f *os.File) bool {
 
 // exitCode maps an error to the process exit code and whether to print it.
 func exitCode(err error) (code int, print bool) {
+	var exit *errs.ExitError
 	switch {
 	case err == nil:
 		return 0, false
+	case errors.As(err, &exit):
+		return exit.Code, false
 	case errors.Is(err, errs.ErrInterrupted):
 		return 130, false
 	case errors.Is(err, errs.ErrNotImplemented):

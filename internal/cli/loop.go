@@ -25,6 +25,8 @@ import (
 // newLoopHarness builds the loop's harness; tests replace it.
 var newLoopHarness = harness.ForStep
 
+type harnessLookup func(*config.Config, config.Step) (harness.Harness, config.StepResolution, error)
+
 const bypassPermissionsMode = "bypassPermissions"
 
 func (b *builder) loopCommand() *cobra.Command {

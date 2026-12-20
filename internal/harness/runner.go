@@ -74,6 +74,27 @@ type Harness interface {
 	Run(ctx context.Context, req Request) (Result, error)
 }
 
+// LaunchRequest is one interactive harness session.
+type LaunchRequest struct {
+	// Prompt is the session's initial prompt.
+	Prompt  string
+	WorkDir string
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer
+}
+
+// Interactive is implemented by harnesses that can hand the terminal to a
+// session; callers skip a harness that does not implement it.
+type Interactive interface {
+	// LaunchCommand returns the argv that Launch would execute.
+	LaunchCommand(req LaunchRequest) []string
+	// Launch runs the session with the request's streams attached and returns
+	// its exit code. The error wraps exec.ErrNotFound when the binary cannot
+	// be found, and is non-nil only when the session did not run to an exit.
+	Launch(ctx context.Context, req LaunchRequest) (exitCode int, err error)
+}
+
 // Factory builds a harness from configuration.
 type Factory func(cfg *config.Config) (Harness, error)
 

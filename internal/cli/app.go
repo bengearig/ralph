@@ -52,6 +52,8 @@ type app struct {
 	cardProvider func() (taskmanager.Provider, error)
 	// tracker replaces the issue tracker; tests set it.
 	tracker issuetracker.Tracker
+	// lookupHarness finds the configured harness; tests replace it.
+	lookupHarness harnessLookup
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -209,6 +211,10 @@ func withTracker(t issuetracker.Tracker) appOption {
 	return func(a *app) { a.tracker = t }
 }
 
+func withHarnessLookup(f harnessLookup) appOption {
+	return func(a *app) { a.lookupHarness = f }
+}
+
 func withSender(s *webhook.Sender) appOption {
 	return func(a *app) {
 		if s != nil {
@@ -285,7 +291,7 @@ func (a *app) Close() error { return a.st.Close() }
 
 // withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
 func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
-	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker))
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker), withHarnessLookup(b.lookupHarness))
 	if err != nil {
 		return err
 	}

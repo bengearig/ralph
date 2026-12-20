@@ -59,6 +59,8 @@ type builder struct {
 	cardProvider func() (taskmanager.Provider, error)
 	// tracker replaces the issue tracker; nil means the configured one.
 	tracker issuetracker.Tracker
+	// lookupHarness replaces the harness lookup; nil means newLoopHarness.
+	lookupHarness harnessLookup
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
