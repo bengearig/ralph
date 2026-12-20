@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -93,7 +94,9 @@ func parse(t *testing.T, kind domain.Kind, id string) int64 {
 // sourced creates an initiative linked to issue number.
 func (w *world) sourced(t *testing.T, title string, number int) int64 {
 	t.Helper()
-	v, err := w.svc.CreateInitiativeFromIssue(t.Context(), issuetracker.Issue{Ref: issueRef(number), Title: title})
+	issue := issuetracker.Issue{Ref: issueRef(number), Title: title, Body: "Body of " + title}
+	w.fake.Set(issue.Ref, issue)
+	v, err := w.svc.CreateInitiativeFromIssue(t.Context(), issue)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,4 +455,174 @@ func TestEndToEndThroughProcessor(t *testing.T) {
 		t.Fatalf("pass after the backoff = %+v, want deliveries", res)
 	}
 	requireComment(t, w, issueRef(7), w.comment(t, in))
+}
+
+func (w *world) source(t *testing.T, initiative int64) service.SourceView {
+	t.Helper()
+	v, ok, err := w.svc.GetSource(t.Context(), initiative)
+	if err != nil || !ok {
+		t.Fatalf("GetSource = %t, %v", ok, err)
+	}
+	return v
+}
+
+func (w *world) driftEvents(t *testing.T) int {
+	t.Helper()
+	n := 0
+	for _, e := range w.events(t) {
+		if e.Type == event.InitiativeSourceUpdated {
+			n++
+		}
+	}
+	return n
+}
+
+func (w *world) changeIssue(number int, body string) {
+	issue, err := w.fake.Read(context.Background(), issueRef(number))
+	if err != nil {
+		panic(err)
+	}
+	issue.Body = body
+	w.fake.Set(issue.Ref, issue)
+}
+
+func (w *world) brief(t *testing.T, initiative int64) string {
+	t.Helper()
+	in, err := w.st.GetInitiative(t.Context(), initiative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return in.Brief
+}
+
+func TestPassChecksDrift(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	w.clock.Advance(time.Hour)
+	w.notify(t, w.last(t, event.MilestoneCreated))
+
+	src := w.source(t, in)
+	if !src.CheckedAt.Equal(w.clock.Now()) {
+		t.Errorf("CheckedAt = %v, want %v", src.CheckedAt, w.clock.Now())
+	}
+	if src.Drift {
+		t.Error("drift flagged for unchanged text")
+	}
+	if n := w.driftEvents(t); n != 0 {
+		t.Errorf("%d source_updated events, want none", n)
+	}
+}
+
+func TestPassFlagsDriftWhenIssueChanged(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	brief := w.brief(t, in)
+	w.changeIssue(7, "A different body")
+	w.clock.Advance(time.Hour)
+	w.notify(t, w.last(t, event.MilestoneCreated))
+
+	src := w.source(t, in)
+	if !src.Drift || !src.DriftFlaggedAt.Equal(w.clock.Now()) {
+		t.Errorf("source = %+v, want drift flagged at %v", src, w.clock.Now())
+	}
+	if got := w.brief(t, in); got != brief {
+		t.Errorf("brief = %q, want %q", got, brief)
+	}
+	if n := w.driftEvents(t); n != 1 {
+		t.Errorf("%d source_updated events, want one", n)
+	}
+}
+
+func TestPassKeepsFlagAndFirstTime(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	e := w.last(t, event.MilestoneCreated)
+	w.changeIssue(7, "A different body")
+	w.clock.Advance(time.Hour)
+	w.notify(t, e)
+	first := w.clock.Now()
+	w.clock.Advance(time.Hour)
+	w.notify(t, e)
+
+	src := w.source(t, in)
+	if !src.Drift || !src.DriftFlaggedAt.Equal(first) {
+		t.Errorf("DriftFlaggedAt = %v, want %v", src.DriftFlaggedAt, first)
+	}
+	if !src.CheckedAt.Equal(w.clock.Now()) {
+		t.Errorf("CheckedAt = %v, want %v", src.CheckedAt, w.clock.Now())
+	}
+	if n := w.driftEvents(t); n != 1 {
+		t.Errorf("%d source_updated events, want one", n)
+	}
+}
+
+func TestPassClearsFlagWhenTextMatchesAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	e := w.last(t, event.MilestoneCreated)
+	w.changeIssue(7, "A different body")
+	w.notify(t, e)
+	w.changeIssue(7, "Body of Alpha")
+	w.clock.Advance(time.Hour)
+	w.notify(t, e)
+
+	src := w.source(t, in)
+	if src.Drift {
+		t.Errorf("source = %+v, want the flag cleared", src)
+	}
+	if !src.CheckedAt.Equal(w.clock.Now()) {
+		t.Errorf("CheckedAt = %v, want %v", src.CheckedAt, w.clock.Now())
+	}
+	if n := w.driftEvents(t); n != 2 {
+		t.Errorf("%d source_updated events, want two (set and clear)", n)
+	}
+}
+
+func TestDriftEventDoesNotTriggerAPass(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	if slices.Contains(w.n.Types(), event.InitiativeSourceUpdated) {
+		t.Errorf("Types includes %s", event.InitiativeSourceUpdated)
+	}
+}
+
+func TestCheckFailureFailsDeliveryAndRetrySucceeds(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	e := w.last(t, event.MilestoneCreated)
+	w.fake.FailNext(fake.OpRead, errors.New("tracker down"))
+
+	if err := w.n.Notify(t.Context(), e); err == nil || !strings.Contains(err.Error(), "tracker down") {
+		t.Fatalf("err = %v, want tracker down", err)
+	}
+	want := w.comment(t, in)
+	requireComment(t, w, issueRef(7), want)
+	w.notify(t, e)
+	requireComment(t, w, issueRef(7), want)
+}
+
+func TestUpsertFailureSkipsCheck(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	w.fake.FailNext(fake.OpUpsert, errors.New("tracker down"))
+	if err := w.n.Notify(t.Context(), w.last(t, event.MilestoneCreated)); err == nil {
+		t.Fatal("Notify succeeded despite the failed upsert")
+	}
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpRead {
+			t.Fatalf("calls = %+v, want no read", w.fake.Calls())
+		}
+	}
 }

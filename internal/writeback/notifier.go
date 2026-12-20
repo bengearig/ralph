@@ -24,6 +24,7 @@ type Source interface {
 	StatusComment(ctx context.Context, initiativeID int64) (service.StatusComment, error)
 	GetSource(ctx context.Context, initiativeID int64) (service.SourceView, bool, error)
 	InitiativeOf(ctx context.Context, e event.Event) (int64, bool, error)
+	CheckSource(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (service.CheckResult, error)
 }
 
 // Notifier makes the status comment on an initiative's issue match its plan.
@@ -70,7 +71,7 @@ func (n *Notifier) Types() []event.Type {
 }
 
 // Notify makes the status comment of e's initiative match its plan as it is
-// now. It never applies the event's payload, so repeated and out-of-order
+// now, then checks its source issue for drift. It never applies the event's payload, so repeated and out-of-order
 // events are harmless.
 func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	id, ok, err := n.Source.InitiativeOf(ctx, e)
@@ -116,6 +117,10 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	ref := issuetracker.Ref{Provider: src.Provider, Namespace: src.Namespace, Repository: src.Repository, Number: src.Number}
 	if err := tracker.UpsertStatusComment(ctx, ref, comment.Marker, comment.Body); err != nil {
 		return fmt.Errorf("update the status comment of %s on %s: %w", name, ref, err)
+	}
+	// The comment is current, so a failed check only retries the check.
+	if _, err := n.Source.CheckSource(ctx, id, tracker, n.Now()); err != nil {
+		return fmt.Errorf("check the source of %s for drift: %w", name, err)
 	}
 	return nil
 }
