@@ -1,6 +1,6 @@
 ---
 description: RALPH Receive — capture instructions and plan them at a high level: initiative, milestones, unplanned tasks
-argument-hint: "[the instructions, or an initiative ID such as I-1 to revise its plan]"
+argument-hint: "[the instructions, or an initiative ID such as I-1 to revise its plan or continue a received one]"
 ---
 
 You are in the **Receive** phase of the RALPH method (Receive → Articulate → Loop → Pull request → Human review).
@@ -16,7 +16,9 @@ $ARGUMENTS
 Do the following, using the `ralph` MCP tools:
 
 1. If the arguments above are empty, ask the user to paste or dictate the instructions, and wait. If they are only an
-   initiative ID (such as `I-1`), follow **Revising an initiative** below instead. Otherwise they are new instructions.
+   initiative ID (such as `I-1`), call `initiative_get` and `milestone_list` for it. An initiative that has no
+   milestones already has its brief and no plan: **continue** it, following **Continuing an initiative** below. One that
+   has milestones is revised: follow **Revising an initiative** below instead. Otherwise they are new instructions.
    If they are new instructions and the session is already in plan mode, follow **Starting in plan mode** below.
 2. Call `search` with the gist of the instructions to find related initiatives, documents, and tasks. Mention anything
    relevant.
@@ -39,7 +41,7 @@ Do the following, using the `ralph` MCP tools:
      it can start, in this initiative or another. Record them with `depends_on` (on `milestone_create`, or later on
      `milestone_update`) instead of leaving "builds on X" only in prose. Order alone is not a dependency.
 8. Create the outline, first getting it approved if approval is needed. Approval is needed if `confirm_outline` from
-   step 3 is true, or if the user asked to approve changes before they are made: in the arguments, in the
+   step 3 (or, when continuing an initiative, as **Continuing an initiative** below explains) is true, or if the user asked to approve changes before they are made: in the arguments, in the
    conversation, or in project instructions such as CLAUDE.md. Otherwise it is not needed.
    - **No approval needed:** create the outline right away: `milestone_create` for each milestone in order (with
      `depends_on` when it needs another milestone's code merged first, see below), then
@@ -83,6 +85,22 @@ approved.
    `doc_create` for each document, then create the outline as in step 8 and show it with its IDs. Approval has already
    been given, so `confirm_outline` in the `initiative_create` result changes nothing.
 5. Finish as in step 9 above.
+
+## Continuing an initiative
+
+Use this when the arguments are an initiative ID and the initiative has no milestones: it was received, with its brief,
+and has not been planned yet.
+
+1. Read the initiative's brief from the `initiative_get` result and its documents with `doc_list` (and `doc_get`). Do
+   not call `initiative_create`, and do not change the brief: it is the verbatim text received. Record clarifications
+   and decisions as documents instead.
+2. Call `search` with the gist of the brief, as in step 2 above, and mention anything relevant.
+3. Follow steps 4 to 9 above as for new instructions, with the initiative you were given in place of the one step 3
+   creates. Record each answer as a document scoped to that initiative, as in step 6. The approval rule of step 8
+   applies as it does to a new initiative: approval is needed if `confirm_outline` is true, or if the user asked to
+   approve changes before they are made. `initiative_get` does not report `confirm_outline`; use it if its result
+   carries it, and otherwise get the outline approved. If the session is already in plan mode, follow **Starting in plan
+   mode** above, leaving out `initiative_create`.
 
 ## Revising an initiative
 
