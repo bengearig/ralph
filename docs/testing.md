@@ -126,7 +126,9 @@ Pull requests run these checks, defined in `.github/workflows`:
 
 - **build**, **vet** and **test** with the race detector (`go build ./...`, `go vet ./...`,
   `go test -race -count=1 ./...`), plus the sleep check `scripts/check-test-conventions.sh`. The test step runs
-  `go test -json` once and keeps its output, and a following step runs the time guard on that output.
+  `go test -json` once and keeps its output in a JSON file, and a following step runs the time guard on that file. The
+  log shows only the package results and the output of failed tests, filtered by `scripts/filter-test-output.sh`; the
+  full per-test output is in the JSON file.
 - **cross-compile** without cgo for Linux, macOS and Windows on amd64 and arm64.
 - **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.
 - **signatures**, `scripts/check-signatures.sh`, which asks GitHub for each commit's verification verdict and fails

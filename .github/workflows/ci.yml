@@ -26,7 +26,11 @@ jobs:
       - run: scripts/check-test-conventions.sh
       - name: Test
         shell: bash
-        run: go test -race -count=1 -json ./... | tee "$RUNNER_TEMP/test.json" | jq -rj 'select(.Action == "output") | .Output'
+        run: |
+          status=0
+          go test -race -count=1 -json ./... > "$RUNNER_TEMP/test.json" || status=$?
+          scripts/filter-test-output.sh "$RUNNER_TEMP/test.json"
+          exit "$status"
       - name: Check test times
         if: success()
         run: scripts/check-test-times.sh "$RUNNER_TEMP/test.json"
