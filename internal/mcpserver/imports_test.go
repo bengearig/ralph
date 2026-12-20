@@ -320,7 +320,4 @@ func TestImportToolsPromptName(t *testing.T) {
 	if want := "/" + names.CommandNamespace + ":import"; !strings.Contains(importWorkflow, want) {
 		t.Errorf("importWorkflow lacks %q", want)
 	}
-	if !strings.Contains(importWorkflow, "/ralph-next:import") || strings.Contains(importWorkflow, "/ralph:") {
-		t.Errorf("importWorkflow names the wrong prompt: %q", importWorkflow)
-	}
 }

@@ -13,7 +13,7 @@ import (
 func promptData(task service.TaskView) PromptData {
 	return PromptData{
 		Project:        "Demo",
-		Server:         "ralph-next",
+		Server:         "ralph",
 		Initiative:     Ref{ID: "I-1", Slug: "sso", Title: "Single sign-on"},
 		Milestone:      Ref{ID: "M-1", Slug: "oidc-login", Title: "OIDC login"},
 		Branch:         "ralph/oidc-login",
@@ -76,7 +76,7 @@ func TestDefaultPromptHasFastCheckGuidance(t *testing.T) {
 func TestDefaultPromptNamesServer(t *testing.T) {
 	t.Parallel()
 	out := render(t, newEnv(t), promptData(baseTask()))
-	if !strings.Contains(out, "the `ralph-next` MCP tools") {
+	if !strings.Contains(out, "the `ralph` MCP tools") {
 		t.Errorf("prompt does not name the server:\n%s", out)
 	}
 }
@@ -94,7 +94,7 @@ func TestPlanCustomPromptTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "ralph-next|Demo|first|1|ralph/oidc-login"; plan.FirstPrompt != want {
+	if want := "ralph|Demo|first|1|ralph/oidc-login"; plan.FirstPrompt != want {
 		t.Errorf("FirstPrompt = %q", plan.FirstPrompt)
 	}
 }

@@ -3,7 +3,7 @@ param(
     [string]$InstallDir = $env:RALPH_INSTALL_DIR
 )
 
-$BINARY = 'ralph-next'
+$BINARY = 'ralph'
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

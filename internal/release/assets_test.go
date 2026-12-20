@@ -21,7 +21,7 @@ func TestArchiveName(t *testing.T) {
 		{"ralph", "darwin", "arm64", "ralph_v1.2.3_darwin_arm64.tar.gz"},
 		{"ralph", "windows", "amd64", "ralph_v1.2.3_windows_amd64.zip"},
 		{"ralph", "windows", "arm64", "ralph_v1.2.3_windows_arm64.zip"},
-		{"ralph-next", "linux", "amd64", "ralph-next_v1.2.3_linux_amd64.tar.gz"},
+		{"ralph", "linux", "amd64", "ralph_v1.2.3_linux_amd64.tar.gz"},
 	}
 	for _, c := range cases {
 		got, err := ArchiveName(c.binary, "v1.2.3", c.goos, c.goarch)
@@ -232,8 +232,8 @@ func TestExtractBinary(t *testing.T) {
 func TestExtractBinaryNames(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	data := makeTarGz(t, entry{name: "ralph-next", body: "x"})
-	if err := ExtractBinary(bytes.NewReader(data), int64(len(data)), "linux", "ralph-next", &out, 10); err != nil || out.String() != "x" {
+	data := makeTarGz(t, entry{name: "ralph", body: "x"})
+	if err := ExtractBinary(bytes.NewReader(data), int64(len(data)), "linux", "ralph", &out, 10); err != nil || out.String() != "x" {
 		t.Errorf("custom binary: %v %q", err, out.String())
 	}
 	if _, err := extract(makeTarGz(t, entry{name: "ralph", body: "x", typeflag: tar.TypeDir}), "linux", 10); err == nil {

@@ -7,7 +7,7 @@ unplanned tasks) came from the `receive` workflow (MCP prompt `receive`).
 
 Scope: (none given)
 
-Work with the user, using the `ralph-next` MCP tools:
+Work with the user, using the `ralph` MCP tools:
 
 1. Resolve the scope: an initiative (`initiative_get`), a milestone (`milestone_get`), or a single task (`task_get`).
    If no ID was given, call `status` and ask which to articulate.
@@ -36,6 +36,6 @@ Work with the user, using the `ralph-next` MCP tools:
    problem, and suggest the `receive` workflow (MCP prompt `receive`) for <initiative ID> (the Kickback Clause) rather than guessing.
 6. Leave `TODO` tasks alone unless the user wants to revisit one; move it back to `PROPOSED` first.
 7. Finish with `status` and summarize: which tasks were promoted, which remain `PROPOSED` and why, and
-   `ralph-next loop --milestone <ID>` for each milestone that is now `READY`.
+   `ralph loop --milestone <ID>` for each milestone that is now `READY`.
 
 Do not write production code in this phase.

@@ -33,7 +33,7 @@ func TestVersionText(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	if !strings.HasPrefix(got, "ralph-next ") || !strings.HasSuffix(got, "\n") {
+	if !strings.HasPrefix(got, "ralph ") || !strings.HasSuffix(got, "\n") {
 		t.Errorf("output = %q", got)
 	}
 	if errOut.Len() != 0 {
@@ -99,7 +99,7 @@ func TestRuntimeTerminalDefaults(t *testing.T) {
 	if err := Execute(context.Background(), rt, []string{"version"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out.String(), "ralph-next ") {
+	if !strings.HasPrefix(out.String(), "ralph ") {
 		t.Errorf("output = %q", out.String())
 	}
 }

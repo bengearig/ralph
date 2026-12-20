@@ -77,7 +77,7 @@ func TestMigratePoc(t *testing.T) {
 	out := e.mustRun("migrate", "poc", "--from", src)
 	for _, want := range []string{
 		"result: ok", "warnings (1):",
-		"next: run \"ralph-next index --rebuild\" to build the search index; search finds nothing until then\n",
+		"next: run \"ralph index --rebuild\" to build the search index; search finds nothing until then\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)

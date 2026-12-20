@@ -230,10 +230,10 @@ func TestEnvVar(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	t.Parallel()
-	if got, want := GlobalPath("/cfg"), filepath.Join("/cfg", "ralph-next", "config.yaml"); got != want {
+	if got, want := GlobalPath("/cfg"), filepath.Join("/cfg", "ralph", "config.yaml"); got != want {
 		t.Errorf("GlobalPath = %q, want %q", got, want)
 	}
-	if got, want := ProjectPath("/proj"), filepath.Join("/proj", ".ralph-next", "config.yaml"); got != want {
+	if got, want := ProjectPath("/proj"), filepath.Join("/proj", ".ralph", "config.yaml"); got != want {
 		t.Errorf("ProjectPath = %q, want %q", got, want)
 	}
 }

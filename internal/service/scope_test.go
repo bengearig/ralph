@@ -106,7 +106,7 @@ func TestRequireWritable(t *testing.T) {
 			t.Errorf("%s: message %q lacks %q or \"unarchive\"", r.name, err, id)
 		}
 	}
-	want := id + " is archived; unarchive it first (ralph-next initiative unarchive " + id + ")"
+	want := id + " is archived; unarchive it first (ralph initiative unarchive " + id + ")"
 	if err := svc.requireWritable(ctx, domain.KindInitiative, w.initiative.ID); err == nil || err.Error() != want {
 		t.Errorf("message = %v, want %q", err, want)
 	}

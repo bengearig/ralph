@@ -248,8 +248,8 @@ func TestInitInstallsIntegration(t *testing.T) {
 func TestInitRalphCommand(t *testing.T) {
 	t.Parallel()
 	rt, out, _ := testRuntime(t)
-	runInitCmd(t, rt, out, "--ralph-command", "/opt/bin/ralph-next")
-	if got := readMCPServer(t, rt.WorkDir, names.MCPServerName)["command"]; got != "/opt/bin/ralph-next" {
+	runInitCmd(t, rt, out, "--ralph-command", "/opt/bin/ralph")
+	if got := readMCPServer(t, rt.WorkDir, names.MCPServerName)["command"]; got != "/opt/bin/ralph" {
 		t.Errorf("command = %v", got)
 	}
 }
@@ -413,49 +413,6 @@ func TestInitUnknownHarness(t *testing.T) {
 	for _, p := range integrationPaths() {
 		if _, err := os.Stat(filepath.Join(rt.WorkDir, filepath.FromSlash(p))); !os.IsNotExist(err) {
 			t.Errorf("%s: err = %v, want not exist", p, err)
-		}
-	}
-}
-
-func TestInitCoexistsWithPoC(t *testing.T) {
-	t.Parallel()
-	rt, out, _ := testRuntime(t)
-	files := map[string]string{
-		".mcp.json":                         `{"mcpServers":{"ralph":{"type":"stdio","command":"ralph","args":["mcp"]}}}` + "\n",
-		".claude/commands/ralph/receive.md": "poc receive\n",
-		"CLAUDE.md":                         "# Mine\n\n<!-- ralph:begin -->\npoc section\n<!-- ralph:end -->\n",
-	}
-	for p, body := range files {
-		full := filepath.Join(rt.WorkDir, filepath.FromSlash(p))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	runInitCmd(t, rt, out)
-	for p, body := range files {
-		got, err := os.ReadFile(filepath.Join(rt.WorkDir, filepath.FromSlash(p)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch p {
-		case ".mcp.json":
-			if !strings.Contains(string(got), `"command": "ralph"`) && !strings.Contains(string(got), `"command":"ralph"`) {
-				t.Errorf("%s lost the PoC server: %q", p, got)
-			}
-			if readMCPServer(t, rt.WorkDir, names.MCPServerName) == nil || readMCPServer(t, rt.WorkDir, "ralph") == nil {
-				t.Errorf("%s = %q, want both servers", p, got)
-			}
-		case "CLAUDE.md":
-			if !strings.Contains(string(got), body) {
-				t.Errorf("%s = %q, want the PoC section intact", p, got)
-			}
-		default:
-			if string(got) != body {
-				t.Errorf("%s = %q, want %q", p, got, body)
-			}
 		}
 	}
 }

@@ -89,17 +89,16 @@ func TestInstallFreshProject(t *testing.T) {
 		t.Errorf("reconcile command not installed: %v", err)
 	}
 
-	entry := readJSON(t, root, ".mcp.json")["mcpServers"].(map[string]any)["ralph-next"].(map[string]any)
-	if entry["type"] != "stdio" || entry["command"] != "ralph-next" || len(entry["args"].([]any)) != 1 || entry["args"].([]any)[0] != "mcp" {
+	entry := readJSON(t, root, ".mcp.json")["mcpServers"].(map[string]any)["ralph"].(map[string]any)
+	if entry["type"] != "stdio" || entry["command"] != "ralph" || len(entry["args"].([]any)) != 1 || entry["args"].([]any)[0] != "mcp" {
 		t.Errorf("mcp entry = %v", entry)
 	}
 	allow := readJSON(t, root, ".claude/settings.json")["permissions"].(map[string]any)["allow"].([]any)
-	if len(allow) != 1 || allow[0] != "mcp__ralph-next" {
+	if len(allow) != 1 || allow[0] != "mcp__ralph" {
 		t.Errorf("allow = %v", allow)
 	}
 	md := read(t, root, "CLAUDE.md")
-	if !strings.Contains(md, names.ClaudeMDBegin) || !strings.Contains(md, names.ClaudeMDEnd) ||
-		strings.Contains(md, "/ralph:") || strings.Contains(md, "mcp__ralph__") {
+	if !strings.Contains(md, names.ClaudeMDBegin) || !strings.Contains(md, names.ClaudeMDEnd) {
 		t.Errorf("CLAUDE.md = %q", md)
 	}
 	if !strings.HasSuffix(read(t, root, ".mcp.json"), "}\n") || !strings.Contains(read(t, root, ".mcp.json"), "\n  \"mcpServers\"") {
@@ -135,46 +134,41 @@ func TestInstallIsIdempotent(t *testing.T) {
 func TestInstallPreservesExistingContent(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mcp := `{"mcpServers": {"other": {"type": "http", "url": "x"}, "ralph": {"type": "stdio", "command": "ralph", "args": ["mcp"]}}, "extra": 1}`
-	write(t, root, ".mcp.json", mcp)
+	write(t, root, ".mcp.json", `{"mcpServers": {"other": {"type": "http", "url": "x"}}, "extra": 1}`)
 	write(t, root, ".claude/settings.json", `{"model": "m", "permissions": {"allow": ["Bash(ls)"], "deny": ["Bash(rm)"]}}`)
-	pocSection := "<!-- ralph:begin -->\npoc text\n<!-- ralph:end -->\n"
-	prior := "# Project\n\nprior text\n\n" + pocSection
+	prior := "# Project\n\nprior text\n"
 	write(t, root, "CLAUDE.md", prior)
-	pocCmd := "poc command\n"
-	write(t, root, ".claude/commands/ralph/status.md", pocCmd)
+	other := "other command\n"
+	write(t, root, ".claude/commands/other/status.md", other)
 
 	install(t, newHarness(), root, harness.InstallOptions{})
 
 	m := readJSON(t, root, ".mcp.json")
 	servers := m["mcpServers"].(map[string]any)
-	if servers["other"] == nil || servers["ralph"] == nil || servers["ralph-next"] == nil || m["extra"] != float64(1) {
+	if servers["other"] == nil || servers["ralph"] == nil || m["extra"] != float64(1) {
 		t.Errorf(".mcp.json = %v", m)
-	}
-	if ralph := servers["ralph"].(map[string]any); ralph["command"] != "ralph" {
-		t.Errorf("poc entry changed: %v", ralph)
 	}
 	s := readJSON(t, root, ".claude/settings.json")
 	perms := s["permissions"].(map[string]any)
 	allow := perms["allow"].([]any)
-	if s["model"] != "m" || perms["deny"] == nil || len(allow) != 2 || allow[0] != "Bash(ls)" || allow[1] != "mcp__ralph-next" {
+	if s["model"] != "m" || perms["deny"] == nil || len(allow) != 2 || allow[0] != "Bash(ls)" || allow[1] != "mcp__ralph" {
 		t.Errorf("settings = %v", s)
 	}
 	if got, want := read(t, root, "CLAUDE.md"), prior+"\n"+ClaudeMDSection(); got != want {
 		t.Errorf("CLAUDE.md = %q, want %q", got, want)
 	}
-	if got := read(t, root, ".claude/commands/ralph/status.md"); got != pocCmd {
-		t.Errorf("poc command changed: %q", got)
+	if got := read(t, root, ".claude/commands/other/status.md"); got != other {
+		t.Errorf("other command changed: %q", got)
 	}
 }
 
 func TestInstallMCPEntry(t *testing.T) {
 	t.Parallel()
-	differing := `{"mcpServers": {"ralph-next": {"type": "stdio", "command": "custom", "args": ["mcp"]}}}`
-	other := `{"mcpServers": {"ralph-next": {"type": "http", "url": "x"}}}`
+	differing := `{"mcpServers": {"ralph": {"type": "stdio", "command": "custom", "args": ["mcp"]}}}`
+	other := `{"mcpServers": {"ralph": {"type": "http", "url": "x"}}}`
 	entry := func(t *testing.T, root string) map[string]any {
 		t.Helper()
-		return readJSON(t, root, ".mcp.json")["mcpServers"].(map[string]any)["ralph-next"].(map[string]any)
+		return readJSON(t, root, ".mcp.json")["mcpServers"].(map[string]any)["ralph"].(map[string]any)
 	}
 
 	t.Run("different entry skipped then forced", func(t *testing.T) {
@@ -182,14 +176,14 @@ func TestInstallMCPEntry(t *testing.T) {
 		root := t.TempDir()
 		write(t, root, ".mcp.json", other)
 		c := byPath(install(t, newHarness(), root, harness.InstallOptions{}))[".mcp.json"]
-		if c.Action != harness.Skipped || c.Note != "a different ralph-next server entry exists; use --force to replace it" {
+		if c.Action != harness.Skipped || c.Note != "a different ralph server entry exists; use --force to replace it" {
 			t.Errorf("change = %+v", c)
 		}
 		if read(t, root, ".mcp.json") != other {
 			t.Error("skipped file was modified")
 		}
 		c = byPath(install(t, newHarness(), root, harness.InstallOptions{Force: true}))[".mcp.json"]
-		if c.Action != harness.Updated || entry(t, root)["command"] != "ralph-next" {
+		if c.Action != harness.Updated || entry(t, root)["command"] != "ralph" {
 			t.Errorf("forced: %+v, %v", c, entry(t, root))
 		}
 	})
@@ -210,8 +204,8 @@ func TestInstallMCPEntry(t *testing.T) {
 	t.Run("ralph command", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
-		install(t, newHarness(), root, harness.InstallOptions{RalphCommand: "/opt/bin/ralph-next"})
-		if got := entry(t, root)["command"]; got != "/opt/bin/ralph-next" {
+		install(t, newHarness(), root, harness.InstallOptions{RalphCommand: "/opt/bin/ralph"})
+		if got := entry(t, root)["command"]; got != "/opt/bin/ralph" {
 			t.Errorf("command = %v", got)
 		}
 	})

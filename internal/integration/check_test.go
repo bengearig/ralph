@@ -79,11 +79,7 @@ func paths(cs []harness.Change) []string {
 func TestCheckNotInstalled(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t)
-	poc := t.TempDir()
-	write(t, poc, ".mcp.json", `{"mcpServers":{"ralph":{"type":"stdio","command":"ralph","args":["mcp"]}}}`)
-	write(t, poc, ".claude/commands/ralph/receive.md", "poc")
-	write(t, poc, "CLAUDE.md", "<!-- ralph:begin -->\npoc\n<!-- ralph:end -->\n")
-	for name, root := range map[string]string{"empty": t.TempDir(), "poc": poc} {
+	for name, root := range map[string]string{"empty": t.TempDir()} {
 		before := snapshot(t, root)
 		res, err := Check(context.Background(), root, cfg)
 		if err != nil {

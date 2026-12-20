@@ -4,7 +4,7 @@ log:
   # text | json. Logs always go to standard error.
   format: text
 storage:
-  # Database file. Empty means ralph.db in the project's .ralph-next directory.
+  # Database file. Empty means ralph.db in the project's .ralph directory.
   # A relative path is taken from the project directory.
   path: ""
 project:
@@ -64,7 +64,7 @@ pr:
     email_env: RALPH_BITBUCKET_EMAIL
     token_env: RALPH_BITBUCKET_TOKEN
 receive:
-  # Ask for approval, in the harness's plan mode, before /ralph-next:receive
+  # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is
   # created right away and then shown. Revisions always ask.
   confirm_outline: false
@@ -86,7 +86,7 @@ embeddings:
     # Text prepended to search queries and to stored content before embedding.
     # "auto" uses the prefixes the model's authors specify (none for unknown
     # models); any other value, including "", is used as-is. Changing
-    # document_prefix makes stored embeddings stale until `ralph-next index` runs.
+    # document_prefix makes stored embeddings stale until `ralph index` runs.
     query_prefix: auto
     document_prefix: auto
 search:

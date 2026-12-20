@@ -227,7 +227,7 @@ func TestPlanWarnings(t *testing.T) {
 	if len(plan.Warnings) != 3 {
 		t.Fatalf("Warnings = %q, want three", plan.Warnings)
 	}
-	if !hasWarning(plan, "2 PROPOSED", "/ralph-next:articulate M-") {
+	if !hasWarning(plan, "2 PROPOSED", "/ralph:articulate M-") {
 		t.Errorf("no PROPOSED warning in %q", plan.Warnings)
 	}
 	if !hasWarning(plan, "1 BLOCKED", "unblock them") {

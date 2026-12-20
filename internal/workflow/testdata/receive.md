@@ -7,13 +7,13 @@ You are in the **Receive** phase of the RALPH method (Receive → Articulate →
 Article I: *Receive before you rush. Ambiguity is a bug. Ask questions now, while it's cheap.*
 
 Receive plans at a **high level**: what is being asked, why, and how it breaks into milestones and unplanned tasks.
-The low-level details of each task are worked out later, in `/ralph-next:articulate`.
+The low-level details of each task are worked out later, in `/ralph:articulate`.
 
 Arguments:
 
 $ARGUMENTS
 
-Do the following, using the `ralph-next` MCP tools:
+Do the following, using the `ralph` MCP tools:
 
 1. If the arguments above are empty, ask the user to paste or dictate the instructions, and wait. If they are only an
    initiative ID (such as `I-1`), follow **Revising an initiative** below instead. Otherwise they are new instructions.
@@ -49,7 +49,7 @@ Do the following, using the `ralph-next` MCP tools:
    - If the user asks for changes to the outline just created, revise it in place in this session: `milestone_update`
      and `task_update` for edits, `milestone_create` and `task_create` for additions, and `task_set_status`
      `CANCELLED` with a reason for tasks no longer wanted. Record any new decisions as documents, as in step 6.
-9. Finish with `status`, summarize what was received and planned, and suggest `/ralph-next:articulate` for <initiative ID>
+9. Finish with `status`, summarize what was received and planned, and suggest `/ralph:articulate` for <initiative ID>
    (or a milestone ID to start with one milestone).
 
 ## Approving through plan mode

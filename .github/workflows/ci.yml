@@ -47,7 +47,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go build -o /dev/null ./cmd/ralph-next
+      - run: go build -o /dev/null ./cmd/ralph
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}

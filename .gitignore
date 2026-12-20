@@ -2,7 +2,6 @@
 /.ralph/ralph.db*
 /.ralph/runs/
 /.ralph/loop.lock
-/.ralph-next/ralph.db*
 
 # build output
 /bin/

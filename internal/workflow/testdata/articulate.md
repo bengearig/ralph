@@ -8,11 +8,11 @@ Article II: *Articulate before you act. Write the solution down in words a stran
 explain it, you can't loop it.*
 
 Articulate plans at a **low level**: the exact details of each task. The high-level plan (milestones and their
-unplanned tasks) came from `/ralph-next:receive`.
+unplanned tasks) came from `/ralph:receive`.
 
 Scope: $ARGUMENTS
 
-Work with the user, using the `ralph-next` MCP tools:
+Work with the user, using the `ralph` MCP tools:
 
 1. Resolve the scope: an initiative (`initiative_get`), a milestone (`milestone_get`), or a single task (`task_get`).
    If no ID was given, call `status` and ask which to articulate.
@@ -38,9 +38,9 @@ Work with the user, using the `ralph-next` MCP tools:
    `milestone_update` and `depends_on` rather than leaving it only in a task description.
 5. If a milestone needs to change (added, removed, re-scoped, or reordered), or the instructions themselves turn out
    to be unclear, stop. Add a `KICKBACK` note (`task_add_note`) to the affected task when there is one, explain the
-   problem, and suggest `/ralph-next:receive` for <initiative ID> (the Kickback Clause) rather than guessing.
+   problem, and suggest `/ralph:receive` for <initiative ID> (the Kickback Clause) rather than guessing.
 6. Leave `TODO` tasks alone unless the user wants to revisit one; move it back to `PROPOSED` first.
 7. Finish with `status` and summarize: which tasks were promoted, which remain `PROPOSED` and why, and
-   `ralph-next loop --milestone <ID>` for each milestone that is now `READY`.
+   `ralph loop --milestone <ID>` for each milestone that is now `READY`.
 
 Do not write production code in this phase.
