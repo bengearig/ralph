@@ -1,8 +1,8 @@
 # Cutover and rollback
 
-This repository's work moves from the proof of concept (PoC) to the new binary in two parts. A pull request carries what
-files can carry: the rename, the harness integration files, the ported configuration and the two scripts. You do the
-rest, at a keyboard, after that pull request is merged. The design is recorded in the decision "Cutover conventions" in
+This repository's work moves from the proof of concept (PoC) to the new binary in two parts. Pull requests carry what
+files can carry: the rename, the harness integration files, the two scripts and the ported configuration. You do the
+rest, at a keyboard, after the last of them is merged. The design is recorded in the decision "Cutover conventions" in
 ralph's store.
 
 The scripts are `scripts/cutover.sh` and `scripts/rollback-cutover.sh`. Neither installs or replaces a binary, and
@@ -24,17 +24,19 @@ Changes:
 Does not change:
 
 - The MCP tool names, the slash commands and the managed section of `CLAUDE.md` keep their names.
-- The tracked `.ralph/config.yaml` stays where it is. It was ported to the new schema in the pull request.
+- The tracked `.ralph/config.yaml` stays where it is. Its settings move to the new schema in a pull request that is
+  merged before the cutover, because the preflight loads it with the new binary.
 - Your plan: every ID, status, note and document is copied by `ralph migrate poc`. What it keeps and what it does not
   is in [Migrating the proof of concept's plan](migrating.md).
 
 ## Before you start
 
-1. Finish the PoC's part of this milestone, in this order:
-   1. Run the loop over the milestone with the PoC until every task is done.
-   2. Open the pull request with `ralph pr create`.
-   3. Review and merge it.
-   4. Run `ralph sync` with the PoC, so the PoC records the milestone as merged and fast-forwards the base branch.
+1. Finish what the PoC does for you, then merge the pull request that ports `.ralph/config.yaml`, in this order:
+   1. Run any loop and open any pull request with the PoC, merge them, and run `ralph sync` with the PoC, so that the PoC
+      records them as merged and fast-forwards the base branch.
+   2. Merge the pull request that ports the configuration. The PoC cannot read the ported file: it stops with
+      `invalid keys: git`. From then on do not run the PoC in this repository, and bring the base branch up to date with
+      git instead: `git switch main`, then `git merge --ff-only origin/main`.
 2. Back up the store to a place outside the repository:
 
    ```sh
@@ -130,7 +132,7 @@ On success it prints what to run next:
    /tmp/ralph-new --project-dir . status
    ```
 
-   The initiatives, milestones and task counts must be what they were, and M-19 must be recorded as merged.
+   The initiatives, milestones and task counts must be what they were.
 3. Restart your Claude Code sessions, so that they start the new MCP server.
 
 Look at any task that was `IN_PROGRESS` in the PoC: the loop that held it is not running, and the new store keeps the
