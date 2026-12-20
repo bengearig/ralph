@@ -84,6 +84,13 @@ issue_tracker:
   provider: none
   # Per request.
   timeout: 30s
+  # The one switch for everything ralph writes to a source issue. When false
+  # ralph writes nothing to an issue (no status comment, no issue line in pull
+  # request bodies, no close, no drift check while updating); receiving from an
+  # issue and the source commands still work, and merges are still recorded.
+  # Turning it on later shows comments from the next change on: earlier events
+  # are not replayed.
+  write_back: true
   github:
     # Name of the environment variable holding the token; the secret itself
     # never goes in settings.

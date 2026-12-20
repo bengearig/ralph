@@ -142,9 +142,16 @@ type PRConfig struct {
 // IssueTrackerConfig selects the tracker that issues are read from and
 // progress is written back to.
 type IssueTrackerConfig struct {
-	Provider string                   `koanf:"provider" json:"provider"`
-	Timeout  time.Duration            `koanf:"timeout" json:"timeout"`
-	GitHub   IssueTrackerGitHubConfig `koanf:"github" json:"github"`
+	Provider string        `koanf:"provider" json:"provider"`
+	Timeout  time.Duration `koanf:"timeout" json:"timeout"`
+	// WriteBack is the one switch for everything ralph writes to an issue.
+	WriteBack bool                     `koanf:"write_back" json:"write_back"`
+	GitHub    IssueTrackerGitHubConfig `koanf:"github" json:"github"`
+}
+
+// WritesBack reports whether ralph may write to source issues.
+func (c IssueTrackerConfig) WritesBack() bool {
+	return c.Provider != IssueTrackerNone && c.WriteBack
 }
 
 // IssueTrackerGitHubConfig names the credential for GitHub Issues.
