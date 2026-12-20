@@ -63,6 +63,12 @@ pr:
     # token; the secrets themselves never go in settings.
     email_env: RALPH_BITBUCKET_EMAIL
     token_env: RALPH_BITBUCKET_TOKEN
+task_manager:
+  # none | jira. The task tracker that cards are created and updated in. none
+  # leaves tasks, milestones and initiatives without cards.
+  provider: none
+  # Per request.
+  timeout: 30s
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

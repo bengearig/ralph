@@ -11,7 +11,7 @@ import (
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("expected an error")
@@ -32,7 +32,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateAcceptsDefaults(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestSteps(t *testing.T) {
 func TestValidateHarnessNames(t *testing.T) {
 	t.Parallel()
 	valid := func() *Config {
-		c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
+		c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}}
 		return c
 	}
 	const allowed = "allowed values: claude_code"
@@ -278,4 +278,52 @@ func TestValidateHarnessNames(t *testing.T) {
 			t.Fatalf("err = %v, want both keys", err)
 		}
 	})
+}
+
+func TestTaskManagerDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := TaskManagerConfig{Provider: TaskManagerNone, Timeout: 30 * time.Second}
+	if l.Config.TaskManager != want {
+		t.Errorf("defaults = %+v, want %+v", l.Config.TaskManager, want)
+	}
+}
+
+func TestTaskManagerProviderValidation(t *testing.T) {
+	t.Parallel()
+	load := func(provider string) error {
+		_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  provider: "+provider+"\n")})
+		return err
+	}
+	for _, ok := range []string{TaskManagerNone, TaskManagerJira} {
+		if err := load(ok); err != nil {
+			t.Errorf("%s: unexpected error: %v", ok, err)
+		}
+	}
+	err := load("x")
+	const want = `task_manager.provider: "x" is not valid; allowed values: none, jira`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want one containing %q", err, want)
+	}
+}
+
+func TestTaskManagerTimeoutMustBePositive(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"0s", "-1s"} {
+		_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  timeout: "+v+"\n")})
+		if err == nil || !strings.Contains(err.Error(), "task_manager.timeout") {
+			t.Errorf("%s: err = %v, want one naming task_manager.timeout", v, err)
+		}
+	}
+}
+
+func TestTaskManagerUnknownKeyIsRefused(t *testing.T) {
+	t.Parallel()
+	_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  bogus: 1\n")})
+	if err == nil || !strings.Contains(err.Error(), "task_manager.bogus") {
+		t.Errorf("err = %v, want one naming task_manager.bogus", err)
+	}
 }

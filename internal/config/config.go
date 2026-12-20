@@ -58,6 +58,12 @@ const (
 	PRBitbucketCloud = "bitbucket_cloud"
 )
 
+// Values of task_manager.provider.
+const (
+	TaskManagerNone = "none"
+	TaskManagerJira = "jira"
+)
+
 // Values of pr.bitbucket_cloud.auth.
 const (
 	BitbucketAuthBasic  = "basic"
@@ -74,6 +80,7 @@ var (
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 	prProviders        = []string{PRGitHub, PRBitbucketCloud}
+	taskManagers       = []string{TaskManagerNone, TaskManagerJira}
 	bitbucketAuths     = []string{BitbucketAuthBasic, BitbucketAuthBearer}
 	uiProgresses       = []string{UIProgressAuto, UIProgressNever}
 )
@@ -87,6 +94,9 @@ type Config struct {
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Git     GitConfig     `koanf:"git" json:"git"`
 	PR      PRConfig      `koanf:"pr" json:"pr"`
+
+	TaskManager TaskManagerConfig `koanf:"task_manager" json:"task_manager"`
+
 	Harness HarnessConfig `koanf:"harness" json:"harness"`
 	Steps   StepSettings  `koanf:"steps" json:"steps"`
 	Init    InitConfig    `koanf:"init" json:"init"`
@@ -115,6 +125,12 @@ type PRConfig struct {
 	Timeout        time.Duration        `koanf:"timeout" json:"timeout"`
 	GitHub         GitHubConfig         `koanf:"github" json:"github"`
 	BitbucketCloud BitbucketCloudConfig `koanf:"bitbucket_cloud" json:"bitbucket_cloud"`
+}
+
+// TaskManagerConfig selects the task tracker that mirrors ralph's plan.
+type TaskManagerConfig struct {
+	Provider string        `koanf:"provider" json:"provider"`
+	Timeout  time.Duration `koanf:"timeout" json:"timeout"`
 }
 
 // GitHubConfig locates the GitHub repository and names the token variable.
@@ -332,6 +348,10 @@ func (c *Config) Validate() error {
 	}
 	check("git.stale_base", c.Git.StaleBase, staleBases)
 	errs = append(errs, c.PR.validate()...)
+	check("task_manager.provider", c.TaskManager.Provider, taskManagers)
+	if c.TaskManager.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))
+	}
 	if c.Embeddings.Chunk.MaxChars < minChunkChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
 	}
