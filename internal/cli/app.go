@@ -176,12 +176,15 @@ func (a *app) autoProcess(ctx context.Context) {
 	timeout := a.cfg.Processor.AutoTimeout
 	pctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	_, err := a.proc.Once(pctx, processor.PassOptions{})
+	res, err := a.proc.Once(pctx, processor.PassOptions{})
 	switch {
 	case err == nil:
 	case errors.Is(pctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
 		a.warn(fmt.Sprintf("stopped processing queued work after %s; the rest stays queued", timeout))
 	default:
 		a.warn(fmt.Sprintf("processing queued work: %v", err))
+	}
+	if res.Failed > 0 {
+		a.warn(fmt.Sprintf("%d queued item(s) failed; run %q", res.Failed, names.Binary+" process status"))
 	}
 }

@@ -345,6 +345,12 @@ type Store interface {
 	// FailDelivery stores the message, sets the next attempt and clears the
 	// claim. An unknown ID returns ErrNotFound.
 	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
+	// ListDeliveries returns the project's undelivered deliveries with their
+	// events, newest event first, only the failed ones when OnlyFailed is set,
+	// up to Limit. The result is never nil.
+	ListDeliveries(ctx context.Context, projectID int64, f event.DeliveryFilter) ([]event.Delivery, error)
+	// CountDeliveries counts the project's undelivered and failed deliveries.
+	CountDeliveries(ctx context.Context, projectID int64) (event.DeliveryCounts, error)
 
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
 	// due at the given time. An owner already queued keeps its attempts, error
@@ -369,6 +375,10 @@ type Store interface {
 	// FailIndexOwner is FailIndexItem for the owner's row; it is a no-op when the
 	// owner has none.
 	FailIndexOwner(ctx context.Context, owner Owner, message string, next time.Time) error
+	// ListIndexItems returns the project's inbox rows, newest first, only the
+	// failed ones (attempts above 0 and a last error) when onlyFailed is set, up
+	// to limit, where 0 means no limit. The result is never nil.
+	ListIndexItems(ctx context.Context, projectID int64, onlyFailed bool, limit int) ([]IndexItem, error)
 	// CountIndexQueue counts the project's inbox rows, claimed or not.
 	CountIndexQueue(ctx context.Context, projectID int64) (int, error)
 

@@ -3,17 +3,24 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 // newAutoEnv is a project embedding through baseURL, with the given processor settings.
@@ -250,5 +257,147 @@ func TestProcessBackgroundStopsOnInterrupt(t *testing.T) {
 	}
 	if got := out.String(); got != "processed: 1 embedded, 0 delivered, 0 failed\n" {
 		t.Errorf("output = %q, want the first pass's line", got)
+	}
+}
+
+func TestProcessStatusEmpty(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	want := "deliveries: 0 queued, 0 failed\nindex: 0 queued, 0 failed\n"
+	if out := e.mustRun("process", "status"); out != want {
+		t.Errorf("output = %q, want %q", out, want)
+	}
+	var st processStatus
+	e.mustJSON(&st, "process", "status")
+	if st.Failed == nil || len(st.Failed) != 0 || st.QueuedDeliveries+st.FailedDeliveries+st.QueuedIndex+st.FailedIndex != 0 {
+		t.Errorf("status = %+v, want zero counts and an empty failed list", st)
+	}
+	if out := e.mustRun("process", "status", "--json"); !strings.Contains(out, `"failed":[]`) {
+		t.Errorf("json = %q, want an empty failed array", out)
+	}
+}
+
+// failFixtures records a failed delivery and a failed index item, with the given next attempts.
+func failFixtures(t *testing.T, e *planEnv, deliveryNext, indexNext time.Time) {
+	t.Helper()
+	e.mustRun("doc", "create", "Notes", "--kind", "reference", "--body", "text")
+	ctx := context.Background()
+	a, err := openApp(ctx, e.rt, globalFlags(t, e.rt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	pid := a.project.Project.ID
+	ev := event.Event{
+		ProjectID: pid, Type: event.TaskCreated, Version: event.Version(event.TaskCreated),
+		Kind: domain.KindTask, ResourceID: 5, Payload: json.RawMessage(`{}`),
+	}
+	if err := a.st.AppendEvent(ctx, &ev); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.st.CreateDeliveries(ctx, []event.Delivery{{EventID: ev.ID, Consumer: "webhook", NextAttemptAt: time.Now().UTC().Add(-time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.st.ClaimDeliveries(ctx, event.ClaimOptions{ProjectID: pid, Consumers: []string{"webhook"}, Now: time.Now().UTC(), Lease: time.Minute})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("claim = %v, %v", rows, err)
+	}
+	if err := a.st.FailDelivery(ctx, rows[0].ID, "connection refused", deliveryNext); err != nil {
+		t.Fatal(err)
+	}
+	owner := store.Owner{Kind: domain.KindDocument, ID: 1}
+	if err := a.st.EnqueueIndex(ctx, pid, owner, time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	items, err := a.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{ProjectID: pid, Now: time.Now().UTC(), Lease: time.Minute})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("claim index = %v, %v", items, err)
+	}
+	if err := a.st.FailIndexItem(ctx, items[0].ID, "embedder down", indexNext); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcessStatusListsFailures(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	past := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	future := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	failFixtures(t, e, past, future)
+
+	out := e.mustRun("process", "status")
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 4 || lines[0] != "deliveries: 1 queued, 1 failed" || lines[1] != "index: 1 queued, 1 failed" {
+		t.Fatalf("output = %q, want the counts and two item lines", out)
+	}
+	delivery := fmt.Sprintf("delivery 1 webhook task.created T-5: attempt 1, next try %s: connection refused", past.Local().Format(time.TimeOnly))
+	index := fmt.Sprintf("index D-1: attempt 1, next try %s (waiting): embedder down", future.Local().Format(time.TimeOnly))
+	if !slices.Contains(lines[2:], delivery) || !slices.Contains(lines[2:], index) {
+		t.Errorf("item lines = %q, want %q and %q", lines[2:], delivery, index)
+	}
+	if strings.Contains(delivery, "waiting") {
+		t.Error("a delivery that is due says waiting")
+	}
+
+	var st processStatus
+	e.mustJSON(&st, "process", "status")
+	if st.QueuedDeliveries != 1 || st.FailedDeliveries != 1 || st.QueuedIndex != 1 || st.FailedIndex != 1 || len(st.Failed) != 2 {
+		t.Fatalf("status = %+v", st)
+	}
+	byKind := map[string]failedItem{}
+	for _, f := range st.Failed {
+		byKind[f.Kind] = f
+	}
+	d, i := byKind["delivery"], byKind["index"]
+	if d.ID != 1 || d.Consumer != "webhook" || d.Type != "task.created" || d.Resource != "T-5" || d.Attempts != 1 || d.Error != "connection refused" || !d.NextAttempt.Equal(past) {
+		t.Errorf("delivery = %+v", d)
+	}
+	if i.Resource != "D-1" || i.Attempts != 1 || i.Error != "embedder down" || !i.NextAttempt.Equal(future) || i.Consumer != "" {
+		t.Errorf("index = %+v", i)
+	}
+}
+
+func TestAutoModeWarnsOfFailedItems(t *testing.T) {
+	t.Parallel()
+	srv := newEmbedServer(t)
+	e := newAutoEnv(t, srv.URL, "  auto: true\n")
+	e.mustRun("initiative", "create", "Alpha")
+	queueOwner(e, srv)
+	srv.down.Store(true)
+
+	if _, err := e.run("initiative", "list"); err != nil {
+		t.Fatalf("a failed item failed the command: %v", err)
+	}
+	want := fmt.Sprintf("warning: 1 queued item(s) failed; run %q\n", names.Binary+" process status")
+	if got := e.stderr(); strings.Count(got, want) != 1 {
+		t.Errorf("stderr = %q, want %q once", got, want)
+	}
+
+	if _, err := e.run("initiative", "list"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.stderr(); strings.Contains(got, "queued item(s) failed") {
+		t.Errorf("second command: stderr = %q, want no new failure warning before the next attempt", got)
+	}
+}
+
+func TestRetryNowRetriesWaitingItems(t *testing.T) {
+	t.Parallel()
+	srv := newEmbedServer(t)
+	e := newAutoEnv(t, srv.URL, "  auto: false\n")
+	queueOwner(e, srv)
+	srv.down.Store(true)
+	if out := e.mustRun("process", "--once"); out != "processed: 0 embedded, 0 delivered, 1 failed\n" {
+		t.Fatalf("failing pass: output = %q", out)
+	}
+	srv.down.Store(false)
+	if out := e.mustRun("process", "--once"); out != "processed: 0 embedded, 0 delivered, 0 failed\n" {
+		t.Errorf("before the wait: output = %q, want no retry", out)
+	}
+	if out := e.mustRun("process", "--once", "--retry-now"); out != "processed: 1 embedded, 0 delivered, 0 failed\n" {
+		t.Errorf("retry now: output = %q, want the retried item counted", out)
+	}
+	if got := e.inboxLen(); got != 0 {
+		t.Errorf("inbox = %d, want empty", got)
 	}
 }

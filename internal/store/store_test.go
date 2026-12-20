@@ -50,8 +50,8 @@ func TestStoreMethodSet(t *testing.T) {
 		"SetPrimaryRepository", "SetTaskCommit", "StaleChunks", "UpdateDocument", "UpdateImport", "UpdateInitiative",
 		"UpdateMilestone", "UpdateRepository", "UpdateTask",
 		"AppendEvent", "ClaimDeliveries", "CompleteDelivery", "ConsumerMark", "CreateDeliveries", "FailDelivery",
-		"ListEvents", "MaxEventID", "SetConsumerMark",
-		"ClaimIndexItems", "CompleteIndexItem", "CompleteIndexOwner", "CountIndexQueue", "EnqueueIndex", "FailIndexItem", "FailIndexOwner",
+		"ListDeliveries", "ListEvents", "MaxEventID", "CountDeliveries", "SetConsumerMark",
+		"ClaimIndexItems", "ListIndexItems", "CompleteIndexItem", "CompleteIndexOwner", "CountIndexQueue", "EnqueueIndex", "FailIndexItem", "FailIndexOwner",
 	}
 	sort.Strings(want)
 

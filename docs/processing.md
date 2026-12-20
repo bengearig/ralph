@@ -14,6 +14,11 @@ The processor does that work, retrying failures with backoff and never dropping 
 
 A failed item stays queued and does not fail the command; a store error does.
 
+`ralph process status` prints how many deliveries and index items are queued and failed, then a line for each failed
+item (newest first, up to 20) with its attempts, next try and error; a next try still ahead is marked `waiting`. With
+`--json` it prints `queued_deliveries`, `failed_deliveries`, `queued_index`, `failed_index` and `failed`. It exits 0
+even when items failed. An auto pass that fails items also warns on standard error and points to this command.
+
 ## Auto mode
 
 Before every command that opens the project, except `process` and `mcp`, ralph makes one pass bounded by

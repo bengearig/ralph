@@ -32,6 +32,8 @@ printing a line for each pass that did anything. --once makes one pass, prints
 its line and returns. --retry-now ignores the wait before a retry. A failed item
 stays queued and does not fail the command; a store error does.
 
+"process status" shows what is queued and what failed.
+
 Other commands make a pass of their own first unless processor.auto is false.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{annotationSkipAuto: "true"},
@@ -43,6 +45,7 @@ Other commands make a pass of their own first unless processor.auto is false.`,
 	}
 	f := cmd.Flags()
 	f.BoolVar(&once, "once", false, "make one pass and return")
+	cmd.AddCommand(b.processStatusCommand())
 	f.BoolVar(&retryNow, "retry-now", false, "ignore the wait before retrying failed items")
 	return cmd
 }

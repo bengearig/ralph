@@ -245,3 +245,62 @@ func (s *Store) FailDelivery(ctx context.Context, id int64, message string, next
 	}
 	return affectedOne(res, what)
 }
+
+// ListDeliveries returns the project's undelivered deliveries, newest event first.
+func (s *Store) ListDeliveries(ctx context.Context, projectID int64, f event.DeliveryFilter) ([]event.Delivery, error) {
+	const what = "listing deliveries"
+	if f.Limit < 0 {
+		return nil, fmt.Errorf("%s: negative limit %d: %w", what, f.Limit, domain.ErrInvalid)
+	}
+	query := `SELECT ` + eventColumns + `, ` + deliveryColumns + `
+		FROM event_deliveries d JOIN events e ON e.id = d.event_id
+		WHERE e.project_id = ? AND d.delivered_at = ''`
+	if f.OnlyFailed {
+		query += ` AND d.attempts > 0 AND d.last_error != ''`
+	}
+	query += ` ORDER BY e.id DESC, d.id DESC`
+	args := []any{projectID}
+	if f.Limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, f.Limit)
+	}
+	rows, err := s.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []event.Delivery{}
+	for rows.Next() {
+		var d event.Delivery
+		var next, claimed, delivered string
+		e, err := scanEvent(rows, &d.ID, &d.EventID, &d.Consumer, &d.Attempts, &d.LastError, &next, &claimed, &delivered)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		d.Event = e
+		if d.NextAttemptAt, err = parseTime(next); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		if d.ClaimedUntil, err = parseOptionalTime(claimed); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	return out, nil
+}
+
+// CountDeliveries counts the project's undelivered and failed deliveries.
+func (s *Store) CountDeliveries(ctx context.Context, projectID int64) (event.DeliveryCounts, error) {
+	var c event.DeliveryCounts
+	err := s.q.QueryRowContext(ctx,
+		`SELECT COUNT(*), COALESCE(SUM(CASE WHEN d.attempts > 0 AND d.last_error != '' THEN 1 ELSE 0 END), 0)
+		 FROM event_deliveries d JOIN events e ON e.id = d.event_id
+		 WHERE e.project_id = ? AND d.delivered_at = ''`, projectID).Scan(&c.Queued, &c.Failed)
+	if err != nil {
+		return event.DeliveryCounts{}, fmt.Errorf("counting deliveries: %w", err)
+	}
+	return c, nil
+}

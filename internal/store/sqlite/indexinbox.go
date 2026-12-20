@@ -135,3 +135,50 @@ func (s *Store) CountIndexQueue(ctx context.Context, projectID int64) (int, erro
 	}
 	return n, nil
 }
+
+// ListIndexItems returns the project's inbox rows, newest first.
+func (s *Store) ListIndexItems(ctx context.Context, projectID int64, onlyFailed bool, limit int) ([]store.IndexItem, error) {
+	const what = "listing index items"
+	if limit < 0 {
+		return nil, fmt.Errorf("%s: negative limit %d: %w", what, limit, domain.ErrInvalid)
+	}
+	query := `SELECT id, project_id, owner_kind, owner_id, queued_at, attempts, last_error, next_attempt_at, claimed_until
+		FROM index_inbox WHERE project_id = ?`
+	if onlyFailed {
+		query += ` AND attempts > 0 AND last_error != ''`
+	}
+	query += ` ORDER BY id DESC`
+	args := []any{projectID}
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := s.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []store.IndexItem{}
+	for rows.Next() {
+		var it store.IndexItem
+		var kind, queued, next, claimed string
+		if err := rows.Scan(&it.ID, &it.ProjectID, &kind, &it.Owner.ID, &queued, &it.Attempts, &it.LastError, &next, &claimed); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		it.Owner.Kind = domain.Kind(kind)
+		if it.QueuedAt, err = parseTime(queued); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		if it.NextAttemptAt, err = parseTime(next); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		if it.ClaimedUntil, err = parseOptionalTime(claimed); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	return out, nil
+}

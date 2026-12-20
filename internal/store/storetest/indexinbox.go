@@ -89,6 +89,52 @@ var indexInboxCases = []Case{
 		},
 	},
 	{
+		Name:   "list-index-items-shows-failed-ones-newest-first-up-to-the-limit",
+		Covers: []string{"ListIndexItems", "EnqueueIndex", "ClaimIndexItems", "FailIndexOwner"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owners := w.owners()
+			order := []store.Owner{owners["task"], owners["initiative"], owners["document"]}
+			for _, o := range order {
+				enqueue(t, st, w.project.ID, o, inboxTime)
+			}
+			claimIndex(t, st, claimIndexOptions(w.project.ID))
+			later := inboxTime.Add(2 * time.Hour)
+			noErr(t, "FailIndexOwner", st.FailIndexOwner(t.Context(), order[0], "boom", later))
+			noErr(t, "FailIndexOwner", st.FailIndexOwner(t.Context(), order[2], "bang", later))
+			noErr(t, "FailIndexOwner", st.FailIndexOwner(t.Context(), order[1], "", later))
+
+			all, err := st.ListIndexItems(t.Context(), w.project.ID, false, 0)
+			noErr(t, "ListIndexItems", err)
+			wantOwners(t, "all", indexOwners(all), []store.Owner{order[2], order[1], order[0]})
+			failed, err := st.ListIndexItems(t.Context(), w.project.ID, true, 0)
+			noErr(t, "ListIndexItems failed", err)
+			wantOwners(t, "failed", indexOwners(failed), []store.Owner{order[2], order[0]})
+			if it := failed[0]; it.Attempts != 1 || it.LastError != "bang" || it.ProjectID != w.project.ID {
+				t.Fatalf("failed[0] = %+v, want attempt 1, error bang and the project", it)
+			}
+			sameTime(t, "next attempt", failed[0].NextAttemptAt, later)
+			limited, err := st.ListIndexItems(t.Context(), w.project.ID, true, 1)
+			noErr(t, "ListIndexItems limited", err)
+			wantOwners(t, "limited", indexOwners(limited), []store.Owner{order[2]})
+			_, err = st.ListIndexItems(t.Context(), w.project.ID, false, -1)
+			wantErr(t, "ListIndexItems with a negative limit", err, domain.ErrInvalid)
+		},
+	},
+	{
+		Name:   "list-index-items-is-empty-and-non-nil-for-another-project",
+		Covers: []string{"ListIndexItems", "EnqueueIndex"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			enqueue(t, st, w.project.ID, w.owners()["task"], inboxTime)
+			got, err := st.ListIndexItems(t.Context(), w.project.ID+1000, false, 0)
+			noErr(t, "ListIndexItems", err)
+			if got == nil || len(got) != 0 {
+				t.Fatalf("items = %v, want an empty, non-nil slice", got)
+			}
+		},
+	},
+	{
 		Name:   "enqueue-refuses-a-bad-owner-and-a-missing-project",
 		Covers: []string{"EnqueueIndex", "CountIndexQueue"},
 		Run: func(t *testing.T, st store.Store) {

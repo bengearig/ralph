@@ -164,6 +164,80 @@ var eventCases = []Case{
 		},
 	},
 	{
+		Name:   "list-deliveries-shows-failed-ones-newest-first-up-to-the-limit",
+		Covers: []string{"ListDeliveries", "CreateDeliveries", "ClaimDeliveries", "FailDelivery", "CompleteDelivery"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			events := newEvents(t, st, p.ID, 4)
+			for _, e := range events {
+				deliver(t, st, e.ID, "hook", eventTime)
+			}
+			claimed := claim(t, st, claimOptions(p.ID, "hook"))
+			if len(claimed) != 4 {
+				t.Fatalf("claimed %d deliveries, want 4", len(claimed))
+			}
+			next := eventTime.Add(2 * time.Hour)
+			noErr(t, "FailDelivery", st.FailDelivery(t.Context(), claimed[0].ID, "boom", next))
+			noErr(t, "FailDelivery", st.FailDelivery(t.Context(), claimed[2].ID, "bang", next))
+			noErr(t, "CompleteDelivery", st.CompleteDelivery(t.Context(), claimed[3].ID, eventTime))
+			ids := eventIDs(events)
+
+			all, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{})
+			noErr(t, "ListDeliveries", err)
+			wantIDs(t, "undelivered", deliveryEventIDs(all), []int64{ids[2], ids[1], ids[0]})
+			failed, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{OnlyFailed: true})
+			noErr(t, "ListDeliveries failed", err)
+			wantIDs(t, "failed", deliveryEventIDs(failed), []int64{ids[2], ids[0]})
+			if g := failed[0]; g.Attempts != 1 || g.LastError != "bang" || !g.NextAttemptAt.Equal(next) || g.Event.ID != ids[2] || g.Event.Type != event.TaskCreated {
+				t.Fatalf("failed[0] = %+v, want attempt 1, error bang, next %v and its event", g, next)
+			}
+			limited, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{OnlyFailed: true, Limit: 1})
+			noErr(t, "ListDeliveries limited", err)
+			wantIDs(t, "limited", deliveryEventIDs(limited), []int64{ids[2]})
+			_, err = st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{Limit: -1})
+			wantErr(t, "ListDeliveries with a negative limit", err, domain.ErrInvalid)
+		},
+	},
+	{
+		Name:   "list-deliveries-is-empty-and-non-nil-for-none-and-ignores-other-projects",
+		Covers: []string{"ListDeliveries", "CreateDeliveries"},
+		Run: func(t *testing.T, st store.Store) {
+			mine, other := newProject(t, st), newProject(t, st)
+			deliver(t, st, newEvent(t, st, other.ID).ID, "hook", eventTime)
+			got, err := st.ListDeliveries(t.Context(), mine.ID, event.DeliveryFilter{})
+			noErr(t, "ListDeliveries", err)
+			if got == nil || len(got) != 0 {
+				t.Fatalf("deliveries = %v, want an empty, non-nil slice", got)
+			}
+		},
+	},
+	{
+		Name:   "count-deliveries-separates-queued-from-failed-per-project",
+		Covers: []string{"CountDeliveries", "CreateDeliveries", "ClaimDeliveries", "FailDelivery", "CompleteDelivery"},
+		Run: func(t *testing.T, st store.Store) {
+			mine, other := newProject(t, st), newProject(t, st)
+			count := func(label string, id int64, want event.DeliveryCounts) {
+				t.Helper()
+				got, err := st.CountDeliveries(t.Context(), id)
+				noErr(t, "CountDeliveries", err)
+				if got != want {
+					t.Fatalf("%s = %+v, want %+v", label, got, want)
+				}
+			}
+			count("no deliveries", mine.ID, event.DeliveryCounts{})
+			events := newEvents(t, st, mine.ID, 3)
+			for _, e := range events {
+				deliver(t, st, e.ID, "hook", eventTime)
+			}
+			deliver(t, st, newEvent(t, st, other.ID).ID, "hook", eventTime)
+			claimed := claim(t, st, claimOptions(mine.ID, "hook"))
+			noErr(t, "FailDelivery", st.FailDelivery(t.Context(), claimed[0].ID, "boom", eventTime.Add(2*time.Hour)))
+			noErr(t, "CompleteDelivery", st.CompleteDelivery(t.Context(), claimed[1].ID, eventTime))
+			count("mine", mine.ID, event.DeliveryCounts{Queued: 2, Failed: 1})
+			count("other", other.ID, event.DeliveryCounts{Queued: 1})
+		},
+	},
+	{
 		Name:   "max-event-id-is-zero-for-none-and-the-highest-otherwise",
 		Covers: []string{"MaxEventID", "AppendEvent"},
 		Run: func(t *testing.T, st store.Store) {

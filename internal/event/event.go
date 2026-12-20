@@ -140,6 +140,19 @@ type ClaimOptions struct {
 	IgnoreWait bool
 }
 
+// DeliveryFilter selects deliveries to list. A failed delivery is undelivered
+// with attempts above 0 and a last error. A Limit of 0 means no limit.
+type DeliveryFilter struct {
+	OnlyFailed bool
+	Limit      int
+}
+
+// DeliveryCounts counts a project's undelivered deliveries, Failed being the
+// part of Queued that has failed at least once.
+type DeliveryCounts struct {
+	Queued, Failed int
+}
+
 // Payload is the decoded body of an event.
 type Payload struct {
 	Resource      json.RawMessage `json:"resource"`
