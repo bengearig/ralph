@@ -72,11 +72,12 @@ sequenceDiagram
     end
 
     alt The one-off needs more than one task
-        P->>I: ralph task convert with a title
+        P->>I: ralph task convert with the task ID
         I->>A: Convert the one-off
         A->>S: Clear the implicit marker on the initiative
-        A->>S: Set the initiative and milestone titles
-        Note over A,S: The task keeps its ID, notes, commit, and source link
+        A-->>I: Task ID and the IDs of the initiative and milestone
+        I-->>P: Print the task ID and the IDs of the initiative and milestone that are now real
+        Note over A,S: The task keeps its ID, notes, commit, and source link, and the initiative and the milestone keep the titles they had, to be renamed with the usual update commands
         Note over P,S: Conversion is one way
         P->>I: The usual milestone and task commands now apply
     else The one-off stays a single task
