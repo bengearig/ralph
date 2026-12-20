@@ -145,6 +145,10 @@ task_manager:
     sprint:
       board: 0
       when: created
+    # When true, a card is assigned to the API token's own user when its card
+    # is moved to in progress. A card held by someone else is never reassigned;
+    # that is an error, retried until the card is reassigned or unassigned.
+    assign_on_start: false
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

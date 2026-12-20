@@ -637,6 +637,17 @@ func TestStoreIDNormalisedAndValidated(t *testing.T) {
 	}
 }
 
+func TestAssignOnStartDefaultsFalse(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.TaskManager.Jira.AssignOnStart {
+		t.Error("assign_on_start defaults to true, want false")
+	}
+}
+
 func TestSprintDefaults(t *testing.T) {
 	t.Parallel()
 	l, err := Load(Sources{})

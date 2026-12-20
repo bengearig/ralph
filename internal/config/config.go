@@ -161,6 +161,10 @@ type JiraConfig struct {
 	OriginalEstimate JiraOriginalEstimate `koanf:"original_estimate" json:"original_estimate"`
 
 	Sprint JiraSprint `koanf:"sprint" json:"sprint"`
+
+	// AssignOnStart assigns a card to the API token's user when its card
+	// moves to in progress.
+	AssignOnStart bool `koanf:"assign_on_start" json:"assign_on_start"`
 }
 
 // Moments a milestone card can be added to a sprint.

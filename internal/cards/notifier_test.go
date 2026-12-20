@@ -1011,3 +1011,42 @@ func TestProviderWithoutSprintAdderIsSkipped(t *testing.T) {
 		t.Errorf("record = %+v", r)
 	}
 }
+
+func TestAssignmentConflictFailsAndRetries(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	task := w.task(t, m, "Work")
+	w.mustNotify(t, event.TaskCreated, task)
+	key := w.record(t, domain.KindTask, task).Key
+	if _, err := w.svc.SetTaskStatus(t.Context(), task, domain.StatusTodo, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.SetTaskStatus(t.Context(), task, domain.StatusInProgress, ""); err != nil {
+		t.Fatal(err)
+	}
+	conflict := &taskmanager.AssigneeConflictError{Key: key, Assignee: "Dana Smith"}
+	w.fake.FailNext(fake.OpSetStatus, conflict)
+
+	err := w.notify(t, event.TaskStatusChanged, task)
+
+	var got *taskmanager.AssigneeConflictError
+	if !errors.As(err, &got) || got.Key != key {
+		t.Fatalf("err = %v, want the assignee conflict", err)
+	}
+	r := w.record(t, domain.KindTask, task)
+	if !strings.Contains(r.LastError, key) || !strings.Contains(r.LastError, "Dana Smith") {
+		t.Errorf("LastError = %q, want the card and the holder", r.LastError)
+	}
+
+	w.mustNotify(t, event.TaskStatusChanged, task)
+	calls := w.fake.Calls()
+	last := calls[len(calls)-1]
+	if last.Op != fake.OpSetStatus || last.Key != key || last.Status != string(domain.StatusInProgress) {
+		t.Errorf("last call = %+v, want a move to in progress", last)
+	}
+	if r := w.record(t, domain.KindTask, task); r.LastError != "" {
+		t.Errorf("LastError = %q after the retry, want it cleared", r.LastError)
+	}
+}

@@ -22,6 +22,17 @@ type Card struct {
 	URL string `json:"url"`
 }
 
+// AssigneeConflictError reports that a card is held by someone other than the
+// user ralph acts as. Assignee is the holder's display name, or the account ID
+// when there is none.
+type AssigneeConflictError struct {
+	Key, Assignee string
+}
+
+func (e *AssigneeConflictError) Error() string {
+	return fmt.Sprintf("card %s is already assigned to %s", e.Key, e.Assignee)
+}
+
 // CardRequest describes the card an entity maps to.
 type CardRequest struct {
 	Kind domain.Kind

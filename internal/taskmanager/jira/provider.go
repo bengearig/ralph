@@ -45,8 +45,9 @@ type Provider struct {
 	env        func(string) (string, bool)
 	httpClient *http.Client
 
-	mu     sync.Mutex
-	client *Client
+	mu          sync.Mutex
+	client      *Client
+	currentUser *User
 }
 
 // NewProvider never fails and never reads credentials; the client is built on
@@ -131,6 +132,11 @@ func (p *Provider) Update(ctx context.Context, key string, req taskmanager.CardR
 // SetStatus moves the card key along the configured path for status. A status
 // with no path leaves the card alone.
 func (p *Provider) SetStatus(ctx context.Context, key, status string) error {
+	if p.cfg.AssignOnStart && status == string(domain.StatusInProgress) {
+		if err := p.assignToTokenUser(ctx, key); err != nil {
+			return err
+		}
+	}
 	path := p.statusPath(status)
 	if len(path) == 0 {
 		return nil
@@ -144,6 +150,49 @@ func (p *Provider) SetStatus(ctx context.Context, key, status string) error {
 		prepare = func(ctx context.Context) error { return c.EnsureOriginalEstimate(ctx, key, p.estimateFor) }
 	}
 	return c.MoveIssue(ctx, key, path, prepare)
+}
+
+// assignToTokenUser assigns an unassigned card to the token's user and never
+// overwrites another assignee.
+func (p *Provider) assignToTokenUser(ctx context.Context, key string) error {
+	c, err := p.getClient()
+	if err != nil {
+		return err
+	}
+	me, err := p.tokenUser(ctx, c)
+	if err != nil {
+		return err
+	}
+	holder, err := c.Assignee(ctx, key)
+	if err != nil {
+		return err
+	}
+	switch {
+	case holder == nil:
+		return c.AssignIssue(ctx, key, me.AccountID)
+	case holder.AccountID == me.AccountID:
+		return nil
+	}
+	name := holder.DisplayName
+	if name == "" {
+		name = holder.AccountID
+	}
+	return &taskmanager.AssigneeConflictError{Key: key, Assignee: name}
+}
+
+// tokenUser caches only a successful lookup.
+func (p *Provider) tokenUser(ctx context.Context, c *Client) (User, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.currentUser != nil {
+		return *p.currentUser, nil
+	}
+	u, err := c.CurrentUser(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	p.currentUser = &u
+	return u, nil
 }
 
 // AddToSprint puts a milestone's card in the sprint named by the request when
