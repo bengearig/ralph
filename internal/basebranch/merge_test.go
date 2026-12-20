@@ -12,6 +12,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/gittest"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
@@ -29,9 +30,12 @@ type mergeEnv struct {
 	iID    int64
 	mID    int64
 	repoID int64
+	// base and tip are main and the milestone branch as built.
+	base string
+	tip  string
 }
 
-func gitCmd(t *testing.T, dir string, args ...string) string {
+func gitCmd(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {
@@ -40,7 +44,7 @@ func gitCmd(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func writeFile(t *testing.T, dir, name string) {
+func writeFile(t testing.TB, dir, name string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -56,6 +60,20 @@ func mustID(t *testing.T, kind domain.Kind, s string) int64 {
 	return id
 }
 
+// workTree is the part of the merge environment that holds no absolute path:
+// main with one commit, the milestone branch one commit ahead, main checked out.
+var workTree = gittest.NewTemplate(func(t testing.TB, dir string) {
+	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
+	writeFile(t, dir, "README.md")
+	gitCmd(t, dir, "add", "README.md")
+	gitCmd(t, dir, "commit", "--quiet", "-m", "initial")
+	gitCmd(t, dir, "switch", "--quiet", "-c", mergeBranch)
+	writeFile(t, dir, "work.txt")
+	gitCmd(t, dir, "add", "work.txt")
+	gitCmd(t, dir, "commit", "--quiet", "-m", "T-1: work")
+	gitCmd(t, dir, "switch", "--quiet", "main")
+})
+
 // newMergeEnv builds a work tree on main with a bare remote, the milestone
 // branch one commit ahead of main, and milestone M-1 DONE with a recorded git
 // state and a clean drift check. main is checked out.
@@ -65,21 +83,16 @@ func newMergeEnv(t *testing.T) *mergeEnv {
 		t.Skip("git not installed")
 	}
 	ctx := t.Context()
-	e := &mergeEnv{dir: t.TempDir(), origin: filepath.Join(t.TempDir(), "origin.git")}
-	gitCmd(t, e.dir, "init", "--quiet", "--initial-branch=main")
-	writeFile(t, e.dir, "README.md")
-	gitCmd(t, e.dir, "add", "README.md")
-	gitCmd(t, e.dir, "commit", "--quiet", "-m", "initial")
+	e := &mergeEnv{dir: workTree.Restore(t), origin: filepath.Join(t.TempDir(), "origin.git")}
 	gitCmd(t, filepath.Dir(e.origin), "init", "--quiet", "--bare", "--initial-branch=main", e.origin)
 	gitCmd(t, e.dir, "remote", "add", "origin", e.origin)
 	gitCmd(t, e.dir, "push", "--quiet", "origin", "main")
-	base := gitCmd(t, e.dir, "rev-parse", "main")
-	gitCmd(t, e.dir, "switch", "--quiet", "-c", mergeBranch)
-	writeFile(t, e.dir, "work.txt")
-	gitCmd(t, e.dir, "add", "work.txt")
-	gitCmd(t, e.dir, "commit", "--quiet", "-m", "T-1: work")
-	tip := gitCmd(t, e.dir, "rev-parse", "HEAD")
-	gitCmd(t, e.dir, "switch", "--quiet", "main")
+	heads := strings.Fields(gitCmd(t, e.dir, "rev-parse", "main", mergeBranch))
+	if len(heads) != 2 {
+		t.Fatalf("rev-parse main %s: %q", mergeBranch, heads)
+	}
+	e.base, e.tip = heads[0], heads[1]
+	base, tip := e.base, e.tip
 
 	st, err := sqlite.Open(ctx, ":memory:")
 	if err != nil {
@@ -204,8 +217,7 @@ func (e *mergeEnv) assertRefusal(t *testing.T, opts MergeOptions, needsHuman boo
 func TestMergeFastForwards(t *testing.T) {
 	t.Parallel()
 	e := newMergeEnv(t)
-	oldBase := e.git(t, "rev-parse", "main")
-	tip := e.git(t, "rev-parse", mergeBranch)
+	oldBase, tip := e.base, e.tip
 	res, err := e.merge(t, MergeOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -265,8 +277,7 @@ func TestMergeDeleteRefusedWarns(t *testing.T) {
 func TestMergeDryRun(t *testing.T) {
 	t.Parallel()
 	e := newMergeEnv(t)
-	oldBase := e.git(t, "rev-parse", "main")
-	tip := e.git(t, "rev-parse", mergeBranch)
+	oldBase, tip := e.base, e.tip
 	before := e.snapshot(t)
 	res, err := e.merge(t, MergeOptions{DryRun: true, DeleteBranch: true})
 	if err != nil {

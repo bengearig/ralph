@@ -35,7 +35,7 @@ type env struct {
 	base   string
 }
 
-func gitCmd(t *testing.T, dir string, args ...string) string {
+func gitCmd(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
@@ -54,8 +54,7 @@ func newEnv(t *testing.T, titles ...string) *env {
 		t.Skip("git not installed")
 	}
 
-	root := t.TempDir()
-	restoreTree(t, root, initialRepo(t))
+	root := initialRepo.Restore(t)
 	e := &env{t: t, root: root}
 	e.base = e.rev("HEAD")
 	gitCmd(t, root, "switch", "--quiet", "-c", branch)
