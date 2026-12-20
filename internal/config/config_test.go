@@ -287,7 +287,12 @@ func TestTaskManagerDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := TaskManagerConfig{Provider: TaskManagerNone, Timeout: 30 * time.Second, CardKinds: []string{"initiative", "milestone"}}
+	want := TaskManagerConfig{Provider: TaskManagerNone, Timeout: 30 * time.Second, CardKinds: []string{"initiative", "milestone"}, Jira: JiraConfig{
+		EmailEnv:   "RALPH_JIRA_EMAIL",
+		TokenEnv:   "RALPH_JIRA_TOKEN",
+		IssueTypes: JiraIssueTypes{Initiative: "Epic", Milestone: "Task", Task: "Sub-task"},
+		Labels:     []string{},
+	}}
 	if !reflect.DeepEqual(l.Config.TaskManager, want) {
 		t.Errorf("defaults = %+v, want %+v", l.Config.TaskManager, want)
 	}
@@ -296,7 +301,7 @@ func TestTaskManagerDefaults(t *testing.T) {
 func TestTaskManagerProviderValidation(t *testing.T) {
 	t.Parallel()
 	load := func(provider string) error {
-		_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  provider: "+provider+"\n")})
+		_, err := Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  provider: "+provider+"\n  jira:\n    base_url: https://example.atlassian.net\n    project_key: PROJ\n")})
 		return err
 	}
 	for _, ok := range []string{TaskManagerNone, TaskManagerJira} {
@@ -411,5 +416,71 @@ func TestCardKindsValidatedWithoutProvider(t *testing.T) {
 	_, err := loadCardKinds(t, "task_manager:\n  provider: none\n  card_kinds: [task]\n")
 	if err == nil || !strings.Contains(err.Error(), "task_manager.card_kinds: task needs milestone to be listed too") {
 		t.Errorf("err = %v, want the parent message", err)
+	}
+}
+
+func TestJiraDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := l.Config.TaskManager.Jira
+	if j.BaseURL != "" || j.ProjectKey != "" {
+		t.Errorf("base_url = %q, project_key = %q, want both empty", j.BaseURL, j.ProjectKey)
+	}
+	if j.EmailEnv != "RALPH_JIRA_EMAIL" || j.TokenEnv != "RALPH_JIRA_TOKEN" {
+		t.Errorf("env names = %q, %q", j.EmailEnv, j.TokenEnv)
+	}
+	if want := (JiraIssueTypes{Initiative: "Epic", Milestone: "Task", Task: "Sub-task"}); j.IssueTypes != want {
+		t.Errorf("issue types = %+v, want %+v", j.IssueTypes, want)
+	}
+	if j.Labels == nil || len(j.Labels) != 0 {
+		t.Errorf("labels = %#v, want an empty list", j.Labels)
+	}
+}
+
+func TestJiraValidation(t *testing.T) {
+	t.Parallel()
+	const valid = "  provider: jira\n  jira:\n    base_url: https://example.atlassian.net\n    project_key: PROJ\n"
+	if _, err := loadCardKinds(t, "task_manager:\n"+valid+"    labels: [ralph, team-x]\n"); err != nil {
+		t.Fatalf("valid settings: %v", err)
+	}
+	tests := []struct {
+		name string
+		yaml string
+		want []string
+	}{
+		{"empty base_url", "task_manager:\n  provider: jira\n  jira:\n    project_key: PROJ\n", []string{"task_manager.jira.base_url"}},
+		{"ftp base_url", "task_manager:\n  provider: jira\n  jira:\n    base_url: ftp://example.com\n    project_key: PROJ\n", []string{"task_manager.jira.base_url"}},
+		{"no host", "task_manager:\n  provider: jira\n  jira:\n    base_url: https://\n    project_key: PROJ\n", []string{"task_manager.jira.base_url"}},
+		{"no scheme", "task_manager:\n  provider: jira\n  jira:\n    base_url: example.atlassian.net\n    project_key: PROJ\n", []string{"task_manager.jira.base_url"}},
+		{"blank project_key", "task_manager:\n  provider: jira\n  jira:\n    base_url: https://example.atlassian.net\n    project_key: \" \"\n", []string{"task_manager.jira.project_key"}},
+		{"blank email_env", "task_manager:\n" + valid + "    email_env: \"\"\n", []string{"task_manager.jira.email_env"}},
+		{"blank token_env", "task_manager:\n" + valid + "    token_env: \"\"\n", []string{"task_manager.jira.token_env"}},
+		{"blank initiative type", "task_manager:\n" + valid + "    issue_types:\n      initiative: \"\"\n", []string{"task_manager.jira.issue_types.initiative"}},
+		{"blank milestone type", "task_manager:\n" + valid + "    issue_types:\n      milestone: \"\"\n", []string{"task_manager.jira.issue_types.milestone"}},
+		{"blank task type", "task_manager:\n" + valid + "    issue_types:\n      task: \"\"\n", []string{"task_manager.jira.issue_types.task"}},
+		{"empty label", "task_manager:\n" + valid + "    labels: [\"\"]\n", []string{"task_manager.jira.labels"}},
+		{"label with space", "task_manager:\n" + valid + "    labels: [\"a b\"]\n", []string{"task_manager.jira.labels", `"a b"`}},
+		{"everything at once", "task_manager:\n  provider: jira\n  jira:\n    email_env: \"\"\n    token_env: \"\"\n    issue_types:\n      task: \"\"\n    labels: [\"a b\"]\n", []string{
+			"task_manager.jira.base_url", "task_manager.jira.project_key", "task_manager.jira.email_env",
+			"task_manager.jira.token_env", "task_manager.jira.issue_types.task", "task_manager.jira.labels",
+		}},
+	}
+	for _, tt := range tests {
+		_, err := loadCardKinds(t, tt.yaml)
+		if err == nil {
+			t.Errorf("%s: want an error", tt.name)
+			continue
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want one containing %q", tt.name, err, want)
+			}
+		}
+	}
+	if _, err := loadCardKinds(t, "task_manager:\n  provider: none\n  jira:\n    base_url: nonsense\n    token_env: \"\"\n    labels: [\"a b\"]\n"); err != nil {
+		t.Errorf("provider none: jira settings were validated: %v", err)
 	}
 }

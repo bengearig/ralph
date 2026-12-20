@@ -132,6 +132,53 @@ type TaskManagerConfig struct {
 	Provider  string        `koanf:"provider" json:"provider"`
 	Timeout   time.Duration `koanf:"timeout" json:"timeout"`
 	CardKinds []string      `koanf:"card_kinds" json:"card_kinds"`
+	Jira      JiraConfig    `koanf:"jira" json:"jira"`
+}
+
+// JiraConfig locates the Jira Cloud project and names the credential
+// variables.
+type JiraConfig struct {
+	BaseURL    string         `koanf:"base_url" json:"base_url"`
+	ProjectKey string         `koanf:"project_key" json:"project_key"`
+	EmailEnv   string         `koanf:"email_env" json:"email_env"`
+	TokenEnv   string         `koanf:"token_env" json:"token_env"`
+	IssueTypes JiraIssueTypes `koanf:"issue_types" json:"issue_types"`
+	Labels     []string       `koanf:"labels" json:"labels"`
+}
+
+// JiraIssueTypes names the Jira issue type used for each kind of card.
+type JiraIssueTypes struct {
+	Initiative string `koanf:"initiative" json:"initiative"`
+	Milestone  string `koanf:"milestone" json:"milestone"`
+	Task       string `koanf:"task" json:"task"`
+}
+
+func (j JiraConfig) validate() []error {
+	var errs []error
+	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	if u, err := url.Parse(j.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		bad("task_manager.jira.base_url: %q is not valid; it must be an http or https URL with a host", j.BaseURL)
+	}
+	if strings.TrimSpace(j.ProjectKey) == "" {
+		bad("task_manager.jira.project_key: must not be empty")
+	}
+	if strings.TrimSpace(j.EmailEnv) == "" {
+		bad("task_manager.jira.email_env: must name an environment variable")
+	}
+	if strings.TrimSpace(j.TokenEnv) == "" {
+		bad("task_manager.jira.token_env: must name an environment variable")
+	}
+	for _, it := range []struct{ kind, name string }{{"initiative", j.IssueTypes.Initiative}, {"milestone", j.IssueTypes.Milestone}, {"task", j.IssueTypes.Task}} {
+		if strings.TrimSpace(it.name) == "" {
+			bad("task_manager.jira.issue_types.%s: must not be empty", it.kind)
+		}
+	}
+	for _, l := range j.Labels {
+		if l == "" || strings.IndexFunc(l, unicode.IsSpace) >= 0 {
+			bad("task_manager.jira.labels: %q is not valid; a label must be non-empty and contain no whitespace", l)
+		}
+	}
+	return errs
 }
 
 // HasCardKind reports whether resources of the kind get a card.
@@ -384,6 +431,9 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))
 	}
 	errs = append(errs, c.TaskManager.validateCardKinds()...)
+	if c.TaskManager.Provider == TaskManagerJira {
+		errs = append(errs, c.TaskManager.Jira.validate()...)
+	}
 	if c.Embeddings.Chunk.MaxChars < minChunkChars {
 		errs = append(errs, fmt.Errorf("embeddings.chunk.max_chars: %d is not valid; it must be at least %d", c.Embeddings.Chunk.MaxChars, minChunkChars))
 	}
