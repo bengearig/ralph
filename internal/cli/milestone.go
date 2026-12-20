@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/watch"
 )
 
 // milestoneDetail is a milestone with its tasks.
@@ -71,85 +72,136 @@ func (b *builder) milestoneCreateCommand() *cobra.Command {
 func (b *builder) milestoneListCommand() *cobra.Command {
 	var initiative string
 	var archived bool
+	var lw *listWatch
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List milestones with derived status",
+		Long:  "List milestones with derived status.\n\n" + listWatchHelp("list"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lw.check(cmd); err != nil {
+				return err
+			}
 			var initiativeID int64
+			scope := ""
 			if cmd.Flags().Changed("initiative") {
 				id, err := parseID(domain.KindInitiative, initiative)
 				if err != nil {
 					return err
 				}
 				initiativeID = id
+				scope = domain.FormatID(domain.KindInitiative, id)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
-				if err != nil {
-					return err
+				fetch := func(ctx context.Context) ([]service.MilestoneView, error) {
+					views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+					if views == nil {
+						views = []service.MilestoneView{}
+					}
+					return views, err
 				}
-				if a.json {
-					return writeJSON(a.rt.Out, views)
-				}
-				return writeMilestoneTable(a.rt.Out, views)
+				return runList(ctx, a, lw, scope, fetch, writeMilestoneTable)
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&initiative, "initiative", "", "only this initiative")
 	f.BoolVar(&archived, "archived", false, "include archived initiatives and documents, and their contents")
+	lw = addListWatchFlags(cmd)
 	return cmd
 }
 
 func (b *builder) milestoneShowCommand() *cobra.Command {
-	return &cobra.Command{
+	var sw *showWatch
+	cmd := &cobra.Command{
 		Use:   "show <id>",
 		Short: "Show a milestone and its tasks",
-		Args:  cobra.ExactArgs(1),
+		Long: "Show a milestone and its tasks.\n\n" +
+			showWatchHelp("milestone", "DONE", "the milestone or any of its tasks is BLOCKED"),
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := sw.check(cmd); err != nil {
+				return err
+			}
 			id, err := parseID(domain.KindMilestone, args[0])
 			if err != nil {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.GetMilestone(ctx, id)
+				fetch := fetchMilestone(a, id)
+				if sw.Watch {
+					return a.watch(ctx, sw, watchSource(fetch, renderMilestone, milestoneState,
+						func(d milestoneDetail) string { return d.ID }))
+				}
+				detail, err := fetch(ctx)
 				if err != nil {
 					return err
 				}
-				tasks, err := a.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
-				if err != nil {
-					return err
-				}
-				if tasks == nil {
-					tasks = []service.TaskView{}
-				}
-				withPullRequestURL(v.PullRequest)
 				if a.json {
-					return writeJSON(a.rt.Out, milestoneDetail{MilestoneView: v, Tasks: tasks})
+					return writeJSON(a.rt.Out, detail)
 				}
-				if err := writeKeyValues(a.rt.Out, milestonePairs(v)); err != nil {
-					return err
-				}
-				if v.Description != "" {
-					if _, err := fmt.Fprintf(a.rt.Out, "\n%s\n", v.Description); err != nil {
-						return err
-					}
-				}
-				if len(tasks) == 0 {
-					return nil
-				}
-				if _, err := fmt.Fprintln(a.rt.Out, "\nTasks:"); err != nil {
-					return err
-				}
-				rows := make([][]string, len(tasks))
-				for i, t := range tasks {
-					rows[i] = []string{t.ID, fmt.Sprint(t.Position), t.Status, t.Title}
-				}
-				return writeTable(a.rt.Out, []string{"ID", "POS", "STATUS", "TITLE"}, rows)
+				return renderMilestone(a.rt.Out, detail)
 			})
 		},
 	}
+	sw = addShowWatchFlags(cmd)
+	return cmd
+}
+
+func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, error) {
+	return func(ctx context.Context) (milestoneDetail, error) {
+		v, err := a.svc.GetMilestone(ctx, id)
+		if err != nil {
+			return milestoneDetail{}, err
+		}
+		tasks, err := a.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
+		if err != nil {
+			return milestoneDetail{}, err
+		}
+		if tasks == nil {
+			tasks = []service.TaskView{}
+		}
+		withPullRequestURL(v.PullRequest)
+		return milestoneDetail{MilestoneView: v, Tasks: tasks}, nil
+	}
+}
+
+func renderMilestone(w io.Writer, d milestoneDetail) error {
+	if err := writeKeyValues(w, milestonePairs(d.MilestoneView)); err != nil {
+		return err
+	}
+	if d.Description != "" {
+		if _, err := fmt.Fprintf(w, "\n%s\n", d.Description); err != nil {
+			return err
+		}
+	}
+	if len(d.Tasks) == 0 {
+		return nil
+	}
+	if _, err := fmt.Fprintln(w, "\nTasks:"); err != nil {
+		return err
+	}
+	rows := make([][]string, len(d.Tasks))
+	for i, t := range d.Tasks {
+		rows[i] = []string{t.ID, fmt.Sprint(t.Position), t.Status, t.Title}
+	}
+	return writeTable(w, []string{"ID", "POS", "STATUS", "TITLE"}, rows)
+}
+
+func milestoneState(d milestoneDetail) watch.State {
+	blocked := string(domain.StatusBlocked)
+	if d.Status == domain.MilestoneBlocked {
+		return watch.Stuck
+	}
+	for _, t := range d.Tasks {
+		if t.Status == blocked {
+			return watch.Stuck
+		}
+	}
+	if d.Status == domain.MilestoneDone {
+		return watch.Done
+	}
+	return watch.NotDone
 }
 
 func (b *builder) milestoneUpdateCommand() *cobra.Command {

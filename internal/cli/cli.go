@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/watch"
 )
 
 // Runtime carries everything a command needs from the process.
@@ -28,6 +29,12 @@ type Runtime struct {
 	ConfigDir func() (string, error)
 	// IsTerminal reports whether r is an interactive terminal; nil checks for a character device.
 	IsTerminal func(r io.Reader) bool
+	// ErrIsTerminal reports whether standard error is an interactive terminal.
+	ErrIsTerminal bool
+	// OutIsTerminal reports whether standard output is an interactive terminal.
+	OutIsTerminal bool
+	// OutSize returns the size of the output terminal; ok is false when unknown. A nil function means unknown.
+	OutSize func() (width, height int, ok bool)
 }
 
 type builder struct {
@@ -35,6 +42,8 @@ type builder struct {
 	root   *cobra.Command
 	log    *slog.Logger
 	loaded *config.Loaded
+	// watchClock drives watches; nil means the real clock.
+	watchClock watch.Clock
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.

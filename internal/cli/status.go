@@ -15,34 +15,38 @@ import (
 func (b *builder) statusCommand() *cobra.Command {
 	var initiative string
 	var archived bool
+	var lw *listWatch
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Summarize initiatives, milestones, and task progress",
+		Long:  "Summarize initiatives, milestones, and task progress.\n\n" + listWatchHelp("overview"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := lw.check(cmd); err != nil {
+				return err
+			}
 			var initiativeID int64
+			scope := ""
 			if initiative != "" {
 				id, err := parseID(domain.KindInitiative, initiative)
 				if err != nil {
 					return err
 				}
 				initiativeID = id
+				scope = domain.FormatID(domain.KindInitiative, id)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
-				if err != nil {
-					return err
+				fetch := func(ctx context.Context) (service.StatusView, error) {
+					return a.svc.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
 				}
-				if a.json {
-					return writeJSON(a.rt.Out, v)
-				}
-				return writeStatus(a.rt.Out, v)
+				return runList(ctx, a, lw, scope, fetch, writeStatus)
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&initiative, "initiative", "", "only this initiative")
 	f.BoolVar(&archived, "archived", false, "include archived initiatives and documents, and their contents")
+	lw = addListWatchFlags(cmd)
 	return cmd
 }
 

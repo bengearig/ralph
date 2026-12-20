@@ -116,6 +116,7 @@ func writeHits(w io.Writer, v service.SearchView) error {
 
 func (b *builder) indexCommand() *cobra.Command {
 	var rebuild bool
+	var noProgress *bool
 	cmd := &cobra.Command{
 		Use:   "index",
 		Short: "Embed every chunk that is not embedded yet",
@@ -124,9 +125,18 @@ func (b *builder) indexCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				progress, done := a.indexProgress()
-				report, err := a.svc.Reindex(ctx, rebuild, progress)
-				done()
+				rep := a.newReporter(*noProgress)
+				report, err := func() (service.IndexReport, error) {
+					defer rep.Finish()
+					started := false
+					return a.svc.Reindex(ctx, rebuild, func(done, total int) {
+						if !started {
+							started = true
+							rep.Start("embedding chunks", total)
+						}
+						rep.Set(done, "")
+					})
+				}()
 				if err != nil {
 					if werr := a.writeIndexReport(report); werr != nil {
 						return errors.Join(withSearchHint(err), werr)
@@ -138,6 +148,7 @@ func (b *builder) indexCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&rebuild, "rebuild", false, "rewrite every chunk before embedding")
+	noProgress = addNoProgressFlag(cmd)
 	return cmd
 }
 
@@ -156,29 +167,4 @@ func (a *app) writeIndexReport(r service.IndexReport) error {
 	}
 	_, err := fmt.Fprintf(a.rt.Out, "rechunked %d, embedded %d, remaining %d (%s)\n", r.Rechunked, r.Embedded, r.Remaining, r.Mode)
 	return err
-}
-
-// indexProgress returns a progress callback writing to standard error and a
-// function that ends the progress output.
-func (a *app) indexProgress() (func(done, total int), func()) {
-	isTerm := a.rt.IsTerminal
-	if isTerm == nil {
-		isTerm = isCharDevice
-	}
-	r, _ := a.rt.Err.(io.Reader)
-	inPlace := r != nil && isTerm(r)
-	wrote := false
-	progress := func(done, total int) {
-		if inPlace {
-			_, _ = fmt.Fprintf(a.rt.Err, "\rembedded %d/%d", done, total)
-		} else {
-			_, _ = fmt.Fprintf(a.rt.Err, "embedded %d/%d\n", done, total)
-		}
-		wrote = true
-	}
-	return progress, func() {
-		if inPlace && wrote {
-			_, _ = fmt.Fprintln(a.rt.Err)
-		}
-	}
 }

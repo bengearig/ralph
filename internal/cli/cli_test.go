@@ -89,3 +89,17 @@ func TestGlobalFlagsRegistered(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeTerminalDefaults(t *testing.T) {
+	t.Parallel()
+	rt, out, _ := testRuntime(t)
+	if rt.ErrIsTerminal || rt.OutIsTerminal || rt.OutSize != nil {
+		t.Errorf("zero runtime = %v, %v, size set %v; want no terminal facts", rt.ErrIsTerminal, rt.OutIsTerminal, rt.OutSize != nil)
+	}
+	if err := Execute(context.Background(), rt, []string{"version"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "ralph-next ") {
+		t.Errorf("output = %q", out.String())
+	}
+}
