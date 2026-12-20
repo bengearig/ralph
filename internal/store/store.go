@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 )
 
 var (
@@ -287,6 +288,39 @@ type Store interface {
 	// ListImportLinks returns an import's links ordered by creation time,
 	// document ID, then relation. The result is never nil.
 	ListImportLinks(ctx context.Context, importID int64) ([]domain.ImportLink, error)
+
+	// AppendEvent stores the event in the project's outbox. It sets ID and, when
+	// zero, CreatedAt. An unknown type or a payload that is not valid JSON returns
+	// an error wrapping domain.ErrInvalid; a missing project returns ErrNotFound.
+	AppendEvent(ctx context.Context, e *event.Event) error
+	// ListEvents returns the project's events with an ID above afterID, oldest
+	// first. A limit of 0 means no limit. The result is never nil.
+	ListEvents(ctx context.Context, projectID, afterID int64, limit int) ([]event.Event, error)
+	// MaxEventID returns the highest event ID of the project, or 0 when it has none.
+	MaxEventID(ctx context.Context, projectID int64) (int64, error)
+	// ConsumerMark returns the last event ID the named consumer has processed in
+	// the project; found is false until a mark is set.
+	ConsumerMark(ctx context.Context, projectID int64, name string) (id int64, found bool, err error)
+	// SetConsumerMark records the last event ID the consumer has processed,
+	// replacing an earlier mark. A missing project returns ErrNotFound.
+	SetConsumerMark(ctx context.Context, projectID int64, name string, id int64) error
+	// CreateDeliveries stores one delivery per (event, consumer) pair and skips a
+	// pair that exists. A zero NextAttemptAt becomes the event's creation time. A
+	// missing event returns ErrNotFound and an empty consumer an error wrapping
+	// domain.ErrInvalid.
+	CreateDeliveries(ctx context.Context, ds []event.Delivery) error
+	// ClaimDeliveries atomically claims undelivered deliveries of the named
+	// consumers in the project whose claim is empty or expired and, unless
+	// IgnoreWait is set, whose next attempt is not after Now. It takes the oldest
+	// events first up to Limit, sets the claim to Now plus Lease, adds 1 to the
+	// attempts and returns them with their events. The result is never nil.
+	ClaimDeliveries(ctx context.Context, o event.ClaimOptions) ([]event.Delivery, error)
+	// CompleteDelivery marks the delivery delivered at the time and clears its
+	// claim. An unknown ID returns ErrNotFound.
+	CompleteDelivery(ctx context.Context, id int64, at time.Time) error
+	// FailDelivery stores the message, sets the next attempt and clears the
+	// claim. An unknown ID returns ErrNotFound.
+	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
 
 	// GetMeta returns the metadata value, or ErrNotFound when the key is absent.
 	GetMeta(ctx context.Context, key string) (string, error)

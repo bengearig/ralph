@@ -115,6 +115,31 @@ type Event struct {
 	CreatedAt  time.Time       `json:"created_at"`
 }
 
+// Delivery is one event owed to one consumer, with its retry state.
+type Delivery struct {
+	ID            int64
+	EventID       int64
+	Consumer      string
+	Attempts      int
+	LastError     string
+	NextAttemptAt time.Time
+	ClaimedUntil  time.Time
+	DeliveredAt   time.Time
+	Event         Event
+}
+
+// ClaimOptions selects the deliveries to claim. A claim lasts Lease from Now.
+// A Limit of 0 means no limit. IgnoreWait also claims deliveries whose next
+// attempt is still in the future.
+type ClaimOptions struct {
+	ProjectID  int64
+	Consumers  []string
+	Now        time.Time
+	Lease      time.Duration
+	Limit      int
+	IgnoreWait bool
+}
+
 // Payload is the decoded body of an event.
 type Payload struct {
 	Resource      json.RawMessage `json:"resource"`

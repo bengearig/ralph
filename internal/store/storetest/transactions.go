@@ -162,4 +162,24 @@ var transactionCases = []Case{
 			}
 		},
 	},
+	{
+		Name:   "an-event-appended-in-a-failed-transaction-is-not-stored",
+		Covers: []string{"InTx", "AppendEvent", "MaxEventID"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			err := st.InTx(t.Context(), func(tx store.Store) error {
+				e := eventValue(p.ID)
+				if err := tx.AppendEvent(t.Context(), &e); err != nil {
+					return err
+				}
+				return errSentinel
+			})
+			wantErr(t, "InTx", err, errSentinel)
+			max, err := st.MaxEventID(t.Context(), p.ID)
+			noErr(t, "MaxEventID", err)
+			if max != 0 {
+				t.Fatalf("MaxEventID = %d after a rollback, want 0", max)
+			}
+		},
+	},
 }

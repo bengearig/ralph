@@ -57,9 +57,9 @@ func TestMigrationsIncludeImports(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		last := len(ms) - 1
-		if ms[last].name != "0003_imports.sql" {
-			t.Fatalf("latest migration is %s, want 0003_imports.sql", ms[last].name)
+		const last = 2
+		if len(ms) <= last || ms[last].name != "0003_imports.sql" {
+			t.Fatalf("migration %d is not 0003_imports.sql", last+1)
 		}
 		stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`}
 		for _, m := range ms[:last] {
