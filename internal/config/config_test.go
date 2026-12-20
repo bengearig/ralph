@@ -689,7 +689,7 @@ func TestIssueTrackerDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: 30 * time.Second, GitHub: IssueTrackerGitHubConfig{TokenEnv: "RALPH_GITHUB_TOKEN"}}
+	want := IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: 30 * time.Second, WriteBack: true, GitHub: IssueTrackerGitHubConfig{TokenEnv: "RALPH_GITHUB_TOKEN"}}
 	if !reflect.DeepEqual(l.Config.IssueTracker, want) {
 		t.Errorf("defaults = %+v, want %+v", l.Config.IssueTracker, want)
 	}
@@ -725,5 +725,66 @@ func TestIssueTrackerValidation(t *testing.T) {
 				t.Errorf("err = %v, want one containing %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestWriteBackDefaultsTrue(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.Config.IssueTracker.WriteBack {
+		t.Error("write_back default = false, want true")
+	}
+}
+
+func TestWritesBack(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		provider  string
+		writeBack bool
+		want      bool
+	}{
+		{"github on", IssueTrackerGitHub, true, true},
+		{"github off", IssueTrackerGitHub, false, false},
+		{"none on", IssueTrackerNone, true, false},
+		{"none off", IssueTrackerNone, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := IssueTrackerConfig{Provider: tt.provider, WriteBack: tt.writeBack}
+			if got := c.WritesBack(); got != tt.want {
+				t.Errorf("WritesBack() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWriteBackFromFileAndEnvironment(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{ProjectFile: writeFile(t, t.TempDir(), "project.yaml", "issue_tracker:\n  write_back: false\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.IssueTracker.WriteBack {
+		t.Error("file: write_back = true, want false")
+	}
+	l, err = Load(Sources{Environ: []string{"RALPH_ISSUE_TRACKER__WRITE_BACK=false"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.IssueTracker.WriteBack {
+		t.Error("environment: write_back = true, want false")
+	}
+}
+
+func TestWriteBackRefusesNonBoolean(t *testing.T) {
+	t.Parallel()
+	_, err := Load(Sources{ProjectFile: writeFile(t, t.TempDir(), "project.yaml", "issue_tracker:\n  write_back: sometimes\n")})
+	if err == nil || !strings.Contains(err.Error(), "write_back") {
+		t.Errorf("err = %v, want one naming write_back", err)
 	}
 }

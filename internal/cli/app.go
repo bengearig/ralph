@@ -30,6 +30,7 @@ import (
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
+	"github.com/bengearig/ralph/internal/writeback"
 )
 
 // app is an opened project: its store, its service and its configuration.
@@ -52,6 +53,9 @@ type app struct {
 	cardProvider func() (taskmanager.Provider, error)
 	// tracker replaces the issue tracker; tests set it.
 	tracker issuetracker.Tracker
+	// writeBackTracker builds the issue tracker the issues notifier writes
+	// to, on first use; tests replace it.
+	writeBackTracker func() (issuetracker.Tracker, error)
 	// lookupHarness finds the configured harness; tests replace it.
 	lookupHarness harnessLookup
 }
@@ -211,6 +215,14 @@ func withTracker(t issuetracker.Tracker) appOption {
 	return func(a *app) { a.tracker = t }
 }
 
+func withWriteBackTracker(f func() (issuetracker.Tracker, error)) appOption {
+	return func(a *app) {
+		if f != nil {
+			a.writeBackTracker = f
+		}
+	}
+}
+
 func withHarnessLookup(f harnessLookup) appOption {
 	return func(a *app) { a.lookupHarness = f }
 }
@@ -249,7 +261,27 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 		}
 		list = append(list, cn)
 	}
+	if a.cfg.IssueTracker.WritesBack() {
+		wn, err := writeback.New(writeback.Notifier{
+			Store:   a.st,
+			Source:  a.svc,
+			Tracker: a.writeBackTrackerFunc(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, wn)
+	}
 	return append(list, a.notifiers...), nil
+}
+
+// writeBackTrackerFunc is the function that builds the issue tracker the
+// issues notifier writes to, the one tests replace.
+func (a *app) writeBackTrackerFunc() func() (issuetracker.Tracker, error) {
+	if a.writeBackTracker != nil {
+		return a.writeBackTracker
+	}
+	return func() (issuetracker.Tracker, error) { return issuetracker.Require(a.cfg, a.lookupEnv) }
 }
 
 // cardProviderFunc is the function that builds the task manager provider, the
@@ -291,7 +323,7 @@ func (a *app) Close() error { return a.st.Close() }
 
 // withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
 func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
-	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker), withHarnessLookup(b.lookupHarness))
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker), withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness))
 	if err != nil {
 		return err
 	}

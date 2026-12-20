@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -23,6 +24,10 @@ type MergeOptions struct {
 	DeleteBranch bool
 	// DryRun makes every check and reports the plan without changing anything.
 	DryRun bool
+	// Now is the time recorded for the merge; zero means the current time.
+	Now time.Time
+
+	record recordFunc
 }
 
 // MergeResult is what Merge did, or with DryRun would do.
@@ -31,13 +36,15 @@ type MergeResult struct {
 	Branch     string `json:"branch"`
 	BaseBranch string `json:"base_branch"`
 	// From is the base branch's tip before the merge, To its tip after.
-	From          string   `json:"from"`
-	To            string   `json:"to"`
-	DryRun        bool     `json:"dry_run"`
-	AlreadyMerged bool     `json:"already_merged"`
-	Merged        bool     `json:"merged"`
-	BranchDeleted bool     `json:"branch_deleted"`
-	Warnings      []string `json:"warnings"`
+	From          string `json:"from"`
+	To            string `json:"to"`
+	DryRun        bool   `json:"dry_run"`
+	AlreadyMerged bool   `json:"already_merged"`
+	Merged        bool   `json:"merged"`
+	// MergedRecorded is set when this call recorded the milestone as merged.
+	MergedRecorded bool     `json:"merged_recorded"`
+	BranchDeleted  bool     `json:"branch_deleted"`
+	Warnings       []string `json:"warnings"`
 }
 
 const maxDirtyListed = 5
@@ -83,6 +90,9 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	res.Branch = report.Branch
 	if report.State == drift.StateMerged {
 		res.AlreadyMerged = true
+		if !opts.DryRun {
+			res.recordMerged(ctx, svc, milestoneID, opts)
+		}
 		return res, nil
 	}
 	if !report.Clean() {
@@ -160,6 +170,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, err
 	}
 	res.Merged = true
+	res.recordMerged(ctx, svc, milestoneID, opts)
 
 	if opts.DeleteBranch {
 		if err := repo.DeleteBranch(ctx, branch); err != nil {
@@ -169,4 +180,15 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		}
 	}
 	return res, nil
+}
+
+// recordMerged never fails the merge: an error becomes a warning.
+func (r *MergeResult) recordMerged(ctx context.Context, svc *service.Service, milestoneID int64, opts MergeOptions) {
+	record, now := recorderFor(svc, opts.record, opts.Now)
+	done, err := record(ctx, milestoneID, now)
+	if err != nil {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("could not record %s as merged: %v", r.Milestone, err))
+		return
+	}
+	r.MergedRecorded = done
 }

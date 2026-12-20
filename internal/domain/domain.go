@@ -107,8 +107,10 @@ type Milestone struct {
 	Position     int
 	Git          MilestoneGit
 	PullRequest  PullRequestRecord
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// MergedAt is when the milestone merged into the base branch; zero means not merged.
+	MergedAt  time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Status is the state of a task.

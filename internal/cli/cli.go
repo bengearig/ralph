@@ -62,6 +62,8 @@ type builder struct {
 	cardProvider func() (taskmanager.Provider, error)
 	// tracker replaces the issue tracker; nil means the configured one.
 	tracker issuetracker.Tracker
+	// writeBackTracker replaces the builder of the issues notifier's tracker; nil means the configured one.
+	writeBackTracker func() (issuetracker.Tracker, error)
 	// lookupHarness replaces the harness lookup; nil means newLoopHarness.
 	lookupHarness harnessLookup
 }

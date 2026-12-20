@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
@@ -173,5 +175,37 @@ func assertInitiativeCount(t *testing.T, e *planEnv, want int) {
 	e.mustJSON(&list, "initiative", "list", "--archived")
 	if len(list) != want {
 		t.Errorf("initiatives = %+v, want %d", list, want)
+	}
+}
+
+func TestMilestoneShowPrintsMerged(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.mustRun("initiative", "create", "Plan")
+	e.mustRun("milestone", "create", "I-1", "Base")
+
+	if out := e.mustRun("milestone", "show", "M-1"); strings.Contains(out, "Merged") {
+		t.Errorf("unmerged show output %q has a merged line", out)
+	}
+	var unmerged map[string]any
+	e.mustJSON(&unmerged, "milestone", "show", "M-1")
+	if _, ok := unmerged["merged_at"]; ok {
+		t.Error("unmerged JSON carries merged_at")
+	}
+
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	if ok, err := e.service().RecordMilestoneMerged(context.Background(), 1, at); err != nil || !ok {
+		t.Fatalf("RecordMilestoneMerged = %v, %v", ok, err)
+	}
+	if out := e.mustRun("milestone", "show", "M-1"); !regexp.MustCompile(`Merged:\s+2026-12-20T10:00:00Z\n`).MatchString(out) {
+		t.Errorf("show output %q lacks the merged line", out)
+	}
+	var merged service.MilestoneView
+	e.mustJSON(&merged, "milestone", "show", "M-1")
+	if merged.MergedAt != "2026-12-20T10:00:00Z" {
+		t.Errorf("JSON merged_at = %q", merged.MergedAt)
+	}
+	if out := e.mustRun("milestone", "list"); strings.Contains(out, "2026-12-20T10:00:00Z") {
+		t.Errorf("list output %q shows the merge time", out)
 	}
 }

@@ -99,12 +99,22 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	var source *service.SourceView
+	if cfg.IssueTracker.WritesBack() {
+		sv, ok, err := svc.GetSource(ctx, iID)
+		if err != nil {
+			return Result{}, err
+		}
+		if ok {
+			source = &sv
+		}
+	}
 	res := Result{
 		Milestone: m.ID,
 		Branch:    branch,
 		Remote:    cfg.Git.Remote,
 		DryRun:    opts.DryRun,
-		Request:   BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch),
+		Request:   BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch, source),
 	}
 
 	base, err := stalebase.Ensure(ctx, stalebase.Input{

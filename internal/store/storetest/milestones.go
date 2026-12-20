@@ -303,6 +303,38 @@ var milestoneCases = []Case{
 		},
 	},
 	{
+		Name:   "merged-at-round-trips-and-the-first-time-stands",
+		Covers: []string{"SetMilestoneMerged", "GetMilestone"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			i := newInitiative(t, st, p.ID)
+			before := newMilestone(t, st, i.ID, 1)
+			if !before.MergedAt.IsZero() {
+				t.Fatalf("new milestone MergedAt = %v, want zero", before.MergedAt)
+			}
+
+			first := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+			noErr(t, "SetMilestoneMerged", st.SetMilestoneMerged(t.Context(), before.ID, first))
+			got, err := st.GetMilestone(t.Context(), before.ID)
+			noErr(t, "GetMilestone", err)
+			want := before
+			want.MergedAt = first
+			sameValue(t, "milestone", got, want)
+
+			noErr(t, "SetMilestoneMerged again", st.SetMilestoneMerged(t.Context(), before.ID, first.Add(time.Hour)))
+			got, err = st.GetMilestone(t.Context(), before.ID)
+			noErr(t, "GetMilestone again", err)
+			sameValue(t, "milestone", got, want)
+		},
+	},
+	{
+		Name:   "merged-at-on-a-missing-milestone-gives-not-found",
+		Covers: []string{"SetMilestoneMerged"},
+		Run: func(t *testing.T, st store.Store) {
+			wantErr(t, "SetMilestoneMerged", st.SetMilestoneMerged(t.Context(), 987654, time.Now()), store.ErrNotFound)
+		},
+	},
+	{
 		Name:   "list-orders-by-initiative-position-then-id",
 		Covers: []string{"ListMilestones"},
 		Run: func(t *testing.T, st store.Store) {

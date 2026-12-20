@@ -14,10 +14,15 @@ import (
 )
 
 // BuildRequest describes a milestone's pull request: the milestone title, a
-// summary of its tasks, and a pointer back to the initiative.
-func BuildRequest(cfg *config.Config, baseBranch string, initiative service.InitiativeView, milestone service.MilestoneView, tasks []service.TaskView, branch string) pr.Request {
+// summary of its tasks, and a pointer back to the initiative. A non-nil source
+// adds a reference to the initiative's issue; it never closes it, because ralph
+// closes the issue itself once everything has merged.
+func BuildRequest(cfg *config.Config, baseBranch string, initiative service.InitiativeView, milestone service.MilestoneView, tasks []service.TaskView, branch string, source *service.SourceView) pr.Request {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Milestone %s of initiative %s (%s).\n", milestone.ID, initiative.ID, initiative.Title)
+	if source != nil {
+		fmt.Fprintf(&b, "\nSource issue: %s/%s#%d (%s)\n", source.Namespace, source.Repository, source.Number, source.URL)
+	}
 	if milestone.Description != "" {
 		fmt.Fprintf(&b, "\n%s\n", milestone.Description)
 	}

@@ -328,6 +328,9 @@ func milestonePairs(v service.MilestoneView, findings []loop.DependencyFinding) 
 	if v.PullRequest != nil {
 		pairs = append(pairs, keyValue{"Pull request", pullRequestLine(*v.PullRequest)})
 	}
+	if v.MergedAt != "" {
+		pairs = append(pairs, keyValue{"Merged", v.MergedAt})
+	}
 	if v.Archived {
 		pairs = append(pairs, keyValue{"Archived", "yes"})
 	}

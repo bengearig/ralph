@@ -36,6 +36,14 @@ func scanInitiative(row scanner) (domain.Initiative, error) {
 }
 
 // nullableTime is NULL for the zero time.
+// mergedAtColumn encodes a merge time; the column is empty when not merged.
+func mergedAtColumn(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return formatTime(t)
+}
+
 func nullableTime(t time.Time) any {
 	if t.IsZero() {
 		return nil
@@ -145,22 +153,27 @@ func (s *Store) DeleteInitiative(ctx context.Context, id int64) error {
 
 const milestoneColumns = `m.id, m.stable_id, m.initiative_id, m.repository_id, m.slug, m.title, m.description, m.position,
 	m.branch, m.base_commit, m.head_commit, m.pr_provider, m.pr_namespace, m.pr_repository, m.pr_number,
-	m.created_at, m.updated_at`
+	m.merged_at, m.created_at, m.updated_at`
 
 func scanMilestone(row scanner) (domain.Milestone, error) {
 	var m domain.Milestone
 	var repo sql.NullInt64
-	var created, updated string
+	var merged, created, updated string
 	if err := row.Scan(&m.ID, &m.StableID, &m.InitiativeID, &repo, &m.Slug, &m.Title, &m.Description, &m.Position,
 		&m.Git.Branch, &m.Git.BaseCommit, &m.Git.HeadCommit,
 		&m.PullRequest.Provider, &m.PullRequest.Namespace, &m.PullRequest.Repository, &m.PullRequest.Number,
-		&created, &updated); err != nil {
+		&merged, &created, &updated); err != nil {
 		return domain.Milestone{}, err
 	}
 	if repo.Valid {
 		m.RepositoryID = &repo.Int64
 	}
 	var err error
+	if merged != "" {
+		if m.MergedAt, err = parseTime(merged); err != nil {
+			return domain.Milestone{}, err
+		}
+	}
 	if m.CreatedAt, err = parseTime(created); err != nil {
 		return domain.Milestone{}, err
 	}
@@ -328,6 +341,22 @@ func (s *Store) SetMilestonePullRequest(ctx context.Context, id int64, pr domain
 	res, err := s.q.ExecContext(ctx,
 		`UPDATE milestones SET pr_provider = ?, pr_namespace = ?, pr_repository = ?, pr_number = ? WHERE id = ?`,
 		pr.Provider, pr.Namespace, pr.Repository, pr.Number, id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
+}
+
+// SetMilestoneMerged records when the milestone merged; a milestone already
+// merged keeps its first time.
+func (s *Store) SetMilestoneMerged(ctx context.Context, id int64, at time.Time) error {
+	what := fmt.Sprintf("recording merge of milestone %d", id)
+	if at.IsZero() {
+		return fmt.Errorf("%s: time is required: %w", what, domain.ErrInvalid)
+	}
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE milestones SET merged_at = CASE WHEN merged_at = '' THEN ? ELSE merged_at END WHERE id = ?`,
+		formatTime(at), id)
 	if err != nil {
 		return mapError(err, what, false)
 	}

@@ -51,7 +51,7 @@ func TestMilestoneMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("merge: %v\n%s", err, e.errOut)
 	}
-	want := "merged M-1 into main: " + from[:12] + ".." + to[:12] + "\nbranch " + e.branch + " kept\n"
+	want := "merged M-1 into main: " + from[:12] + ".." + to[:12] + "\nbranch " + e.branch + " kept\nrecorded as merged\n"
 	if out != want {
 		t.Errorf("output = %q, want %q", out, want)
 	}
@@ -206,4 +206,41 @@ func TestMilestoneMergeHelp(t *testing.T) {
 	e := newPlanEnv(t)
 	out := strings.Join(strings.Fields(e.mustRun("milestone", "merge", "--help")), " ")
 	mustContain(t, out, "--dry-run", "--delete-branch", "never creates a merge commit", "never pushes", "left checked out", names.Binary+" milestone reconcile")
+}
+
+func TestMilestoneMergePrintsRecorded(t *testing.T) {
+	t.Parallel()
+	t.Run("dry run", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeEnv(t)
+		if out := e.mustRun("milestone", "merge", "M-1", "--dry-run"); strings.Contains(out, "recorded") {
+			t.Errorf("output = %q", out)
+		}
+		var res map[string]any
+		e.mustJSON(&res, "milestone", "merge", "M-1", "--dry-run")
+		if res["merged_recorded"] != false {
+			t.Errorf("merged_recorded = %v, want false", res["merged_recorded"])
+		}
+	})
+	t.Run("merged", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeEnv(t)
+		var res map[string]any
+		e.mustJSON(&res, "milestone", "merge", "M-1")
+		if res["merged_recorded"] != true {
+			t.Errorf("merged_recorded = %v, want true", res["merged_recorded"])
+		}
+	})
+	t.Run("already merged", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeEnv(t)
+		e.git("merge", "--quiet", "--ff-only", e.branch)
+		want := "M-1 is already merged into main\nrecorded as merged\n"
+		if out := e.mustRun("milestone", "merge", "M-1"); out != want {
+			t.Errorf("first = %q, want %q", out, want)
+		}
+		if out := e.mustRun("milestone", "merge", "M-1"); out != "M-1 is already merged into main\n" {
+			t.Errorf("second = %q", out)
+		}
+	})
 }

@@ -49,6 +49,9 @@ func TestTypeNamesAndKinds(t *testing.T) {
 			t.Errorf("%q Kind = %q, want %q", ty, got, want)
 		}
 	}
+	if MilestoneMerged.Kind() != domain.KindMilestone || !MilestoneMerged.Valid() || Version(MilestoneMerged) != 1 {
+		t.Error("milestone.merged is not a version 1 milestone event")
+	}
 	if PullRequestRecorded.Kind() != domain.KindMilestone || PullRequestCleared.Kind() != domain.KindMilestone {
 		t.Error("pull request types are not about milestones")
 	}

@@ -339,3 +339,37 @@ func (s *Service) SourceInitiatives(ctx context.Context, opts ListOptions) ([]in
 	}
 	return ids, nil
 }
+
+// IssueFullyMerged reports whether all the work sourced from the issue has
+// merged: at least one unarchived initiative is linked to it, and each has
+// milestones, every one with merged_at set.
+func (s *Service) IssueFullyMerged(ctx context.Context, ref issuetracker.Ref) (bool, error) {
+	srcs, err := s.store.ListInitiativeSourcesByIssue(ctx, s.projectID, ref.Provider, ref.Namespace, ref.Repository, ref.Number)
+	if err != nil {
+		return false, err
+	}
+	live := 0
+	for _, src := range srcs {
+		in, err := s.store.GetInitiative(ctx, src.InitiativeID)
+		if err != nil {
+			return false, err
+		}
+		if !in.ArchivedAt.IsZero() {
+			continue
+		}
+		ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, InitiativeID: in.ID})
+		if err != nil {
+			return false, err
+		}
+		if len(ms) == 0 {
+			return false, nil
+		}
+		for _, m := range ms {
+			if m.MergedAt.IsZero() {
+				return false, nil
+			}
+		}
+		live++
+	}
+	return live > 0, nil
+}

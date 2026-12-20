@@ -207,6 +207,10 @@ type Store interface {
 	// SetMilestonePullRequest records the pull request; a zero record clears
 	// it. UpdatedAt is unchanged.
 	SetMilestonePullRequest(ctx context.Context, id int64, rec domain.PullRequestRecord) error
+	// SetMilestoneMerged records when the milestone merged into the base
+	// branch. A milestone already merged keeps its first time. UpdatedAt is
+	// unchanged.
+	SetMilestoneMerged(ctx context.Context, id int64, at time.Time) error
 	// DeleteMilestone deletes the milestone with its tasks, notes and
 	// dependency edges in both directions.
 	DeleteMilestone(ctx context.Context, id int64) error

@@ -84,7 +84,7 @@ func TestSyncCommandAheadAndJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if len(raw) != 11 {
+	if len(raw) != 12 {
 		t.Errorf("keys = %v", raw)
 	}
 	for k, want := range map[string]any{"remote": "origin", "base_branch": "main", "state": "ahead", "behind": 0.0, "ahead": 1.0, "from": tip, "to": tip, "dry_run": false, "synced": false} {
@@ -182,5 +182,37 @@ func TestSyncCommandReportsMergedMilestones(t *testing.T) {
 	}
 	if out = e.mustRun("sync"); strings.Contains(out, "merged:") {
 		t.Errorf("a second sync reported merges: %q", out)
+	}
+}
+
+func TestSyncPrintsRecordedMerges(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	e.git("merge", "--quiet", "--ff-only", e.branch)
+	e.git("push", "--quiet", "origin", "main")
+
+	out, err := e.run("--json", "sync", "--dry-run")
+	if err != nil || !strings.Contains(out, `"recorded_merges": []`) {
+		t.Fatalf("dry run: %q %v", out, err)
+	}
+	if out, err := e.run("sync", "--dry-run"); err != nil || strings.Contains(out, "recorded") {
+		t.Fatalf("dry run text: %q %v", out, err)
+	}
+
+	out, err = e.run("sync")
+	if want := "main is already up to date with origin/main\nrecorded merged: M-1\n"; err != nil || out != want {
+		t.Fatalf("sync: %q %v, want %q", out, err, want)
+	}
+	if out, err := e.run("sync"); err != nil || out != "main is already up to date with origin/main\n" {
+		t.Fatalf("second sync: %q %v", out, err)
+	}
+
+	e.advanceRemoteBy(1)
+	var res struct {
+		Recorded []string `json:"recorded_merges"`
+	}
+	e.mustJSON(&res, "sync")
+	if res.Recorded == nil || len(res.Recorded) != 0 {
+		t.Errorf("recorded_merges = %#v, want []", res.Recorded)
 	}
 }
