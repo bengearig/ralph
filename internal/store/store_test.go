@@ -54,6 +54,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"ClaimIndexItems", "ListIndexItems", "CompleteIndexItem", "CompleteIndexOwner", "CountIndexQueue", "EnqueueIndex", "FailIndexItem", "FailIndexOwner",
 		"CreateWebhook", "GetWebhookByName", "ListWebhooks", "SetWebhookActive", "DeleteWebhook",
 		"GetWebhookDelivery", "SaveWebhookDelivery", "ListWebhookDeliveries",
+		"GetCard", "SaveCard", "ListCards", "DeleteCard", "ClaimCard",
 	}
 	sort.Strings(want)
 

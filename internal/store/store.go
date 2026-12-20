@@ -8,6 +8,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/webhook"
 )
 
@@ -385,6 +386,23 @@ type Store interface {
 	// narrowed by f. Failed means not delivered with attempts above 0. A Limit
 	// of 0 means 50. The result is never nil.
 	ListWebhookDeliveries(ctx context.Context, projectID int64, f webhook.DeliveryFilter) ([]webhook.Delivery, error)
+
+	// GetCard returns the record of the entity's card at the provider, or an
+	// error wrapping ErrNotFound when there is none.
+	GetCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) (taskmanager.Record, error)
+	// SaveCard inserts the record or overwrites every field of the existing one.
+	SaveCard(ctx context.Context, r taskmanager.Record) error
+	// ListCards returns the provider's records of the kind ordered by entity ID.
+	// The result is never nil.
+	ListCards(ctx context.Context, provider string, kind domain.Kind) ([]taskmanager.Record, error)
+	// DeleteCard removes the record; it succeeds when there is none.
+	DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error
+	// ClaimCard atomically reserves the entity's card for creation. It inserts
+	// a record with an empty key and AttemptedAt now when none exists, or takes
+	// over a record with an empty key whose AttemptedAt is older than now minus
+	// stale, setting AttemptedAt to now, and returns true. It returns false for
+	// every other record, including every record that has a key.
+	ClaimCard(ctx context.Context, kind domain.Kind, entityID int64, provider string, now time.Time, stale time.Duration) (bool, error)
 
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
 	// due at the given time. An owner already queued keeps its attempts, error
