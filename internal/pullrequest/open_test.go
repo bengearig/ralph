@@ -730,3 +730,83 @@ func TestOpenRefusesArchivedInitiative(t *testing.T) {
 		t.Error("branch pushed")
 	}
 }
+
+const issueLine = "Source issue: owner/repo#12 (https://github.com/owner/repo/issues/12)\n"
+
+func (e *openEnv) link(t *testing.T, writeBack bool, provider string) {
+	t.Helper()
+	src := domain.InitiativeSource{
+		InitiativeID: e.iID, Provider: "github", Namespace: "owner", Repository: "repo", IssueNumber: 12,
+		URL: "https://github.com/owner/repo/issues/12", Revision: "r1",
+	}
+	if err := e.svc.Store().CreateInitiativeSource(t.Context(), &src); err != nil {
+		t.Fatal(err)
+	}
+	e.cfg.IssueTracker.Provider = provider
+	e.cfg.IssueTracker.WriteBack = writeBack
+}
+
+func TestOpenWritesIssueLineWhenLinked(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	e.link(t, true, config.IssueTrackerGitHub)
+	res := e.mustOpen(t, Options{})
+	if !strings.Contains(e.fake.gotRequest.Body, "\n"+issueLine+"\n") || e.fake.gotRequest != res.Request {
+		t.Errorf("body sent = %q", e.fake.gotRequest.Body)
+	}
+}
+
+func TestOpenOmitsLineWhenWriteBackOff(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	e.link(t, false, config.IssueTrackerGitHub)
+	e.mustOpen(t, Options{})
+	if strings.Contains(e.fake.gotRequest.Body, "Source issue") {
+		t.Errorf("body sent = %q", e.fake.gotRequest.Body)
+	}
+}
+
+func TestOpenOmitsLineWhenProviderNone(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	e.link(t, true, config.IssueTrackerNone)
+	e.mustOpen(t, Options{})
+	if strings.Contains(e.fake.gotRequest.Body, "Source issue") {
+		t.Errorf("body sent = %q", e.fake.gotRequest.Body)
+	}
+}
+
+func TestOpenWithoutSourceHasNoLine(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	e.cfg.IssueTracker.Provider = config.IssueTrackerGitHub
+	e.cfg.IssueTracker.WriteBack = true
+	e.mustOpen(t, Options{})
+	if strings.Contains(e.fake.gotRequest.Body, "Source issue") {
+		t.Errorf("body sent = %q", e.fake.gotRequest.Body)
+	}
+}
+
+func TestOpenAdoptedPullRequestIsNotEdited(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	e.link(t, true, config.IssueTrackerGitHub)
+	e.fake.found = &pr.PullRequest{Namespace: "acme", Repository: "widgets", Number: 3, URL: "found-url"}
+	res := e.mustOpen(t, Options{})
+	if res.Outcome != OutcomeAdopted {
+		t.Errorf("outcome = %q", res.Outcome)
+	}
+	if got := e.fake.all(); len(got) != 1 || !strings.HasPrefix(got[0], "FindOpen ") {
+		t.Errorf("calls = %q, want only FindOpen", got)
+	}
+}
+
+func TestOpenDryRunShowsLine(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	e.link(t, true, config.IssueTrackerGitHub)
+	res := e.mustOpen(t, Options{DryRun: true})
+	if !strings.Contains(res.Request.Body, "\n"+issueLine+"\n") {
+		t.Errorf("request body = %q", res.Request.Body)
+	}
+}
