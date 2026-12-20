@@ -23,6 +23,7 @@ import (
 const (
 	issuePath       = "/rest/api/3/issue"
 	myselfPath      = "/rest/api/3/myself"
+	projectPath     = "/rest/api/3/project"
 	maxResponseBody = 1 << 20
 	maxBodySnippet  = 200
 )
@@ -79,6 +80,37 @@ type IssueFields struct {
 	ParentKey string
 	// ParentChange applies only to UpdateIssue.
 	ParentChange ParentChange
+}
+
+// IssueType is an issue type of a project. Level is nil when Jira reports no
+// hierarchy level.
+type IssueType struct {
+	Name  string
+	Level *int
+}
+
+// ProjectIssueTypes lists the issue types of the project with their hierarchy
+// levels.
+func (c *Client) ProjectIssueTypes(ctx context.Context, projectKey string) ([]IssueType, error) {
+	path := projectPath + "/" + url.PathEscape(projectKey)
+	data, err := c.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		IssueTypes []struct {
+			Name           string `json:"name"`
+			HierarchyLevel *int   `json:"hierarchyLevel"`
+		} `json:"issueTypes"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("jira: GET %s: response is not valid JSON: %w", path, err)
+	}
+	out := make([]IssueType, 0, len(resp.IssueTypes))
+	for _, t := range resp.IssueTypes {
+		out = append(out, IssueType{Name: t.Name, Level: t.HierarchyLevel})
+	}
+	return out, nil
 }
 
 // User is a Jira user.

@@ -16,6 +16,7 @@ const (
 	OpUpdate    = "update"
 	OpSetStatus = "set_status"
 	OpLink      = "link_pull_request"
+	OpPreflight = "preflight"
 )
 
 // Call is one recorded call.
@@ -38,8 +39,8 @@ type LinkCall struct {
 	Link taskmanager.PullRequestLink
 }
 
-// Provider is a recording taskmanager.Provider, taskmanager.SprintAdder and
-// taskmanager.PullRequestLinker.
+// Provider is a recording taskmanager.Provider, taskmanager.SprintAdder,
+// taskmanager.PullRequestLinker and taskmanager.Preflighter.
 type Provider struct {
 	mu         sync.Mutex
 	calls      []Call
@@ -55,6 +56,7 @@ var (
 	_ taskmanager.Provider          = (*Provider)(nil)
 	_ taskmanager.SprintAdder       = (*Provider)(nil)
 	_ taskmanager.PullRequestLinker = (*Provider)(nil)
+	_ taskmanager.Preflighter       = (*Provider)(nil)
 )
 
 // New returns an empty fake provider.
@@ -154,4 +156,13 @@ func (p *Provider) LinkCalls() []LinkCall {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]LinkCall(nil), p.links...)
+}
+
+// Preflight succeeds, or fails once when armed with FailNext(OpPreflight, err).
+func (p *Provider) Preflight(context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	err := p.fails[OpPreflight]
+	delete(p.fails, OpPreflight)
+	return err
 }

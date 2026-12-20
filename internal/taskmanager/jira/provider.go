@@ -30,6 +30,7 @@ const (
 var (
 	_ taskmanager.Provider    = (*Provider)(nil)
 	_ taskmanager.SprintAdder = (*Provider)(nil)
+	_ taskmanager.Preflighter = (*Provider)(nil)
 )
 
 func init() {
@@ -87,6 +88,70 @@ func (p *Provider) Validate() error {
 		if v, ok := p.env(f.name); !ok || strings.TrimSpace(v) == "" {
 			bad("environment variable %s (task_manager.jira.%s) is not set", f.name, f.setting)
 		}
+	}
+	return errors.Join(errs...)
+}
+
+// Preflight checks that the configured issue types exist in the project and,
+// where Jira reports hierarchy levels, that each parent type sits exactly one
+// level above its child. It reports every problem at once.
+func (p *Provider) Preflight(ctx context.Context) error {
+	c, err := p.getClient()
+	if err != nil {
+		return err
+	}
+	types, err := c.ProjectIssueTypes(ctx, p.cfg.ProjectKey)
+	if err != nil {
+		return err
+	}
+	byName := make(map[string]IssueType, len(types))
+	names := make([]string, 0, len(types))
+	for _, t := range types {
+		byName[t.Name] = t
+		names = append(names, t.Name)
+	}
+	slices.Sort(names)
+
+	configured := []struct{ setting, name string }{
+		{"initiative", p.cfg.IssueTypes.Initiative},
+		{"milestone", p.cfg.IssueTypes.Milestone},
+		{"task", p.cfg.IssueTypes.Task},
+	}
+	var errs []error
+	found := make([]IssueType, len(configured))
+	present := make([]bool, len(configured))
+	for i, it := range configured {
+		t, ok := byName[it.name]
+		if !ok {
+			errs = append(errs, fmt.Errorf("task_manager.jira.issue_types.%s: %q is not an issue type of project %s; it has: %s",
+				it.setting, it.name, p.cfg.ProjectKey, strings.Join(names, ", ")))
+			continue
+		}
+		found[i], present[i] = t, true
+	}
+	for i := 0; i+1 < len(configured); i++ {
+		if !present[i] || !present[i+1] {
+			continue
+		}
+		parent, child := found[i], found[i+1]
+		if parent.Level == nil || child.Level == nil || *parent.Level == *child.Level+1 {
+			continue
+		}
+		want := *child.Level + 1
+		var fits []string
+		for _, t := range types {
+			if t.Level != nil && *t.Level == want {
+				fits = append(fits, t.Name)
+			}
+		}
+		slices.Sort(fits)
+		hint := "the project has no issue type at that level"
+		if len(fits) > 0 {
+			hint = "the project has: " + strings.Join(fits, ", ")
+		}
+		errs = append(errs, fmt.Errorf("task_manager.jira.issue_types.%s %q is at hierarchy level %d and issue_types.%s %q is at level %d; a parent must be exactly one level above its child, so set issue_types.%s to a type at level %d (%s) or adjust issue_types.%s",
+			configured[i].setting, parent.Name, *parent.Level, configured[i+1].setting, child.Name, *child.Level,
+			configured[i].setting, want, hint, configured[i+1].setting))
 	}
 	return errors.Join(errs...)
 }

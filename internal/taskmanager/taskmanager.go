@@ -96,6 +96,13 @@ type SprintAdder interface {
 	AddToSprint(ctx context.Context, key string, r SprintRequest) (note string, err error)
 }
 
+// Preflighter is implemented by providers that can check their configuration
+// against the real service before a sync creates anything. Callers skip
+// providers that do not.
+type Preflighter interface {
+	Preflight(ctx context.Context) error
+}
+
 // PullRequestLink is a pull request shown on a card. ID is stable for the
 // pull request, so a repeated link updates the one already there.
 type PullRequestLink struct {

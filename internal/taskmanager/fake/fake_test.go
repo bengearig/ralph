@@ -72,3 +72,19 @@ func TestFakeFailNextFailsOnce(t *testing.T) {
 		t.Errorf("update after a create failure: %v", err)
 	}
 }
+
+func TestFakePreflightFailsOnceWhenArmed(t *testing.T) {
+	t.Parallel()
+	p := New()
+	if err := p.Preflight(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("boom")
+	p.FailNext(OpPreflight, boom)
+	if err := p.Preflight(context.Background()); !errors.Is(err, boom) {
+		t.Fatalf("Preflight = %v, want %v", err, boom)
+	}
+	if err := p.Preflight(context.Background()); err != nil {
+		t.Fatalf("second Preflight = %v, want success", err)
+	}
+}
