@@ -85,14 +85,14 @@ The only mismatches in what the workflows pass are the `parent_card` and `sprint
 
 | Key | Kind | PoC | New | Status | Reference |
 | --- | --- | --- | --- | --- | --- |
-| `init:.ralph/ralph.db.pre-3-<timestamp>.bak` | only-poc |  |  | gap |  |
+| `init:.ralph/ralph.db.pre-3-<timestamp>.bak` | only-poc |  |  | gap | T-188 |
 | `mcp:tool cards_sync` | only-poc | Sync cards |  | planned | M-24 |
 | `mcp:tool doc_delete output cards` | only-poc | array, null of object |  | planned | M-23 |
 | `mcp:tool initiative_archive output card` | only-poc | null, object |  | planned | M-23 |
 | `mcp:tool initiative_archive output card_warning` | only-poc | string |  | planned | M-23 |
 | `mcp:tool initiative_archive output parent_card` | only-poc | string |  | planned | M-24 |
 | `mcp:tool initiative_archive output sprint` | only-poc | string |  | planned | M-24 |
-| `mcp:tool initiative_create input depends_on` | only-poc | array, null of string |  | gap |  |
+| `mcp:tool initiative_create input depends_on` | only-poc | array, null of string |  | gap | T-187 |
 | `mcp:tool initiative_create input parent_card` | only-poc | string |  | planned | M-24 |
 | `mcp:tool initiative_create input sprint` | only-poc | string |  | planned | M-24 |
 | `mcp:tool initiative_create output card` | only-poc | null, object |  | planned | M-23 |
@@ -119,7 +119,7 @@ The only mismatches in what the workflows pass are the `parent_card` and `sprint
 | `mcp:tool milestone_delete output cards` | only-poc | array, null of object |  | planned | M-23 |
 | `mcp:tool milestone_get output card` | only-poc | null, object |  | planned | M-23 |
 | `mcp:tool milestone_get output card_warning` | only-poc | string |  | planned | M-23 |
-| `mcp:tool milestone_get output waiting_on` | only-poc | array, null of object |  | gap |  |
+| `mcp:tool milestone_get output waiting_on` | only-poc | array, null of object |  | gap | T-187 |
 | `mcp:tool milestone_update output card` | only-poc | null, object |  | planned | M-23 |
 | `mcp:tool milestone_update output card_warning` | only-poc | string |  | planned | M-23 |
 | `mcp:tool note_delete output cards` | only-poc | array, null of object |  | planned | M-23 |

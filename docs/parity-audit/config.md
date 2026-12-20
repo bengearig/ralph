@@ -34,12 +34,12 @@ The inventory lists every leaf key with its type and default; an array is one ke
 | `config:loop.commit_card_trailer` | only-poc | boolean false |  | planned | M-23 |
 | `config:pr.base_branch` | only-poc | string "main" |  | dropped | D-52 |
 | `config:pr.provider default` | changed | "bitbucket_cloud" | "" | renamed | D-52 |
-| `config:steps.articulate.harness` | only-poc | string "" |  | gap |  |
-| `config:steps.articulate.model` | only-poc | string "" |  | gap |  |
-| `config:steps.pr.harness` | only-poc | string "" |  | gap |  |
-| `config:steps.pr.model` | only-poc | string "" |  | gap |  |
-| `config:steps.receive.harness` | only-poc | string "" |  | gap |  |
-| `config:steps.receive.model` | only-poc | string "" |  | gap |  |
+| `config:steps.articulate.harness` | only-poc | string "" |  | gap | T-185 |
+| `config:steps.articulate.model` | only-poc | string "" |  | gap | T-185 |
+| `config:steps.pr.harness` | only-poc | string "" |  | gap | T-185 |
+| `config:steps.pr.model` | only-poc | string "" |  | gap | T-185 |
+| `config:steps.receive.harness` | only-poc | string "" |  | gap | T-185 |
+| `config:steps.receive.model` | only-poc | string "" |  | gap | T-185 |
 | `config:task_manager.card_kinds` | only-poc | array [ "initiative", "milestone" ] |  | planned | M-23 |
 | `config:task_manager.jira.assign_on_start` | only-poc | boolean false |  | planned | M-24 |
 | `config:task_manager.jira.base_url` | only-poc | string "" |  | planned | M-23 |
@@ -73,8 +73,8 @@ Read from `internal/config/config.go` (`Validate` and `PRConfig.validate`) in th
 | `config-validate:embeddings.chunk.max_chars` | changed | at least 1 | at least 100 | added |  |
 | `config-validate:loop.stall_threshold` | changed | at least 1 | at least 0; 0 turns the stall check off | added |  |
 | `config-validate:storage.path` | changed | must not be blank | may be empty; the database is then `<project>/.ralph/ralph.db` | added |  |
-| `config-validate:harness.default` | changed | one of the registered harnesses (`claude_code`) | must not be blank; an unknown name fails only when a step is resolved | gap |  |
-| `config-validate:steps.loop.harness` | changed | when set, one of the registered harnesses, checked at load | not checked at load; an unknown name fails when the step is resolved | gap |  |
+| `config-validate:harness.default` | changed | one of the registered harnesses (`claude_code`) | must not be blank; an unknown name fails only when a step is resolved | gap | T-186 |
+| `config-validate:steps.loop.harness` | changed | when set, one of the registered harnesses, checked at load | not checked at load; an unknown name fails when the step is resolved | gap | T-186 |
 | `config-validate:pr.provider` | changed | always one of `bitbucket_cloud`, `github` | empty is accepted; an empty or unknown value is an error when a pull request is opened | renamed | D-52 |
 | `config-validate:pr.github.owner` | changed | required when the provider is `github` | `owner` and `repo` both set or both empty; empty falls back to the remote URL | renamed | D-52 |
 | `config-validate:pr.github.repo` | changed | required when the provider is `github` | `owner` and `repo` both set or both empty; empty falls back to the remote URL | renamed | D-52 |
@@ -131,9 +131,9 @@ env -i HOME="$T/h" "PATH=$PATH" RALPH_LOOP__MAX_ITERATIONS=7 RALPH_PR__DRAFT=fal
 | `config-env:RALPH_PR__STALE_BASE` | only-poc | sets `pr.stale_base` | ignored; use `RALPH_GIT__STALE_BASE` | renamed | D-52 |
 | `config-env:RALPH_PR__BASE_BRANCH` | only-poc | sets `pr.base_branch` | ignored; there is no base branch setting | dropped | D-52 |
 | `config-env:RALPH_UI__PROGRESS` | only-poc | sets `ui.progress` | ignored | planned | T-82 |
-| `config-env:RALPH_STEPS__RECEIVE__*` | only-poc | `RALPH_STEPS__RECEIVE__HARNESS` and `__MODEL` set the step override | ignored | gap |  |
-| `config-env:RALPH_STEPS__ARTICULATE__*` | only-poc | `RALPH_STEPS__ARTICULATE__HARNESS` and `__MODEL` set the step override | ignored | gap |  |
-| `config-env:RALPH_STEPS__PR__*` | only-poc | `RALPH_STEPS__PR__HARNESS` and `__MODEL` set the step override | ignored | gap |  |
+| `config-env:RALPH_STEPS__RECEIVE__*` | only-poc | `RALPH_STEPS__RECEIVE__HARNESS` and `__MODEL` set the step override | ignored | gap | T-185 |
+| `config-env:RALPH_STEPS__ARTICULATE__*` | only-poc | `RALPH_STEPS__ARTICULATE__HARNESS` and `__MODEL` set the step override | ignored | gap | T-185 |
+| `config-env:RALPH_STEPS__PR__*` | only-poc | `RALPH_STEPS__PR__HARNESS` and `__MODEL` set the step override | ignored | gap | T-185 |
 | `config-env:RALPH_TASK_MANAGER__*` | only-poc | every `task_manager.*` key has a variable (for example `RALPH_TASK_MANAGER__PROVIDER=jira`) | ignored | planned | M-23 |
 
 ## Layers and file locations

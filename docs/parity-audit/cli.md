@@ -17,20 +17,20 @@ Statuses follow the decision 'Parity audit conventions' (D-54): planned (a miles
 | `cli:cards id` | only-poc | Shows the store identifier and where it comes from. |  | planned | M-24 |
 | `cli:cards reconcile` | only-poc | Finds open Jira cards carrying all of the configured labels whose ralph resource |  | planned | M-24 |
 | `cli:cards sync` | only-poc | Creates task manager cards (for example Jira issues) for work that has none and |  | planned | M-24 |
-| `cli:config steps` | only-poc | Show the effective harness and model for each step |  | gap |  |
-| `cli:config validate` | only-poc | Load and validate the configuration |  | gap |  |
+| `cli:config steps` | only-poc | Show the effective harness and model for each step |  | gap | T-180 |
+| `cli:config validate` | only-poc | Load and validate the configuration |  | gap | T-180 |
 | `cli:doc create --body-file` | only-new |  | --body-file string | added |  |
-| `cli:doc create --file` | only-poc | --file string |  | gap |  |
-| `cli:doc create --title` | only-poc | --title string |  | gap |  |
-| `cli:doc create args` | changed |  | <title> | gap |  |
+| `cli:doc create --file` | only-poc | --file string |  | gap | T-181 |
+| `cli:doc create --title` | only-poc | --title string |  | gap | T-181 |
+| `cli:doc create args` | changed |  | <title> | gap | T-181 |
 | `cli:doc delete --force` | only-new |  | --force bool | added |  |
 | `cli:doc update --body-file` | only-new |  | --body-file string | added |  |
-| `cli:doc update --file` | only-poc | --file string |  | gap |  |
+| `cli:doc update --file` | only-poc | --file string |  | gap | T-181 |
 | `cli:init --ralph-command type` | changed | ralph mcp | string | added |  |
 | `cli:initiative create --parent-card` | only-poc | --parent-card string |  | planned | M-24 |
 | `cli:initiative create --sprint` | only-poc | --sprint string |  | planned | M-24 |
-| `cli:initiative create --title` | only-poc | --title string |  | gap |  |
-| `cli:initiative create args` | changed |  | <title> | gap |  |
+| `cli:initiative create --title` | only-poc | --title string |  | gap | T-182 |
+| `cli:initiative create args` | changed |  | <title> | gap | T-182 |
 | `cli:initiative list --interval` | only-poc | --interval duration (default 1s) |  | planned | T-171 |
 | `cli:initiative list --watch` | only-poc | -w, --watch bool |  | planned | T-171 |
 | `cli:initiative update --parent-card` | only-poc | --parent-card string |  | planned | M-24 |
@@ -38,9 +38,9 @@ Statuses follow the decision 'Parity audit conventions' (D-54): planned (a miles
 | `cli:initiative watch` | only-poc | Watch an initiative and its progress live. |  | renamed | D-55 |
 | `cli:loop --merge` | only-poc | --merge bool |  | renamed | D-51 |
 | `cli:loop exit-codes` | changed | Exit codes: 0 when the milestone is done, 3 when tasks need a person (BLOCKED, PROPOSED, or the iteration limit), 1 on errors. An interrupted run leaves its task IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts to .ralph/runs/. | Exit codes: 0 when the milestone is done, 3 when a person is needed (BLOCKED or PROPOSED tasks, the iteration limit, an unmerged dependency or a stale base), 1 on errors, 130 when interrupted. An interrupted run leaves its task IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts to .ralph-next/runs/. | added |  |
-| `cli:milestone create --initiative` | only-poc | --initiative string |  | gap |  |
-| `cli:milestone create --title` | only-poc | --title string |  | gap |  |
-| `cli:milestone create args` | changed |  | <initiative> <title> | gap |  |
+| `cli:milestone create --initiative` | only-poc | --initiative string |  | gap | T-182 |
+| `cli:milestone create --title` | only-poc | --title string |  | gap | T-182 |
+| `cli:milestone create args` | changed |  | <initiative> <title> | gap | T-182 |
 | `cli:milestone list --interval` | only-poc | --interval duration (default 1s) |  | planned | T-171 |
 | `cli:milestone list --watch` | only-poc | -w, --watch bool |  | planned | T-171 |
 | `cli:milestone watch` | only-poc | Watch a milestone and its tasks live. |  | renamed | D-55 |
@@ -57,13 +57,13 @@ Statuses follow the decision 'Parity audit conventions' (D-54): planned (a miles
 | `cli:project show` | only-new |  | Show the project and its repositories | added |  |
 | `cli:status --interval` | only-poc | --interval duration (default 1s) |  | planned | T-171 |
 | `cli:status --watch` | only-poc | -w, --watch bool |  | planned | T-171 |
-| `cli:task create --milestone` | only-poc | --milestone string |  | gap |  |
-| `cli:task create --title` | only-poc | --title string |  | gap |  |
-| `cli:task create args` | changed |  | <milestone> <title> | gap |  |
+| `cli:task create --milestone` | only-poc | --milestone string |  | gap | T-182 |
+| `cli:task create --title` | only-poc | --title string |  | gap | T-182 |
+| `cli:task create args` | changed |  | <milestone> <title> | gap | T-182 |
 | `cli:task list --interval` | only-poc | --interval duration (default 1s) |  | planned | T-171 |
 | `cli:task list --watch` | only-poc | -w, --watch bool |  | planned | T-171 |
-| `cli:task next --milestone` | only-poc | --milestone string |  | gap |  |
-| `cli:task next args` | changed |  | <milestone> | gap |  |
+| `cli:task next --milestone` | only-poc | --milestone string |  | gap | T-182 |
+| `cli:task next args` | changed |  | <milestone> | gap | T-182 |
 | `cli:task watch` | only-poc | Watch a task and its notes live. |  | renamed | D-55 |
 
 ## Notes
