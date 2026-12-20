@@ -1,0 +1,266 @@
+// Package cards makes a task tracker card match its resource from the events
+// the processor delivers.
+package cards
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
+)
+
+// NotifierName is the consumer name of the card notifier.
+const NotifierName = "cards"
+
+// staleClaim is how long a claim on a card being created is respected.
+const staleClaim = 5 * time.Minute
+
+// Source reads a resource as it is now and builds its card request.
+type Source interface {
+	CardRequest(ctx context.Context, kind domain.Kind, id int64) (service.CardSource, error)
+}
+
+// Notifier makes the card of an event's resource match the resource.
+type Notifier struct {
+	Store store.Store
+	// Source builds card requests; the service satisfies it.
+	Source Source
+	// ProviderName keys the card records, such as jira.
+	ProviderName string
+	// Provider builds and validates the task manager provider. It is called
+	// on the first event that needs the provider and again after a failure.
+	Provider func() (taskmanager.Provider, error)
+	Config   config.TaskManagerConfig
+	Now      func() time.Time
+
+	built *builtProvider
+}
+
+type builtProvider struct {
+	mu sync.Mutex
+	p  taskmanager.Provider
+}
+
+var _ notifier.Notifier = (*Notifier)(nil)
+
+// New returns a Notifier, defaulting Now to the current time in UTC.
+func New(n Notifier) (*Notifier, error) {
+	switch {
+	case n.Store == nil:
+		return nil, fmt.Errorf("%w: card notifier needs a store", domain.ErrInvalid)
+	case n.Source == nil:
+		return nil, fmt.Errorf("%w: card notifier needs a source", domain.ErrInvalid)
+	case n.ProviderName == "":
+		return nil, fmt.Errorf("%w: card notifier needs a provider name", domain.ErrInvalid)
+	case n.Provider == nil:
+		return nil, fmt.Errorf("%w: card notifier needs a provider function", domain.ErrInvalid)
+	}
+	if n.Now == nil {
+		n.Now = func() time.Time { return time.Now().UTC() }
+	}
+	n.built = &builtProvider{}
+	return &n, nil
+}
+
+// Name returns the consumer name.
+func (n *Notifier) Name() string { return NotifierName }
+
+// Types lists the events that can change a card.
+func (n *Notifier) Types() []event.Type {
+	return []event.Type{
+		event.InitiativeCreated, event.InitiativeUpdated,
+		event.MilestoneCreated, event.MilestoneUpdated, event.MilestoneStatusChanged,
+		event.TaskCreated, event.TaskUpdated, event.TaskStatusChanged,
+		event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted,
+	}
+}
+
+// Notify makes the card of e's resource match the resource as it is now. It
+// never applies the event's payload.
+func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
+	kind := e.Type.Kind()
+	listed := n.Config.HasCardKind(string(kind))
+	switch e.Type {
+	case event.InitiativeCreated, event.MilestoneCreated, event.TaskCreated:
+		if !listed {
+			return nil
+		}
+	case event.InitiativeUpdated, event.MilestoneUpdated, event.MilestoneStatusChanged,
+		event.TaskUpdated, event.TaskStatusChanged:
+		rec, err := n.Store.GetCard(ctx, kind, e.ResourceID, n.ProviderName)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return nil
+		case err != nil:
+			return fmt.Errorf("get card record of %s: %w", domain.FormatID(kind, e.ResourceID), err)
+		case rec.Key == "" && !listed:
+			return nil
+		}
+	default:
+		return nil
+	}
+	_, err := n.ensure(ctx, kind, e.ResourceID)
+	return err
+}
+
+// provider returns the provider, building it when it is not built yet.
+func (n *Notifier) provider() (taskmanager.Provider, error) {
+	n.built.mu.Lock()
+	defer n.built.mu.Unlock()
+	if n.built.p != nil {
+		return n.built.p, nil
+	}
+	p, err := n.Provider()
+	if err != nil {
+		return nil, fmt.Errorf("task manager provider %s: %w", n.ProviderName, err)
+	}
+	if p == nil {
+		return nil, fmt.Errorf("task manager provider %s: none was built", n.ProviderName)
+	}
+	n.built.p = p
+	return p, nil
+}
+
+// ensure makes the card of the resource match it and returns the card's key,
+// which is empty when the resource no longer exists.
+func (n *Notifier) ensure(ctx context.Context, kind domain.Kind, id int64) (string, error) {
+	src, err := n.Source.CardRequest(ctx, kind, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("build card request for %s: %w", domain.FormatID(kind, id), err)
+	}
+	req := src.Request
+	if src.Parent != nil {
+		if req.ParentKey, err = n.parentKey(ctx, *src.Parent, req.ID); err != nil {
+			return "", err
+		}
+	}
+	rec, err := n.Store.GetCard(ctx, kind, id, n.ProviderName)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		rec = taskmanager.Record{Kind: kind, EntityID: id, Provider: n.ProviderName}
+	case err != nil:
+		return "", fmt.Errorf("get card record of %s: %w", req.ID, err)
+	}
+	hash := req.Hash()
+	switch rec.Pending(hash) {
+	case taskmanager.PendingNone:
+		return rec.Key, nil
+	case taskmanager.PendingCreate:
+		return n.create(ctx, rec, req, hash)
+	default:
+		return rec.Key, n.update(ctx, rec, req, hash)
+	}
+}
+
+// parentKey finds the key of the parent's card, creating the card first when
+// its kind is listed.
+func (n *Notifier) parentKey(ctx context.Context, parent service.CardParent, childID string) (string, error) {
+	parentID := domain.FormatID(parent.Kind, parent.ID)
+	rec, err := n.Store.GetCard(ctx, parent.Kind, parent.ID, n.ProviderName)
+	switch {
+	case err == nil && rec.Key != "":
+		return rec.Key, nil
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return "", fmt.Errorf("get card record of %s: %w", parentID, err)
+	}
+	if !n.Config.HasCardKind(string(parent.Kind)) {
+		return "", fmt.Errorf("card for %s needs the card of its parent %s: add %s to task_manager.card_kinds", childID, parentID, parent.Kind)
+	}
+	key, err := n.ensure(ctx, parent.Kind, parent.ID)
+	if err != nil {
+		return "", fmt.Errorf("parent card %s: %w", parentID, err)
+	}
+	if key == "" {
+		return "", fmt.Errorf("parent card %s: the resource no longer exists", parentID)
+	}
+	return key, nil
+}
+
+func (n *Notifier) create(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string) (string, error) {
+	p, err := n.provider()
+	if err != nil {
+		return "", err
+	}
+	now := n.Now()
+	// A recorded failure means no process is creating the card, so the
+	// claim is not held against the retry.
+	stale := staleClaim
+	if rec.LastError != "" {
+		stale = 0
+	}
+	claimed, err := n.Store.ClaimCard(ctx, rec.Kind, rec.EntityID, n.ProviderName, now, stale)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("claim card for %s: %w", req.ID, err)
+	case !claimed:
+		return "", fmt.Errorf("card for %s is being created by another process", req.ID)
+	}
+	card, err := p.Create(ctx, req)
+	if err != nil {
+		err = fmt.Errorf("create card for %s: %w", req.ID, err)
+		return "", n.fail(ctx, taskmanager.Record{Kind: rec.Kind, EntityID: rec.EntityID, Provider: n.ProviderName}, now, err)
+	}
+	rec = taskmanager.Record{
+		Kind: rec.Kind, EntityID: rec.EntityID, Provider: n.ProviderName,
+		Key: card.Key, URL: card.URL, AttemptedAt: now,
+	}
+	if err := n.Store.SaveCard(ctx, rec); err != nil {
+		return card.Key, fmt.Errorf("save card record of %s (card %s was created): %w", req.ID, card.Key, err)
+	}
+	if err := n.finish(ctx, p, rec, req, hash); err != nil {
+		return card.Key, err
+	}
+	return card.Key, nil
+}
+
+func (n *Notifier) update(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string) error {
+	p, err := n.provider()
+	if err != nil {
+		return err
+	}
+	now := n.Now()
+	if err := p.Update(ctx, rec.Key, req); err != nil {
+		return n.fail(ctx, rec, now, fmt.Errorf("update card %s for %s: %w", rec.Key, req.ID, err))
+	}
+	return n.finish(ctx, p, rec, req, hash)
+}
+
+// finish moves the card to the request's status and records the content as
+// synced. A failed move leaves the hash alone, so the next event retries.
+func (n *Notifier) finish(ctx context.Context, p taskmanager.Provider, rec taskmanager.Record, req taskmanager.CardRequest, hash string) error {
+	if req.Status != "" {
+		if err := p.SetStatus(ctx, rec.Key, req.Status); err != nil {
+			return n.fail(ctx, rec, n.Now(), fmt.Errorf("set status of card %s for %s: %w", rec.Key, req.ID, err))
+		}
+	}
+	rec.ContentHash = hash
+	rec.SyncedAt = n.Now()
+	rec.LastError = ""
+	if err := n.Store.SaveCard(ctx, rec); err != nil {
+		return fmt.Errorf("save card record of %s: %w", req.ID, err)
+	}
+	return nil
+}
+
+// fail records cause on the card record and returns it, joined with any
+// failure to record it.
+func (n *Notifier) fail(ctx context.Context, rec taskmanager.Record, at time.Time, cause error) error {
+	rec.LastError = cause.Error()
+	rec.AttemptedAt = at
+	if err := n.Store.SaveCard(ctx, rec); err != nil {
+		return errors.Join(cause, fmt.Errorf("save card record: %w", err))
+	}
+	return cause
+}

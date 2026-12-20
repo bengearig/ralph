@@ -16,6 +16,7 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 )
@@ -53,6 +54,8 @@ type builder struct {
 	notifiers []notifier.Notifier
 	// sender replaces the webhook sender; nil means the default.
 	sender *webhook.Sender
+	// cardProvider replaces the task manager provider's builder; nil means the default.
+	cardProvider func() (taskmanager.Provider, error)
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
