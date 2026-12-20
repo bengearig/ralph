@@ -1,6 +1,6 @@
 # Parity audit
 
-Compares the proof of concept (PoC) with the new build and records every difference, as decided in 'Parity audit conventions' (D-54). The audit covers the CLI commands and flags ([cli.md](cli.md)); the other areas are added by later audit tasks.
+Compares the proof of concept (PoC) with the new build and records every difference, as decided in 'Parity audit conventions' (D-54). The audit covers the CLI commands and flags ([cli.md](cli.md)) and the JSON output shapes ([json.md](json.md)); the other areas are added by later audit tasks.
 
 ## Versions compared
 
