@@ -172,8 +172,8 @@ func TestDriftToolsListed(t *testing.T) {
 	if !strings.Contains(reconcile.Description, "approval") {
 		t.Errorf("milestone_reconcile description lacks approval: %q", reconcile.Description)
 	}
-	if !strings.Contains(drifted.Description+reconcile.Description, "/ralph-next:reconcile") {
-		t.Error("no description names /ralph-next:reconcile")
+	if !strings.Contains(drifted.Description+reconcile.Description, "/ralph:reconcile") {
+		t.Error("no description names /ralph:reconcile")
 	}
 	word := regexp.MustCompile(`(?i)\bdrift\b`)
 	for _, name := range []string{"initiative_list", "initiative_get", "milestone_list", "milestone_get", "milestone_create", "milestone_update", "milestone_delete"} {

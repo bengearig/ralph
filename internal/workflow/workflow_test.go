@@ -160,7 +160,7 @@ func TestNeutralRendering(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", w.Name, err)
 		}
-		for _, bad := range []string{"EnterPlanMode", "ExitPlanMode", "$ARGUMENTS", "/ralph-next:", "slash command"} {
+		for _, bad := range []string{"EnterPlanMode", "ExitPlanMode", "$ARGUMENTS", "/ralph:", "slash command"} {
 			if strings.Contains(out, bad) {
 				t.Errorf("%s: neutral rendering contains %q", w.Name, bad)
 			}
@@ -195,7 +195,7 @@ func TestNeutralRendering(t *testing.T) {
 func TestNamesComeFromConstants(t *testing.T) {
 	t.Parallel()
 	forbidden := []string{
-		"mcp__ralph__", "/ralph:", "parent_card", "Jira", "sprint", "Sprint",
+		"parent_card", "Jira", "sprint", "Sprint",
 	}
 	for _, w := range List() {
 		for target, out := range bothTargets(t, w.Name) {
@@ -207,16 +207,16 @@ func TestNamesComeFromConstants(t *testing.T) {
 		}
 	}
 	for target, out := range bothTargets(t, "search") {
-		if !strings.Contains(out, "`ralph-next index`") {
+		if !strings.Contains(out, "`ralph index`") {
 			t.Errorf("search %s: lacks the binary name", target)
 		}
 	}
 	for target, out := range bothTargets(t, "status") {
-		if !strings.Contains(out, "`ralph-next` MCP tools") || !strings.Contains(out, "ralph-next loop --milestone") {
+		if !strings.Contains(out, "`ralph` MCP tools") || !strings.Contains(out, "ralph loop --milestone") {
 			t.Errorf("status %s: lacks the server or binary name", target)
 		}
 	}
-	if out := bothTargets(t, "status")["claude_code"]; !strings.Contains(out, "`/ralph-next:articulate`") {
+	if out := bothTargets(t, "status")["claude_code"]; !strings.Contains(out, "`/ralph:articulate`") {
 		t.Error("status claude_code: lacks the command namespace")
 	}
 }
@@ -225,7 +225,7 @@ func TestSearchWorkflowHasNoFallback(t *testing.T) {
 	t.Parallel()
 	for target, out := range bothTargets(t, "search") {
 		flat := strings.Join(strings.Fields(out), " ")
-		for _, want := range []string{"search fails with a clear error", "ralph-next index", "embeddings.provider", "keyword-only"} {
+		for _, want := range []string{"search fails with a clear error", "ralph index", "embeddings.provider", "keyword-only"} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s: lacks %q", target, want)
 			}
@@ -296,7 +296,7 @@ func TestImportWorkflowTrackerSection(t *testing.T) {
 func TestImportWorkflowUsesNames(t *testing.T) {
 	t.Parallel()
 	for name, out := range bothTargets(t, "import") {
-		if !strings.Contains(out, "ralph-next") {
+		if !strings.Contains(out, "ralph") {
 			t.Errorf("%s: lacks the server or binary name", name)
 		}
 		for _, bad := range []string{"mcp__ralph__", "/ralph:", "parent_card"} {
@@ -331,7 +331,7 @@ func TestReconcileWorkflowContent(t *testing.T) {
 	for name, out := range bothTargets(t, "reconcile") {
 		for _, want := range []string{
 			"milestone_drift", "milestone_reconcile", "milestone_get", "task_get", "accept", "reopen", "approval",
-			"branch_missing", "unrecorded", "diverged", "ahead", "ralph-next milestone reconcile",
+			"branch_missing", "unrecorded", "diverged", "ahead", "ralph milestone reconcile",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s rendering lacks %q", name, want)

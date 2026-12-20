@@ -8,7 +8,7 @@ Arguments:
 
 (none given)
 
-Do the following, using the `ralph-next` MCP tools:
+Do the following, using the `ralph` MCP tools:
 
 1. If the arguments above are empty, ask the user to paste or dictate the instructions, and wait. If they are only an
    initiative ID (such as `I-1`), follow **Revising an initiative** below instead. Otherwise they are new instructions.

@@ -1,7 +1,7 @@
 # Installing and updating
 
-ralph-next is installed from a GitHub release with a script, and an installed copy updates itself with
-`ralph-next update`. The release assets the scripts download are described in [Releasing](releasing.md).
+ralph is installed from a GitHub release with a script, and an installed copy updates itself with
+`ralph update`. The release assets the scripts download are described in [Releasing](releasing.md).
 
 ## Install scripts
 
@@ -29,11 +29,11 @@ irm https://raw.githubusercontent.com/bengearig/ralph/main/scripts/install.ps1 |
    archive, they stop and install nothing.
 4. Unpack the single binary, write it next to its destination under a temporary name, and move it into place, so an
    existing binary is replaced in one step and a failure leaves it alone.
-5. Print where ralph-next was installed, and a PATH line if the directory is not on `PATH`.
+5. Print where ralph was installed, and a PATH line if the directory is not on `PATH`.
 
 They never edit shell profiles or the Windows registry. When the install directory is not on `PATH`, they print the
 line to add (`export PATH=...`, `fish_add_path` for fish, or a user-scope `PATH` command for PowerShell) and leave the
-change to you. When another `ralph-next` comes first on `PATH`, the shell script says which one.
+change to you. When another `ralph` comes first on `PATH`, the shell script says which one.
 
 ### Options and environment variables
 
@@ -64,7 +64,7 @@ Or download the script and run it with the parameters:
 
 ```powershell
 irm https://raw.githubusercontent.com/bengearig/ralph/main/scripts/install.ps1 -OutFile install.ps1
-./install.ps1 -Version v1.2.3 -InstallDir C:\tools\ralph-next
+./install.ps1 -Version v1.2.3 -InstallDir C:\tools\ralph
 ```
 
 ### Default directories
@@ -72,7 +72,7 @@ irm https://raw.githubusercontent.com/bengearig/ralph/main/scripts/install.ps1 -
 | System | Directory |
 |---|---|
 | Linux and macOS | `$HOME/.local/bin` |
-| Windows | `%LOCALAPPDATA%\Programs\ralph-next` |
+| Windows | `%LOCALAPPDATA%\Programs\ralph` |
 
 The directory is created when it is missing.
 
@@ -98,19 +98,19 @@ The same options work for an older release.
 
 ### Uninstalling
 
-Remove the binary: `rm ~/.local/bin/ralph-next` on Linux and macOS, or delete `ralph-next.exe` from the install directory on
+Remove the binary: `rm ~/.local/bin/ralph` on Linux and macOS, or delete `ralph.exe` from the install directory on
 Windows. The scripts changed nothing else, so there is nothing more to undo. A project's ralph data and its
 integration files are separate and stay.
 
-## Updating with `ralph-next update`
+## Updating with `ralph update`
 
-`ralph-next update` finds the newest stable release through the GitHub API, downloads the archive for the running platform and
+`ralph update` finds the newest stable release through the GitHub API, downloads the archive for the running platform and
 `checksums.txt`, verifies the archive's SHA-256, and replaces the running program in place. It prompts for nothing. It
-works outside a ralph-next project: it opens no store and reads no project configuration.
+works outside a ralph project: it opens no store and reads no project configuration.
 
 ```
 Usage:
-  ralph-next update [flags]
+  ralph update [flags]
 
 Flags:
       --check            report the latest version without installing
@@ -131,29 +131,29 @@ The global flags, such as `--json`, apply as for any command.
 
 ### Output
 
-An update prints the change, the installed path, the changelog, and a reminder about `ralph-next init`. The changelog is a
+An update prints the change, the installed path, the changelog, and a reminder about `ralph init`. The changelog is a
 block per version, oldest first, with one line per milestone ([What the update includes](#what-the-update-includes)):
 
 ```
-$ ralph-next update
-updating ralph-next v1.2.3 -> v1.3.0
-installed /home/me/.local/bin/ralph-next
+$ ralph update
+updating ralph v1.2.3 -> v1.3.0
+installed /home/me/.local/bin/ralph
 
 v1.2.4
   - [PROJ-41] M-12: Fix the watch redraw
 v1.3.0
-  - [PROJ-44] M-13: Add a changelog to ralph-next update
+  - [PROJ-44] M-13: Add a changelog to ralph update
   - [PROJ-47] M-14: Report progress on standard error
 
-projects refresh their integration files with ralph-next init
+projects refresh their integration files with ralph init
 ```
 
 Installing an older release with `--version` says `downgrading` in place of `updating`. When the running version is
-already the target, `ralph-next update` says so and changes nothing:
+already the target, `ralph update` says so and changes nothing:
 
 ```
-$ ralph-next update
-ralph-next v1.3.0 is already the latest version
+$ ralph update
+ralph v1.3.0 is already the latest version
 ```
 
 When the running version is newer than the latest stable release, as with a pre-release ahead of stable, it says so and
@@ -162,15 +162,15 @@ changes nothing, unless `--version` names a tag.
 `--check` reports and never installs, and exits `0` however the comparison comes out:
 
 ```
-$ ralph-next update --check
-ralph-next v1.2.3
+$ ralph update --check
+ralph v1.2.3
 latest v1.3.0
 an update is available
 
 v1.2.4
   - [PROJ-41] M-12: Fix the watch redraw
 v1.3.0
-  - [PROJ-44] M-13: Add a changelog to ralph-next update
+  - [PROJ-44] M-13: Add a changelog to ralph update
   - [PROJ-47] M-14: Report progress on standard error
 ```
 
@@ -180,15 +180,15 @@ With `--json`, `--check` prints the running version, the latest version, whether
 running build is a release build, plus the `changelog` when an update is available:
 
 ```
-$ ralph-next update --check --json
-{"current":"v1.2.3","latest":"v1.3.0","update_available":true,"release_build":true,"changelog":[{"tag":"v1.2.4","lines":["[PROJ-41] M-12: Fix the watch redraw"]},{"tag":"v1.3.0","lines":["[PROJ-44] M-13: Add a changelog to ralph-next update","[PROJ-47] M-14: Report progress on standard error"]}]}
+$ ralph update --check --json
+{"current":"v1.2.3","latest":"v1.3.0","update_available":true,"release_build":true,"changelog":[{"tag":"v1.2.4","lines":["[PROJ-41] M-12: Fix the watch redraw"]},{"tag":"v1.3.0","lines":["[PROJ-44] M-13: Add a changelog to ralph update","[PROJ-47] M-14: Report progress on standard error"]}]}
 ```
 
 An update with `--json` prints the previous version, the installed version, the path, and the `changelog`:
 
 ```
-$ ralph-next update --json
-{"previous":"v1.2.3","installed":"v1.3.0","path":"/home/me/.local/bin/ralph-next","changelog":[{"tag":"v1.2.4","lines":["[PROJ-41] M-12: Fix the watch redraw"]},{"tag":"v1.3.0","lines":["[PROJ-44] M-13: Add a changelog to ralph-next update","[PROJ-47] M-14: Report progress on standard error"]}]}
+$ ralph update --json
+{"previous":"v1.2.3","installed":"v1.3.0","path":"/home/me/.local/bin/ralph","changelog":[{"tag":"v1.2.4","lines":["[PROJ-41] M-12: Fix the watch redraw"]},{"tag":"v1.3.0","lines":["[PROJ-44] M-13: Add a changelog to ralph update","[PROJ-47] M-14: Report progress on standard error"]}]}
 ```
 
 `changelog` is an array with one `{"tag", "lines"}` object per version, oldest first, and is left out when there is
@@ -196,21 +196,21 @@ no changelog to show. When the notes could not be read, `changelog_error` holds 
 left out:
 
 ```
-$ ralph-next update --json
-{"previous":"v1.2.3","installed":"v1.3.0","path":"/home/me/.local/bin/ralph-next","changelog_error":"GitHub returned 403 Forbidden"}
+$ ralph update --json
+{"previous":"v1.2.3","installed":"v1.3.0","path":"/home/me/.local/bin/ralph","changelog_error":"GitHub returned 403 Forbidden"}
 ```
 
 ### What the update includes
 
 The changelog is read from the release notes GitHub publishes with each release. Those notes list one line per merged
-pull request, and ralph-next opens one pull request per milestone, so each line is a milestone's title as published.
+pull request, and ralph opens one pull request per milestone, so each line is a milestone's title as published.
 
 - It lists every release between the running one and the new one, oldest first.
 - Lines are shown as published, card keys and milestone IDs included. Author handles, pull request links, the
   new-contributors section, and the full-changelog link are left out.
 - A release with no recognisable lines shows `no release notes`.
 - It appears after the install, and on `--check` when an update is available. It does not appear for a downgrade, a
-  reinstall, or when ralph-next is already current.
+  reinstall, or when ralph is already current.
 - A build that is not a release build, replaced with `--force`, shows only the new release's notes.
 - Only the first page of releases GitHub returns is read, so a very old installed version shows the releases on that
   page.
@@ -221,7 +221,7 @@ pull request, and ralph-next opens one pull request per milestone, so each line 
 ### Database backups
 
 When a new release changes the database schema, the first command to open an existing database leaves a copy named
-`ralph.db.pre-<version>-<timestamp>.bak` next to it, which ralph-next never deletes.
+`ralph.db.pre-<version>-<timestamp>.bak` next to it, which ralph never deletes.
 
 ### When it refuses
 
@@ -229,14 +229,14 @@ Each of these ends with exit code `1` and a message saying what happened.
 
 | Situation | What to do |
 |---|---|
-| The running ralph-next is not a release build, such as one from `go install` or a local build, whose version is not a release tag. | Install a release with the install script. To replace the source build anyway, pass `--force`. |
-| The directory holding ralph-next is not writable. The message names the path. | Reinstall with the install script and `--dir` set to a directory you can write to, or run ralph-next with permission to write where it is installed. |
+| The running ralph is not a release build, such as one from `go install` or a local build, whose version is not a release tag. | Install a release with the install script. To replace the source build anyway, pass `--force`. |
+| The directory holding ralph is not writable. The message names the path. | Reinstall with the install script and `--dir` set to a directory you can write to, or run ralph with permission to write where it is installed. |
 | The checksum does not match, or `checksums.txt` has no line for the archive. Nothing is installed. | Try again later. If it persists, the release is damaged; report it rather than working around it. |
 | No release is found, or the release has no archive for this platform. | Check that a release exists. Install a specific one with `--version`, or with the install script. |
 | The network request fails, including a GitHub rate limit. | Retry later. |
 | `--version` and `--pre` are given together. | Use one of them. |
 
-`ralph-next update` never uses elevated privileges and never suggests `sudo`. It writes only to the directory that holds the
+`ralph update` never uses elevated privileges and never suggests `sudo`. It writes only to the directory that holds the
 running program, and it removes its temporary file when it fails or is interrupted with Ctrl-C.
 
 ### How the file is replaced
@@ -245,12 +245,12 @@ The new binary is written to a temporary file in the same directory as the runni
 and then renamed over it in one step. Symbolic links are resolved first, so the file they point to is replaced. Before
 downloading anything it checks that the directory is writable.
 
-Windows will not overwrite a running executable, so there the old file is renamed aside to `ralph-next.exe.old`, the new file
-is renamed into place, and the old file is put back if that fails. A leftover `ralph-next.exe.old` is removed at the start of
+Windows will not overwrite a running executable, so there the old file is renamed aside to `ralph.exe.old`, the new file
+is renamed into place, and the old file is put back if that fails. A leftover `ralph.exe.old` is removed at the start of
 the next update.
 
-### `ralph-next update` and `ralph-next init`
+### `ralph update` and `ralph init`
 
-They are different things. `ralph-next update` replaces the program itself. `ralph-next init` refreshes a project's integration
-files: the harness configuration, the slash commands, and the `CLAUDE.md` section. After an update, run `ralph-next init` in
-each project to pick up new integration files; `ralph-next update` does not touch any project.
+They are different things. `ralph update` replaces the program itself. `ralph init` refreshes a project's integration
+files: the harness configuration, the slash commands, and the `CLAUDE.md` section. After an update, run `ralph init` in
+each project to pick up new integration files; `ralph update` does not touch any project.

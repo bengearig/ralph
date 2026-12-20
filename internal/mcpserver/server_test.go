@@ -82,10 +82,10 @@ func TestServerInfoAndInstructions(t *testing.T) {
 	t.Parallel()
 	cs := connect(t, newTestService(t), "1.2.3", Options{})
 	init := cs.InitializeResult()
-	if init.ServerInfo.Name != "ralph-next" || init.ServerInfo.Version != "1.2.3" {
+	if init.ServerInfo.Name != "ralph" || init.ServerInfo.Version != "1.2.3" {
 		t.Errorf("server info = %+v", init.ServerInfo)
 	}
-	for _, want := range []string{"ralph-next", "workflows"} {
+	for _, want := range []string{"ralph", "workflows"} {
 		if !strings.Contains(init.Instructions, want) {
 			t.Errorf("instructions lack %q: %s", want, init.Instructions)
 		}

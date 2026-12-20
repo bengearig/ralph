@@ -92,9 +92,9 @@ func TestGitTreeHonorsIgnoreRules(t *testing.T) {
 	write(t, root, "docs/tracked.md", "tracked")
 	write(t, root, "docs/untracked.md", "untracked")
 	write(t, root, "docs/ignored.md", "ignored")
-	write(t, root, ".ralph-next/ralph.db", "db")
+	write(t, root, ".ralph/ralph.db", "db")
 	git(t, root, "add", ".gitignore", "docs/tracked.md")
-	git(t, root, "add", "-f", ".ralph-next/ralph.db")
+	git(t, root, "add", "-f", ".ralph/ralph.db")
 
 	files, skipped, warnings := collect(t, root, 1024, Input{Path: root, Dir: true})
 	want := []string{".gitignore", "docs/tracked.md", "docs/untracked.md"}
@@ -129,7 +129,7 @@ func TestNotAGitTreeWalksWithWarning(t *testing.T) {
 	write(t, root, "docs/a.md", "a")
 	write(t, root, "docs/sub/b.md", "b")
 	write(t, root, ".git/config", "x")
-	write(t, root, ".ralph-next/ralph.db", "x")
+	write(t, root, ".ralph/ralph.db", "x")
 	write(t, root, "docs/.git/x", "x")
 
 	files, skipped, warnings := collect(t, root, 1024, Input{Path: root, Dir: true}, Input{Path: filepath.Join(root, "docs"), Dir: true})
@@ -151,7 +151,7 @@ func TestExplicitFileSkipReasons(t *testing.T) {
 	write(t, root, "ok.md", "ok")
 	write(t, root, "docs/a.md", "a")
 	write(t, root, "real.md", "r")
-	write(t, root, ".ralph-next/notes.md", "n")
+	write(t, root, ".ralph/notes.md", "n")
 	write(t, root, "big.md", strings.Repeat("x", 11))
 	write(t, root, "nul.md", "a\x00b")
 	write(t, root, "latin1.md", "caf\xe9")
@@ -169,7 +169,7 @@ func TestExplicitFileSkipReasons(t *testing.T) {
 		Input{Path: at("alias.md")},
 		Input{Path: filepath.Join(root, "..", "other", "secret.md")},
 		Input{Path: at("link/secret.md")},
-		Input{Path: at(".ralph-next/notes.md")},
+		Input{Path: at(".ralph/notes.md")},
 		Input{Path: at("big.md")},
 		Input{Path: at("nul.md")},
 		Input{Path: at("latin1.md")},
@@ -182,15 +182,15 @@ func TestExplicitFileSkipReasons(t *testing.T) {
 		t.Errorf("warnings = %v", warnings)
 	}
 	want := map[string]string{
-		"missing.md":           "not found",
-		"docs":                 "is a directory; use --dir",
-		"ok.md":                "not a directory",
-		"alias.md":             "symlink",
-		".ralph-next/notes.md": "ralph or git internal file",
-		"big.md":               "too large (11 bytes, limit 10)",
-		"nul.md":               "not text (contains a NUL byte)",
-		"latin1.md":            "not text (invalid UTF-8)",
-		`back\slash.md`:        "unsupported path",
+		"missing.md":      "not found",
+		"docs":            "is a directory; use --dir",
+		"ok.md":           "not a directory",
+		"alias.md":        "symlink",
+		".ralph/notes.md": "ralph or git internal file",
+		"big.md":          "too large (11 bytes, limit 10)",
+		"nul.md":          "not text (contains a NUL byte)",
+		"latin1.md":       "not text (invalid UTF-8)",
+		`back\slash.md`:   "unsupported path",
 	}
 	got := reasons(skipped)
 	outside := 0

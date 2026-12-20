@@ -146,7 +146,7 @@ func TestReconcileAheadNeedsHuman(t *testing.T) {
 	out, err := e.needsHuman()
 	mustContain(t, out, "state:    ahead", "commits beyond the recorded head:", "  "+short(extra)+"  extra work",
 		"unattributed commits:")
-	if !strings.HasSuffix(err.Error(), "review the report, then run: ralph-next milestone reconcile M-1 --accept") {
+	if !strings.HasSuffix(err.Error(), "review the report, then run: ralph milestone reconcile M-1 --accept") {
 		t.Errorf("err = %q", err)
 	}
 }
@@ -213,7 +213,7 @@ func TestReconcileBranchRename(t *testing.T) {
 
 	out, err := e.needsHuman()
 	mustContain(t, out, "state:    branch_missing", "tip:      (branch does not exist locally)\n")
-	want := "run: ralph-next milestone reconcile M-1 --branch <name>"
+	want := "run: ralph milestone reconcile M-1 --branch <name>"
 	if !strings.HasSuffix(err.Error(), "; "+want) || strings.Contains(err.Error(), "restore it with") {
 		t.Errorf("err = %q", err)
 	}

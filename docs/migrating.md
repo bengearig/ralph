@@ -1,6 +1,6 @@
 # Migrating the proof of concept's plan
 
-`ralph-next migrate poc` copies the plan of a proof of concept (PoC) project into an empty ralph-next project, keeping
+`ralph migrate poc` copies the plan of a proof of concept (PoC) project into an empty ralph project, keeping
 every display ID, status, timestamp, note, document, milestone git record, pull request record and import record. It
 then proves the copy against the source. The design is recorded in the decision "PoC plan migration conventions" in
 ralph's store.
@@ -11,29 +11,29 @@ open it once with the PoC so it upgrades; a newer one is refused as unknown.
 ## Order of use
 
 1. Back up the PoC's `.ralph` directory.
-2. In a fresh project directory, run `ralph-next init`.
+2. In a fresh project directory, run `ralph init`.
 3. Check the source and the target without writing anything:
 
    ```sh
-   ralph-next migrate poc --from <PoC database file> --dry-run
+   ralph migrate poc --from <PoC database file> --dry-run
    ```
 
 4. Run the migration:
 
    ```sh
-   ralph-next migrate poc --from <PoC database file>
+   ralph migrate poc --from <PoC database file>
    ```
 
 5. Compare the source and the target again whenever you like:
 
    ```sh
-   ralph-next migrate verify --from <PoC database file>
+   ralph migrate verify --from <PoC database file>
    ```
 
 6. Build the search index, which the migration does not do:
 
    ```sh
-   ralph-next index --rebuild
+   ralph index --rebuild
    ```
 
 All three commands print the same report as text, or as JSON with the root `--json` flag. The source file is opened
@@ -59,7 +59,7 @@ Not migrated:
 
 - the configuration file; set it up by hand in the new project;
 - the loop's run logs and its lock file;
-- chunks and embeddings; run `ralph-next index --rebuild` afterwards, and search finds nothing until then.
+- chunks and embeddings; run `ralph index --rebuild` afterwards, and search finds nothing until then.
 
 ## Cards are not migrated
 
@@ -71,7 +71,7 @@ an error that lists what was found, so nothing is dropped silently. Nothing is w
 
 Nothing is merged and there is no `--force`. The target project must hold no initiatives, no documents and no import
 records; otherwise the command stops with an error that names what it found. To start over, remove the target database
-file and run `ralph-next init` again.
+file and run `ralph init` again.
 
 ## The report
 

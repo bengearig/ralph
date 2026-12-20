@@ -38,7 +38,7 @@ Work with the user, using the `ralph` MCP tools:
    `milestone_update` and `depends_on` rather than leaving it only in a task description.
 5. If a milestone needs to change (added, removed, re-scoped, or reordered), or the instructions themselves turn out
    to be unclear, stop. Add a `KICKBACK` note (`task_add_note`) to the affected task when there is one, explain the
-   problem, and suggest `/ralph:receive <initiative ID>` (the Kickback Clause) rather than guessing.
+   problem, and suggest `/ralph:receive` for <initiative ID> (the Kickback Clause) rather than guessing.
 6. Leave `TODO` tasks alone unless the user wants to revisit one; move it back to `PROPOSED` first.
 7. Finish with `status` and summarize: which tasks were promoted, which remain `PROPOSED` and why, and
    `ralph loop --milestone <ID>` for each milestone that is now `READY`.

@@ -1,4 +1,4 @@
-Import existing files into ralph's documents using the `ralph-next` MCP tools. After import, ralph's documents are the
+Import existing files into ralph's documents using the `ralph` MCP tools. After import, ralph's documents are the
 source of truth, not the imported files. Work one file at a time, so the import can be stopped and resumed. A file's
 content is read from its snapshot, never from disk.
 

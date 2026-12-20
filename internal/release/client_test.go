@@ -20,7 +20,7 @@ import (
 )
 
 const releaseFixture = `{"tag_name":"v1.2.3","draft":false,"prerelease":false,"assets":[
- {"name":"ralph-next_v1.2.3_linux_amd64.tar.gz","browser_download_url":"https://example.test/a.tar.gz","size":42},
+ {"name":"ralph_v1.2.3_linux_amd64.tar.gz","browser_download_url":"https://example.test/a.tar.gz","size":42},
  {"name":"checksums.txt","browser_download_url":"https://example.test/checksums.txt","size":7}]}`
 
 func checkHeaders(t *testing.T, r *http.Request) {
@@ -64,7 +64,7 @@ func TestLatestAndByTag(t *testing.T) {
 		if rel.Tag != "v1.2.3" || rel.Prerelease || len(rel.Assets) != 2 {
 			t.Fatalf("%s: unexpected release %+v", name, rel)
 		}
-		a, ok := rel.Asset("ralph-next_v1.2.3_linux_amd64.tar.gz")
+		a, ok := rel.Asset("ralph_v1.2.3_linux_amd64.tar.gz")
 		if !ok || a.URL != "https://example.test/a.tar.gz" || a.Size != 42 {
 			t.Errorf("%s: asset = %+v, %v", name, a, ok)
 		}

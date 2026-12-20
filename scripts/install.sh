@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-BINARY=ralph-next
+BINARY=ralph
 
 usage() {
 	cat <<EOF

@@ -1,4 +1,4 @@
-Search RALPH's store using the `ralph-next` MCP tools.
+Search RALPH's store using the `ralph` MCP tools.
 
 Query (may be empty): (none given)
 
@@ -11,6 +11,6 @@ Query (may be empty): (none given)
    relevant hits with a one-line summary each. If nothing relevant was found, say so plainly.
 5. Archived items are hidden from results unless asked for. If the user wants them, pass `include_archived`.
 6. When the embedding provider is unavailable, search fails with a clear error; tell the user, who can start the
-   provider or run `ralph-next index`. With `embeddings.provider` set to `none`, results are keyword-only.
+   provider or run `ralph index`. With `embeddings.provider` set to `none`, results are keyword-only.
 
 Do not change anything.

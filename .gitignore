@@ -2,7 +2,10 @@
 /.ralph/ralph.db*
 /.ralph/runs/
 /.ralph/loop.lock
-/.ralph-next/ralph.db*
+
+# cutover leftovers kept for rollback
+/.ralph-poc/
+/.ralph-rolled-back/
 
 # build output
 /bin/

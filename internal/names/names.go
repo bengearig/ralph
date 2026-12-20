@@ -3,9 +3,9 @@
 package names
 
 const (
-	Binary     = "ralph-next"
-	ProjectDir = ".ralph-next"
-	GlobalDir  = "ralph-next"
+	Binary     = "ralph"
+	ProjectDir = ".ralph"
+	GlobalDir  = "ralph"
 )
 
 const (

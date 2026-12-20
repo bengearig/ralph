@@ -92,7 +92,7 @@ func TestImportQueueText(t *testing.T) {
 	out := e.mustRun("import", "--dir", "docs")
 	want := "new (2):\n  docs/a.md\n  docs/b.md\n\n" +
 		"skipped (1):\n  docs/blob.bin: not text (contains a NUL byte)\n\n" +
-		"next: run /ralph-next:import (Claude Code) or the ralph-next MCP import prompt to integrate 2 queued file(s)\n"
+		"next: run /ralph:import (Claude Code) or the ralph MCP import prompt to integrate 2 queued file(s)\n"
 	if out != want {
 		t.Errorf("output = %q, want %q", out, want)
 	}

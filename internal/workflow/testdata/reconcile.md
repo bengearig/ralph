@@ -3,9 +3,9 @@ description: RALPH reconcile — explain a milestone's branch drift and resolve 
 argument-hint: "<milestone ID such as M-1>"
 ---
 
-Reconcile a milestone's branch drift using the `ralph-next` MCP tools. **Drift** means the milestone's branch no longer
+Reconcile a milestone's branch drift using the `ralph` MCP tools. **Drift** means the milestone's branch no longer
 matches what ralph recorded (its branch, base, head, and each `DONE` task's commit), typically after a rebase, squash,
-amend, reset, or rename. `ralph-next pr create` refuses a drifted milestone, and so does `ralph-next loop` in most states.
+amend, reset, or rename. `ralph pr create` refuses a drifted milestone, and so does `ralph loop` in most states.
 
 Milestone: $ARGUMENTS
 
@@ -13,7 +13,7 @@ Milestone: $ARGUMENTS
 2. Gather the facts with read-only tools, which work inside or outside plan mode: `milestone_get` for the milestone
    and its tasks, `milestone_drift` for the drift report, and `task_get` for any task whose details you need to judge its findings.
 3. If the report's `state` is `unchanged`, say that the branch is exactly as recorded and nothing needs reconciling,
-   suggest `ralph-next pr create --milestone <ID>`, and stop. Change nothing.
+   suggest `ralph pr create --milestone <ID>`, and stop. Change nothing.
 4. Otherwise explain the drift in plain language, starting with the `state`:
    - `ahead`: commits were added on top of the recorded head (`extra_commits`). Recorded work is intact, but nothing
      accounts for the extra commits yet.
@@ -54,15 +54,15 @@ Milestone: $ARGUMENTS
      mode, apply nothing: show the proposed actions and print the equivalent CLI command for the user to run.
    - Write the proposed actions as the plan: the branch, the tasks to reopen with the reason, and whether to accept.
      Include the equivalent command, for example
-     `ralph-next milestone reconcile <ID> --branch <name> --reopen T-3,T-4 --reason "<reason>" --accept`.
+     `ralph milestone reconcile <ID> --branch <name> --reopen T-3,T-4 --reason "<reason>" --accept`.
    - Call `ExitPlanMode` to request approval. If the user rejects the plan with feedback, revise the actions and
      present the plan again.
 7. After the plan is approved, call `milestone_reconcile` with exactly the approved actions (`branch`, `reopen`,
    `reason`, `accept`), and nothing else. If it returns an error, nothing was changed: explain the error, revise the
    proposal, and get approval again as in step 6. Otherwise summarize the `after` report: its state and each task's
    finding.
-8. Suggest the next step: `ralph-next pr create --milestone <ID>` if the `after` state is `unchanged`, or
-   `ralph-next loop --milestone <ID>` if tasks were reopened. If the milestone is still not clean, explain what remains.
+8. Suggest the next step: `ralph pr create --milestone <ID>` if the `after` state is `unchanged`, or
+   `ralph loop --milestone <ID>` if tasks were reopened. If the milestone is still not clean, explain what remains.
 
 Nothing is applied without the user's approval. Never change anything without it, never edit tasks beyond reopening them through
 `milestone_reconcile`, and never run git commands to "fix" the branch.
