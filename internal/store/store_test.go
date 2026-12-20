@@ -51,6 +51,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"UpdateMilestone", "UpdateRepository", "UpdateTask",
 		"AppendEvent", "ClaimDeliveries", "CompleteDelivery", "ConsumerMark", "CreateDeliveries", "FailDelivery",
 		"ListEvents", "MaxEventID", "SetConsumerMark",
+		"ClaimIndexItems", "CompleteIndexItem", "CompleteIndexOwner", "CountIndexQueue", "EnqueueIndex", "FailIndexItem", "FailIndexOwner",
 	}
 	sort.Strings(want)
 

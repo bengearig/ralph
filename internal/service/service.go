@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/search"
@@ -21,6 +22,7 @@ type Service struct {
 	loopGuard      func(ctx context.Context, action, target string, milestoneIDs []int64) error
 	index          *search.Index
 	searchLimit    int
+	now            func() time.Time
 	// embeds is set on a Service bound to a transaction; the outermost
 	// operation drains it after its commit.
 	embeds *embedQueue
@@ -43,6 +45,8 @@ type Options struct {
 	// SearchLimit is the number of hits a search returns when it names no
 	// limit; zero means 10.
 	SearchLimit int
+	// Now is the clock for index inbox times; nil means time.Now.
+	Now func() time.Time
 }
 
 // New returns a Service for opts.ProjectID. It returns an error wrapping
@@ -55,6 +59,10 @@ func New(st store.Store, opts Options) (*Service, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &Service{
 		store:          st,
 		log:            log,
@@ -63,6 +71,7 @@ func New(st store.Store, opts Options) (*Service, error) {
 		loopGuard:      opts.LoopGuard,
 		index:          opts.Index,
 		searchLimit:    opts.SearchLimit,
+		now:            now,
 	}, nil
 }
 

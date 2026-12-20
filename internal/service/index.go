@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
@@ -72,8 +73,14 @@ func (q *embedQueue) add(o store.Owner) {
 	q.owners = append(q.owners, o)
 }
 
-// chunk replaces the item's chunks in the current transaction and queues the
-// owner for embedding once the outermost transaction commits.
+// embedRetry is how long a failed embedding waits before the inbox offers it
+// again.
+const embedRetry = 30 * time.Second
+
+// chunk replaces the item's chunks in the current transaction, queues the
+// owner in the index inbox in the same transaction when some chunk still needs
+// an embedding, and queues it for embedding once the outermost transaction
+// commits.
 func (s *Service) chunk(ctx context.Context, it search.Item) error {
 	if s.index == nil {
 		return nil
@@ -81,8 +88,35 @@ func (s *Service) chunk(ctx context.Context, it search.Item) error {
 	if _, err := s.index.Chunk(ctx, s.store, it); err != nil {
 		return err
 	}
+	if s.index.Embedder != nil {
+		pending, err := s.needsEmbedding(ctx, it.Owner)
+		if err != nil {
+			return err
+		}
+		if pending {
+			if err := s.store.EnqueueIndex(ctx, s.projectID, it.Owner, s.now()); err != nil {
+				return err
+			}
+		}
+	}
 	s.embeds.add(it.Owner)
 	return nil
+}
+
+// needsEmbedding reports whether any chunk of the owner lacks an embedding by
+// the index's model, which is false when the write left the chunks unchanged.
+func (s *Service) needsEmbedding(ctx context.Context, o store.Owner) (bool, error) {
+	chunks, err := s.store.OwnerChunks(ctx, o)
+	if err != nil {
+		return false, err
+	}
+	model := s.index.Model()
+	for _, c := range chunks {
+		if c.Embedding == nil || c.Model != model {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // embedQueued embeds each queued owner after the write has committed. A failure
@@ -95,12 +129,22 @@ func (s *Service) embedQueued(ctx context.Context, q *embedQueue) map[store.Owne
 	for _, o := range q.owners {
 		_, err := s.index.EmbedOwner(ctx, s.store, o)
 		if err == nil {
+			s.settleInbox(o, s.store.CompleteIndexOwner(ctx, o))
 			continue
 		}
 		s.log.Warn("embedding failed", "owner", domain.FormatID(o.Kind, o.ID), "err", err)
+		s.settleInbox(o, s.store.FailIndexOwner(ctx, o, err.Error(), s.now().Add(embedRetry)))
 		warns[o] = s.embedWarning(ctx, o, err)
 	}
 	return warns
+}
+
+// settleInbox logs a failure to update the owner's inbox row; the row is only
+// bookkeeping, so it never fails the write.
+func (s *Service) settleInbox(o store.Owner, err error) {
+	if err != nil {
+		s.log.Warn("updating the index inbox failed", "owner", domain.FormatID(o.Kind, o.ID), "err", err)
+	}
 }
 
 func (s *Service) embedWarning(ctx context.Context, o store.Owner, cause error) string {

@@ -102,6 +102,30 @@ type ChunkFilter struct {
 	ExcludeArchived bool
 }
 
+// IndexItem is one owner queued for embedding in the index inbox, with its
+// retry state.
+type IndexItem struct {
+	ID            int64
+	ProjectID     int64
+	Owner         Owner
+	QueuedAt      time.Time
+	Attempts      int
+	LastError     string
+	NextAttemptAt time.Time
+	ClaimedUntil  time.Time
+}
+
+// ClaimIndexOptions selects the index inbox rows to claim. A claim lasts Lease
+// from Now. A Limit of 0 means no limit. IgnoreWait also claims rows whose next
+// attempt is still in the future.
+type ClaimIndexOptions struct {
+	ProjectID  int64
+	Now        time.Time
+	Lease      time.Duration
+	Limit      int
+	IgnoreWait bool
+}
+
 // KeywordHit is a chunk found by keyword search. A higher Score is better.
 type KeywordHit struct {
 	Chunk Chunk
@@ -321,6 +345,32 @@ type Store interface {
 	// FailDelivery stores the message, sets the next attempt and clears the
 	// claim. An unknown ID returns ErrNotFound.
 	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
+
+	// EnqueueIndex queues the owner for embedding in the project's index inbox,
+	// due at the given time. An owner already queued keeps its attempts, error
+	// and next attempt. A missing project returns ErrNotFound and an owner that
+	// is not an initiative, milestone, task or document an error wrapping
+	// domain.ErrInvalid.
+	EnqueueIndex(ctx context.Context, projectID int64, owner Owner, at time.Time) error
+	// ClaimIndexItems atomically claims inbox rows of the project whose claim is
+	// empty or expired and, unless IgnoreWait is set, whose next attempt is not
+	// after Now. It takes the oldest rows first up to Limit, sets the claim to
+	// Now plus Lease, adds 1 to the attempts and returns them. The result is
+	// never nil.
+	ClaimIndexItems(ctx context.Context, o ClaimIndexOptions) ([]IndexItem, error)
+	// CompleteIndexItem deletes the inbox row. An unknown ID returns ErrNotFound.
+	CompleteIndexItem(ctx context.Context, id int64) error
+	// FailIndexItem stores the message, sets the next attempt and clears the
+	// claim, leaving the attempts as they are. An unknown ID returns ErrNotFound.
+	FailIndexItem(ctx context.Context, id int64, message string, next time.Time) error
+	// CompleteIndexOwner deletes the owner's inbox row; it is a no-op when the
+	// owner has none.
+	CompleteIndexOwner(ctx context.Context, owner Owner) error
+	// FailIndexOwner is FailIndexItem for the owner's row; it is a no-op when the
+	// owner has none.
+	FailIndexOwner(ctx context.Context, owner Owner, message string, next time.Time) error
+	// CountIndexQueue counts the project's inbox rows, claimed or not.
+	CountIndexQueue(ctx context.Context, projectID int64) (int, error)
 
 	// GetMeta returns the metadata value, or ErrNotFound when the key is absent.
 	GetMeta(ctx context.Context, key string) (string, error)
