@@ -8,6 +8,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 var (
@@ -351,6 +352,39 @@ type Store interface {
 	ListDeliveries(ctx context.Context, projectID int64, f event.DeliveryFilter) ([]event.Delivery, error)
 	// CountDeliveries counts the project's undelivered and failed deliveries.
 	CountDeliveries(ctx context.Context, projectID int64) (event.DeliveryCounts, error)
+
+	// CreateWebhook stores the subscription. It sets ID and, when zero,
+	// CreatedAt. A name that is not webhook.ValidName, an empty URL or SecretEnv,
+	// or an event type that is not valid returns an error wrapping
+	// domain.ErrInvalid; a name already used in the project returns ErrConflict
+	// and a missing project ErrNotFound.
+	CreateWebhook(ctx context.Context, w *webhook.Subscription) error
+	// GetWebhookByName returns the project's subscription with the name, or
+	// ErrNotFound.
+	GetWebhookByName(ctx context.Context, projectID int64, name string) (webhook.Subscription, error)
+	// ListWebhooks returns the project's subscriptions ordered by name, only the
+	// active ones when activeOnly is set. The result is never nil.
+	ListWebhooks(ctx context.Context, projectID int64, activeOnly bool) ([]webhook.Subscription, error)
+	// SetWebhookActive turns the subscription on or off and changes nothing
+	// else. An unknown ID returns ErrNotFound.
+	SetWebhookActive(ctx context.Context, id int64, active bool) error
+	// DeleteWebhook removes the subscription and its deliveries. An unknown ID
+	// returns ErrNotFound.
+	DeleteWebhook(ctx context.Context, id int64) error
+	// GetWebhookDelivery returns the ledger row of the event and subscription
+	// with its subscription name and event type; found is false until one is
+	// saved.
+	GetWebhookDelivery(ctx context.Context, eventID, subscriptionID int64) (d webhook.Delivery, found bool, err error)
+	// SaveWebhookDelivery inserts the ledger row of the event and subscription or
+	// updates the one that exists. It sets ID and UpdatedAt, which when zero
+	// becomes the store clock's time. SubscriptionName and EventType are
+	// ignored. A missing event or subscription returns ErrNotFound.
+	SaveWebhookDelivery(ctx context.Context, d *webhook.Delivery) error
+	// ListWebhookDeliveries returns the ledger rows of the project's
+	// subscriptions with their subscription names and event types, newest first,
+	// narrowed by f. Failed means not delivered with attempts above 0. A Limit
+	// of 0 means 50. The result is never nil.
+	ListWebhookDeliveries(ctx context.Context, projectID int64, f webhook.DeliveryFilter) ([]webhook.Delivery, error)
 
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
 	// due at the given time. An owner already queued keeps its attempts, error

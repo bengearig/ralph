@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,12 +17,14 @@ import (
 	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/watch"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 // app is an opened project: its store, its service and its configuration.
@@ -35,6 +38,9 @@ type app struct {
 	json       bool
 	watchClock watch.Clock
 	proc       *processor.Processor
+	notifiers  []notifier.Notifier
+	// sender posts webhooks; tests replace it.
+	sender *webhook.Sender
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -75,7 +81,7 @@ func (e notFoundError) Error() string { return e.msg }
 func (e notFoundError) Unwrap() error { return store.ErrNotFound }
 
 // openApp discovers the project, loads its configuration and opens its store. The caller closes the app.
-func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet) (*app, error) {
+func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appOption) (*app, error) {
 	flagDir, err := flags.GetString("project-dir")
 	if err != nil {
 		return nil, err
@@ -97,7 +103,7 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet) (*app, error
 	if err != nil {
 		return nil, err
 	}
-	a, err := wireApp(ctx, st, rt, projectDir, cfg)
+	a, err := wireApp(ctx, st, rt, projectDir, cfg, opts)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -105,7 +111,7 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet) (*app, error
 	return a, nil
 }
 
-func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string, cfg *config.Config) (*app, error) {
+func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string, cfg *config.Config, opts []appOption) (*app, error) {
 	project, err := store.EnsureImplicitProject(ctx, st, cfg.ProjectName(projectDir))
 	if err != nil {
 		return nil, err
@@ -136,9 +142,19 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if embedder != nil {
 		indexer = idx
 	}
-	// Later milestones register their event handlers in this list.
-	var handlers []processor.Handler
-	proc, err := processor.New(processor.Options{
+	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, sender: webhook.NewSender()}
+	for _, o := range opts {
+		o(a)
+	}
+	list, err := a.notifierList()
+	if err != nil {
+		return nil, err
+	}
+	handlers, err := notifier.Handlers(list)
+	if err != nil {
+		return nil, err
+	}
+	a.proc, err = processor.New(processor.Options{
 		Store:     st,
 		ProjectID: project.Project.ID,
 		Handlers:  handlers,
@@ -149,7 +165,46 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if err != nil {
 		return nil, err
 	}
-	return &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, proc: proc}, nil
+	return a, nil
+}
+
+// appOption adjusts an app before its processor is built.
+type appOption func(*app)
+
+func withNotifiers(ns []notifier.Notifier) appOption {
+	return func(a *app) { a.notifiers = ns }
+}
+
+func withSender(s *webhook.Sender) appOption {
+	return func(a *app) {
+		if s != nil {
+			a.sender = s
+		}
+	}
+}
+
+// notifierList returns the app's notifiers; it is the one place a notifier is added.
+func (a *app) notifierList() ([]notifier.Notifier, error) {
+	hooks, err := webhook.New(webhook.Notifier{
+		Store:     a.st,
+		ProjectID: a.project.Project.ID,
+		Sender:    a.sender,
+		Env:       a.lookupEnv,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append([]notifier.Notifier{hooks}, a.notifiers...), nil
+}
+
+// lookupEnv looks a name up in the runtime's environment, the last entry winning.
+func (a *app) lookupEnv(name string) (string, bool) {
+	for i := len(a.rt.Environ) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(a.rt.Environ[i], name+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // Close releases the store.
@@ -157,7 +212,7 @@ func (a *app) Close() error { return a.st.Close() }
 
 // withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
 func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
-	a, err := openApp(cmd.Context(), b.rt, cmd.Flags())
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender))
 	if err != nil {
 		return err
 	}

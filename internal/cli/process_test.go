@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,7 +21,9 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 // newAutoEnv is a project embedding through baseURL, with the given processor settings.
@@ -58,8 +61,8 @@ func TestProcessOnce(t *testing.T) {
 	}
 
 	queueOwner(e, srv)
-	if out := e.mustRun("process", "--once"); out != "processed: 1 embedded, 0 delivered, 0 failed\n" {
-		t.Errorf("output = %q, want 1 embedded", out)
+	if out := e.mustRun("process", "--once"); out != "processed: 1 embedded, 1 delivered, 0 failed\n" {
+		t.Errorf("output = %q, want 1 embedded and the event delivered", out)
 	}
 	if got := e.inboxLen(); got != 0 {
 		t.Errorf("inbox = %d, want empty", got)
@@ -68,8 +71,8 @@ func TestProcessOnce(t *testing.T) {
 	queueOwner(e, srv)
 	var rep processReport
 	e.mustJSON(&rep, "process", "--once")
-	if rep != (processReport{Embedded: 1}) {
-		t.Errorf("report = %+v, want 1 embedded", rep)
+	if rep != (processReport{Embedded: 1, Dispatched: 1, Delivered: 1}) {
+		t.Errorf("report = %+v, want 1 embedded and the event delivered", rep)
 	}
 	e.mustJSON(&rep, "process", "--once")
 	if rep != (processReport{}) {
@@ -210,7 +213,7 @@ func TestProcessAndMCPSkipAuto(t *testing.T) {
 		t.Errorf("mcp made %d embedding request(s), want none", got-before)
 	}
 
-	if out := e.mustRun("process", "--once"); out != "processed: 1 embedded, 0 delivered, 0 failed\n" {
+	if out := e.mustRun("process", "--once"); out != "processed: 1 embedded, 1 delivered, 0 failed\n" {
 		t.Errorf("process --once: output = %q, want the one pass to be its own", out)
 	}
 }
@@ -399,5 +402,102 @@ func TestRetryNowRetriesWaitingItems(t *testing.T) {
 	}
 	if got := e.inboxLen(); got != 0 {
 		t.Errorf("inbox = %d, want empty", got)
+	}
+}
+
+type recordingNotifier struct {
+	mu   sync.Mutex
+	seen []event.Type
+}
+
+func (r *recordingNotifier) Name() string        { return "recorder" }
+func (r *recordingNotifier) Types() []event.Type { return nil }
+
+func (r *recordingNotifier) Notify(_ context.Context, e event.Event) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen = append(r.seen, e.Type)
+	return nil
+}
+
+func (r *recordingNotifier) Seen() []event.Type {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.seen)
+}
+
+func TestProcessDeliversToNotifiers(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	rec := &recordingNotifier{}
+	b := newBuilder(e.rt)
+	b.notifiers = []notifier.Notifier{rec}
+	run := func(args ...string) {
+		t.Helper()
+		if err := b.execute(t.Context(), args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+
+	run("process", "--once")
+	run("initiative", "create", "Alpha")
+	run("process", "--once")
+
+	if got := rec.Seen(); !slices.Contains(got, event.InitiativeCreated) {
+		t.Errorf("notifier saw %v, want %s", got, event.InitiativeCreated)
+	}
+}
+
+func TestWireAppRegistersWebhooks(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.rt.Environ = []string{"HOOK_SECRET=ignored", "HOOK_SECRET=s3cret"}
+	var (
+		mu    sync.Mutex
+		types []string
+		sigOK = true
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		types = append(types, r.Header.Get("X-Ralph-Event"))
+		ts := r.Header.Get("X-Ralph-Timestamp")
+		sigOK = sigOK && r.Header.Get("X-Ralph-Signature") == webhook.Sign([]byte("s3cret"), ts, body)
+	}))
+	t.Cleanup(srv.Close)
+	b := newBuilder(e.rt)
+	b.sender = webhook.NewSender()
+	run := func(args ...string) {
+		t.Helper()
+		if err := b.execute(t.Context(), args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+
+	run("initiative", "create", "Alpha")
+	run("milestone", "create", "I-1", "First")
+	run("process", "--once")
+	a, err := openApp(t.Context(), e.rt, globalFlags(t, e.rt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := webhook.Subscription{
+		ProjectID: a.project.Project.ID, Name: "alerts", URL: srv.URL, SecretEnv: "HOOK_SECRET",
+		EventTypes: []event.Type{event.TaskCreated}, Active: true,
+	}
+	if err := a.st.CreateWebhook(t.Context(), &sub); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	run("task", "create", "M-1", "Work", "--description", "d", "--criteria", "c")
+	run("process", "--once")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(types) != 1 || types[0] != string(event.TaskCreated) || !sigOK {
+		t.Errorf("received %v (signatures ok: %v), want one %s", types, sigOK, event.TaskCreated)
 	}
 }

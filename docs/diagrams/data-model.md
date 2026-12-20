@@ -171,22 +171,21 @@ erDiagram
     WEBHOOK_SUBSCRIPTION {
         int id PK
         int project_id FK
+        string name "unique within the project"
         string url
-        string signing_secret_ref "where the secret is kept, never the secret itself"
+        string secret_env "name of the environment variable that holds the signing secret, never the secret itself"
         string event_types "empty means all"
         boolean active
         datetime created_at
     }
     WEBHOOK_DELIVERY {
-        int id PK
-        int event_id FK
+        int event_id FK "one row per event and subscription"
         int subscription_id FK
-        string status
         int attempts
+        int last_status
         string last_error
-        datetime next_attempt_at
         datetime delivered_at
-        datetime created_at
+        datetime updated_at
     }
 
     %% Hosted

@@ -182,4 +182,24 @@ var transactionCases = []Case{
 			}
 		},
 	},
+	{
+		Name:   "a-webhook-created-in-a-failed-transaction-is-not-stored",
+		Covers: []string{"InTx", "CreateWebhook", "ListWebhooks"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			err := st.InTx(t.Context(), func(tx store.Store) error {
+				w := webhookValue(p.ID)
+				if err := tx.CreateWebhook(t.Context(), &w); err != nil {
+					return err
+				}
+				return errSentinel
+			})
+			wantErr(t, "InTx", err, errSentinel)
+			got, err := st.ListWebhooks(t.Context(), p.ID, false)
+			noErr(t, "ListWebhooks", err)
+			if len(got) != 0 {
+				t.Fatalf("%d webhooks after a rollback, want 0", len(got))
+			}
+		},
+	},
 }
