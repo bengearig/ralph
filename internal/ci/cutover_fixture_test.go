@@ -22,7 +22,9 @@ import (
 )
 
 type fixtureOptions struct {
-	unseeded  bool
+	unseeded bool
+	// cards seeds card data, which the migration refuses.
+	cards     bool
 	version12 bool
 	runs      bool
 	// emptyConfig replaces the copied .ralph/config.yaml with an empty one,
@@ -141,9 +143,12 @@ func newCutoverFixture(t *testing.T, opts fixtureOptions) *cutoverFixture {
 		}
 	}
 
-	seed := migratetest.SeedPlanWithCards
-	if opts.unseeded {
+	seed := migratetest.SeedPlan
+	switch {
+	case opts.unseeded:
 		seed = migratetest.SeedNone
+	case opts.cards:
+		seed = migratetest.SeedPlanWithCards
 	}
 	dbPath := migratetest.PoCDatabase(t, seed)
 	if opts.version12 {
