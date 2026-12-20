@@ -18,7 +18,7 @@ func (b *builder) migrateCommand() *cobra.Command {
 		Use:   "migrate",
 		Short: "Migrate a plan from another version",
 	}
-	cmd.AddCommand(b.migratePocCommand())
+	cmd.AddCommand(b.migratePocCommand(), b.migrateVerifyCommand())
 	return cmd
 }
 
@@ -61,30 +61,86 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 	if err := a.checkRestoreTarget(ctx); err != nil {
 		return err
 	}
+	report := migrate.NewReport(src, mapping, a.project.Project.Name, dryRun)
 	if !dryRun {
 		err := a.st.InTx(ctx, func(tx store.Store) error {
 			restorer, ok := tx.(store.Restorer)
 			if !ok {
 				return errors.New("this store cannot restore a plan")
 			}
-			return restorer.RestorePlan(ctx, mapping.Snapshot)
+			if err := restorer.RestorePlan(ctx, mapping.Snapshot); err != nil {
+				return err
+			}
+			var err error
+			if report, err = migrate.Verify(ctx, tx, src, a.project.Project.ID); err != nil {
+				return err
+			}
+			if !report.OK {
+				return errVerificationFailed
+			}
+			return nil
 		})
-		if err != nil {
+		if err != nil && !errors.Is(err, errVerificationFailed) {
 			return err
 		}
+		if err != nil {
+			if werr := a.writeMigrateReport(report); werr != nil {
+				return werr
+			}
+			return errors.New("verification failed: the target was not changed")
+		}
 	}
-	report := migrate.NewReport(src, mapping, a.project.Project.Name, dryRun)
-	if a.json {
-		return writeJSON(a.rt.Out, report)
-	}
-	if err := renderMigrateReport(a.rt.Out, report); err != nil {
+	if err := a.writeMigrateReport(report); err != nil {
 		return err
 	}
-	if dryRun {
+	if dryRun || a.json {
 		return nil
 	}
 	_, err = fmt.Fprintf(a.rt.Out, "next: run \"%s index --rebuild\" to build the search index; search finds nothing until then\n", names.Binary)
 	return err
+}
+
+var errVerificationFailed = errors.New("verification failed")
+
+func (a *app) writeMigrateReport(r migrate.Report) error {
+	if a.json {
+		return writeJSON(a.rt.Out, r)
+	}
+	return renderMigrateReport(a.rt.Out, r)
+}
+
+func (b *builder) migrateVerifyCommand() *cobra.Command {
+	var from string
+	cmd := &cobra.Command{
+		Use:   "verify",
+		Short: "Compare the proof of concept's plan with this project",
+		Long: "Compare the proof of concept's plan with this project, field by field, and print the differences. It\n" +
+			"writes nothing and exits with an error when the plans differ; edits made in this project after the\n" +
+			"migration show up as differences. A source that holds card data is refused.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			src, err := migrate.Read(cmd.Context(), from)
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				report, err := migrate.Verify(ctx, a.st, src, a.project.Project.ID)
+				if err != nil {
+					return err
+				}
+				if err := a.writeMigrateReport(report); err != nil {
+					return err
+				}
+				if !report.OK {
+					return errors.New("verification failed: the target differs from the source")
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&from, "from", "", "the proof of concept database file (required)")
+	_ = cmd.MarkFlagRequired("from")
+	return cmd
 }
 
 // checkRestoreTarget fails the way RestorePlan does when the project already holds a plan.

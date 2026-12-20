@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/bengearig/ralph/internal/migrate"
 	"github.com/bengearig/ralph/internal/migrate/migratetest"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 func targetState(e *planEnv) string {
@@ -271,7 +273,136 @@ func TestMigrateHelp(t *testing.T) {
 			t.Errorf("poc help lacks %q:\n%s", want, out)
 		}
 	}
-	if parent := e.mustRun("migrate", "--help"); !strings.Contains(parent, "poc") {
-		t.Errorf("migrate help lacks poc:\n%s", parent)
+	if verify := e.mustRun("migrate", "verify", "--help"); !strings.Contains(verify, "--from") || strings.Contains(verify, "--dry-run") {
+		t.Errorf("verify help = %s", verify)
+	}
+	parent := e.mustRun("migrate", "--help")
+	for _, want := range []string{"poc", "verify"} {
+		if !strings.Contains(parent, want) {
+			t.Errorf("migrate help lacks %q:\n%s", want, parent)
+		}
+	}
+}
+
+// tamperStore changes one row right after a plan is restored.
+type tamperStore struct{ store.Store }
+
+func (s tamperStore) InTx(ctx context.Context, fn func(store.Store) error) error {
+	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(tamperStore{tx}) })
+}
+
+func (s tamperStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
+	if err := s.Store.(store.Restorer).RestorePlan(ctx, p); err != nil {
+		return err
+	}
+	return s.SetTaskCommit(ctx, 1, strings.Repeat("f", 40))
+}
+
+func TestMigratePocVerifiesInTransaction(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	src, err := migrate.Read(t.Context(), migratetest.PoCDatabase(t, migratetest.SeedPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := targetState(e)
+
+	a, err := openApp(t.Context(), e.rt, globalFlags(t, e.rt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.st = tamperStore{a.st}
+	err = a.migratePoc(t.Context(), src, false)
+	if closeErr := a.Close(); closeErr != nil {
+		t.Error(closeErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "verification failed") {
+		t.Fatalf("error = %v, want verification failed", err)
+	}
+	out := e.out.String()
+	for _, want := range []string{"differences (1):", "tasks 1 commit:", "result: differences found"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "next:") {
+		t.Errorf("output has a next step:\n%s", out)
+	}
+	if after := targetState(e); after != before {
+		t.Error("target changed")
+	}
+}
+
+func TestMigrateVerify(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	src := migratetest.PoCDatabase(t, migratetest.SeedPlan)
+	e.mustRun("migrate", "poc", "--from", src)
+
+	out := e.mustRun("migrate", "verify", "--from", src)
+	for _, want := range []string{"source: " + src, "TABLE", "result: ok"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "next:") || strings.Contains(out, "differences (") {
+		t.Errorf("output = %s", out)
+	}
+
+	e.mustRun("task", "note", "T-6", "A later note")
+	out, err := e.run("migrate", "verify", "--from", src)
+	if err == nil || !strings.Contains(err.Error(), "verification failed") {
+		t.Fatalf("error = %v, want verification failed", err)
+	}
+	for _, want := range []string{"differences (1):", "task_notes ", "result: differences found"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+
+	out, err = e.run("migrate", "verify", "--from", src, "--json")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	var r migrate.Report
+	if jerr := json.Unmarshal([]byte(out), &r); jerr != nil {
+		t.Fatalf("output %q: %v", out, jerr)
+	}
+	if r.OK || r.DryRun || len(r.Differences) != 1 || r.Differences[0].Table != "task_notes" || r.Differences[0].Field != "row" {
+		t.Errorf("report = %+v", r)
+	}
+}
+
+func TestMigrateVerifyWritesNothing(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	src := migratetest.PoCDatabase(t, migratetest.SeedPlan)
+	e.mustRun("migrate", "poc", "--from", src)
+	before := targetState(e)
+	e.mustRun("migrate", "verify", "--from", src)
+	if after := targetState(e); after != before {
+		t.Error("verify changed the target")
+	}
+
+	empty := newPlanEnv(t)
+	emptyBefore := targetState(empty)
+	if _, err := empty.run("migrate", "verify", "--from", src); err == nil {
+		t.Error("verify against an empty target succeeded")
+	}
+	if after := targetState(empty); after != emptyBefore {
+		t.Error("verify changed the empty target")
+	}
+}
+
+func TestMigrateVerifyRefusesCardData(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	src := migratetest.PoCDatabase(t, migratetest.SeedPlanWithCards)
+	out, err := e.run("migrate", "verify", "--from", src)
+	if err == nil || !strings.Contains(err.Error(), "source holds card data") {
+		t.Errorf("error = %v", err)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q", out)
 	}
 }
