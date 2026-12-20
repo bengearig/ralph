@@ -1,0 +1,13 @@
+status
+initiative list
+initiative show I-1
+milestone list
+milestone show M-1
+task list
+task show T-1
+doc list
+doc show D-1
+project show
+config show
+config path
+version

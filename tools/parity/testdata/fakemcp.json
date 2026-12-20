@@ -1,0 +1,92 @@
+{
+  "binary_version": "fakemcp 1.0",
+  "server_name": "fakemcp",
+  "tools": [
+    {
+      "name": "lookup",
+      "title": "Look something up",
+      "description": "Looks something up.",
+      "annotations": {
+        "read_only": true,
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false
+      },
+      "input": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "enum": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "name": "limit",
+          "type": "integer, null",
+          "required": false
+        },
+        {
+          "name": "tags",
+          "type": "array",
+          "required": false,
+          "items": "string"
+        }
+      ],
+      "output": "schema",
+      "output_fields": [
+        {
+          "name": "found",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "remove",
+      "title": "",
+      "description": "Removes something.",
+      "annotations": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": false,
+        "open_world": true
+      },
+      "input": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "output": "none"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "summarise",
+      "arguments": [
+        {
+          "name": "topic",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "uri": "fake://notes"
+    }
+  ]
+}

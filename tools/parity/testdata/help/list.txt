@@ -1,0 +1,25 @@
+List things in order.
+
+With --watch the list is shown again whenever it changes.
+
+Exit codes: 0 on success, 3 when a person is needed,
+1 on errors.
+
+Usage:
+  fakecli list [flags]
+
+Flags:
+  -h, --help                help for list
+      --interval duration   how often to poll (default 1s)
+      --limit int           maximum rows
+      --name string         name to filter by (default "ralph-next")
+      --ratio float         ratio of rows (default 0.5)
+      --status strings      only these statuses (default [a,b])
+      --tag stringArray     tags to match
+  -w, --watch               poll and show the list again
+                            whenever it changes
+
+Global Flags:
+      --config string        extra configuration file
+      --json                 write results as JSON
+      --project-dir string   project directory (default: the working directory)

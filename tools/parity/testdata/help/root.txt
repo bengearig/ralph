@@ -1,0 +1,20 @@
+fakecli is a small program with nested commands.
+
+It exists so the parity tests have something real to inventory.
+
+Usage:
+  fakecli [command]
+
+Available Commands:
+  help        Help about any command
+  list        List things
+  nested      Nested commands
+  version     Print the version
+
+Flags:
+      --config string        extra configuration file
+  -h, --help                 help for fakecli
+      --json                 write results as JSON
+      --project-dir string   project directory (default: the working directory)
+
+Use "fakecli [command] --help" for more information about a command.

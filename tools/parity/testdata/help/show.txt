@@ -1,0 +1,13 @@
+Show one thing
+
+Usage:
+  fakecli nested show <id> [name] [flags]
+
+Flags:
+      --all    include everything (default true)
+  -h, --help   help for show
+
+Global Flags:
+      --config string        extra configuration file
+      --json                 write results as JSON
+      --project-dir string   project directory (default: the working directory)

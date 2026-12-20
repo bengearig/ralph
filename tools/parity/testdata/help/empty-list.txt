@@ -1,0 +1,14 @@
+Prune old entries.
+
+Usage:
+  fakecli prune [flags]
+
+Flags:
+      --exclude strings   paths to leave alone (default [])
+      --label string      label to match (default "")
+      --older-than        a very long description that
+                          wraps onto a second line and
+                          a third (default: 30 days)
+      --quiet             be quiet (default true)
+
+Use "fakecli prune --help" for more information.
