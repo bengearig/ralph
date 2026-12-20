@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,10 +27,11 @@ type querier interface {
 
 // Store is a SQLite-backed store.Store.
 type Store struct {
-	db  *sql.DB
-	q   querier
-	tx  *sql.Tx
-	now func() time.Time
+	db   *sql.DB
+	q    querier
+	tx   *sql.Tx
+	now  func() time.Time
+	path string
 }
 
 var _ store.Store = (*Store)(nil)
@@ -37,6 +39,10 @@ var _ store.Store = (*Store)(nil)
 // Open opens the database at path, creating it and its directory when needed,
 // and applies the pending migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
+	return openWith(ctx, path, migrationFS, func() time.Time { return time.Now().UTC() })
+}
+
+func openWith(ctx context.Context, path string, migrations fs.FS, now func() time.Time) (*Store, error) {
 	if strings.ContainsAny(path, "?#") {
 		return nil, fmt.Errorf("database path %q must not contain '?' or '#'", path)
 	}
@@ -56,8 +62,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// One connection serializes this process's writers; WAL and busy_timeout
 	// arbitrate between processes.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, q: db, now: func() time.Time { return time.Now().UTC() }}
-	if err := s.migrate(ctx, migrationFS); err != nil {
+	s := &Store{db: db, q: db, now: now, path: path}
+	if err := s.migrate(ctx, migrations); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -85,7 +91,7 @@ func (s *Store) inTx(ctx context.Context, fn func(*Store) error) error {
 	if err != nil {
 		return fmt.Errorf("beginning transaction: %w", err)
 	}
-	if err := fn(&Store{db: s.db, q: tx, tx: tx, now: s.now}); err != nil {
+	if err := fn(&Store{db: s.db, q: tx, tx: tx, now: s.now, path: s.path}); err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return errors.Join(err, fmt.Errorf("rolling back: %w", rbErr))
 		}

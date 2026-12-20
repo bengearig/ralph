@@ -218,6 +218,11 @@ pull request, and ralph-next opens one pull request per milestone, so each line 
 - A failure to read the notes is one warning line on standard error, `warning: changelog unavailable: <reason>`, and
   never fails or undoes the update.
 
+### Database backups
+
+When a new release changes the database schema, the first command to open an existing database leaves a copy named
+`ralph.db.pre-<version>-<timestamp>.bak` next to it, which ralph-next never deletes.
+
 ### When it refuses
 
 Each of these ends with exit code `1` and a message saying what happened.
