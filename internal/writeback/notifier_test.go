@@ -626,3 +626,142 @@ func TestUpsertFailureSkipsCheck(t *testing.T) {
 		}
 	}
 }
+
+// mergeOf records the milestone as merged and returns its event.
+func (w *world) mergeOf(t *testing.T, m int64) event.Event {
+	t.Helper()
+	ok, err := w.svc.RecordMilestoneMerged(t.Context(), m, w.clock.Now())
+	if err != nil || !ok {
+		t.Fatalf("RecordMilestoneMerged = %v, %v", ok, err)
+	}
+	return w.last(t, event.MilestoneMerged)
+}
+
+func (w *world) closes() int {
+	n := 0
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpClose {
+			n++
+		}
+	}
+	return n
+}
+
+func (w *world) state(t *testing.T, number int) string {
+	t.Helper()
+	issue, err := w.fake.Read(t.Context(), issueRef(number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return issue.State
+}
+
+func TestLastMergeClosesIssue(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	m := w.milestone(t, in, "One")
+	w.notify(t, w.mergeOf(t, m))
+
+	if got := w.state(t, 7); got != issuetracker.StateClosed {
+		t.Fatalf("state = %q, want closed", got)
+	}
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+	var ops []string
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpUpsert || c.Op == fake.OpClose {
+			ops = append(ops, c.Op)
+		}
+	}
+	if want := []string{fake.OpUpsert, fake.OpClose}; !slices.Equal(ops, want) {
+		t.Errorf("ops = %v, want %v", ops, want)
+	}
+}
+
+func TestNotLastMergeDoesNotClose(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	m1 := w.milestone(t, in, "One")
+	w.milestone(t, in, "Two")
+	w.notify(t, w.mergeOf(t, m1))
+
+	if w.closes() != 0 || w.state(t, 7) == issuetracker.StateClosed {
+		t.Fatalf("closes = %d, state = %q; want the issue open", w.closes(), w.state(t, 7))
+	}
+}
+
+func TestSecondInitiativeKeepsIssueOpen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.sourced(t, "Alpha", 7)
+	b := w.sourced(t, "Beta", 7)
+	ma := w.milestone(t, a, "One")
+	w.milestone(t, b, "Two")
+	w.notify(t, w.mergeOf(t, ma))
+	if w.closes() != 0 {
+		t.Fatalf("closes = %d, want 0", w.closes())
+	}
+}
+
+func TestSecondInitiativeMergeCloses(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.sourced(t, "Alpha", 7)
+	b := w.sourced(t, "Beta", 7)
+	ma := w.milestone(t, a, "One")
+	mb := w.milestone(t, b, "Two")
+	w.notify(t, w.mergeOf(t, ma))
+	if w.closes() != 0 {
+		t.Fatalf("closes after first = %d, want 0", w.closes())
+	}
+	w.notify(t, w.mergeOf(t, mb))
+	if w.state(t, 7) != issuetracker.StateClosed {
+		t.Fatalf("state = %q, want closed", w.state(t, 7))
+	}
+}
+
+func TestCloseIsIdempotentOnRetry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	e := w.mergeOf(t, w.milestone(t, in, "One"))
+	w.notify(t, e)
+	w.notify(t, e)
+	if w.state(t, 7) != issuetracker.StateClosed {
+		t.Fatalf("state = %q, want closed", w.state(t, 7))
+	}
+}
+
+func TestCloseFailureIsReturnedAndRetried(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	e := w.mergeOf(t, w.milestone(t, in, "One"))
+	w.fake.FailNext(fake.OpClose, errors.New("tracker down"))
+
+	if err := w.n.Notify(t.Context(), e); err == nil || !strings.Contains(err.Error(), "tracker down") {
+		t.Fatalf("err = %v, want tracker down", err)
+	}
+	if w.state(t, 7) == issuetracker.StateClosed {
+		t.Fatal("a failed close closed the issue")
+	}
+	w.notify(t, e)
+	if w.state(t, 7) != issuetracker.StateClosed {
+		t.Fatalf("state = %q after retry, want closed", w.state(t, 7))
+	}
+}
+
+func TestOtherEventsNeverClose(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	m := w.milestone(t, in, "One")
+	w.mergeOf(t, m)
+	for _, typ := range []event.Type{event.MilestoneCreated, event.InitiativeSourceLinked} {
+		w.notify(t, w.last(t, typ))
+	}
+	if w.closes() != 0 {
+		t.Fatalf("closes = %d, want 0", w.closes())
+	}
+}

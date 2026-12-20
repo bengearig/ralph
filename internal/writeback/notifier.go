@@ -25,6 +25,7 @@ type Source interface {
 	GetSource(ctx context.Context, initiativeID int64) (service.SourceView, bool, error)
 	InitiativeOf(ctx context.Context, e event.Event) (int64, bool, error)
 	CheckSource(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (service.CheckResult, error)
+	IssueFullyMerged(ctx context.Context, ref issuetracker.Ref) (bool, error)
 }
 
 // Notifier makes the status comment on an initiative's issue match its plan.
@@ -71,7 +72,8 @@ func (n *Notifier) Types() []event.Type {
 }
 
 // Notify makes the status comment of e's initiative match its plan as it is
-// now, then checks its source issue for drift. It never applies the event's payload, so repeated and out-of-order
+// now, checks its source issue for drift, and closes the issue once a merge
+// completes all the work sourced from it. It never applies the event's payload, so repeated and out-of-order
 // events are harmless.
 func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	id, ok, err := n.Source.InitiativeOf(ctx, e)
@@ -121,6 +123,19 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	// The comment is current, so a failed check only retries the check.
 	if _, err := n.Source.CheckSource(ctx, id, tracker, n.Now()); err != nil {
 		return fmt.Errorf("check the source of %s for drift: %w", name, err)
+	}
+	if e.Type != event.MilestoneMerged {
+		return nil
+	}
+	done, err := n.Source.IssueFullyMerged(ctx, ref)
+	switch {
+	case err != nil:
+		return fmt.Errorf("check whether %s is fully merged: %w", ref, err)
+	case !done:
+		return nil
+	}
+	if err := tracker.Close(ctx, ref); err != nil {
+		return fmt.Errorf("close %s: %w", ref, err)
 	}
 	return nil
 }
