@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/mattn/go-isatty"
+
 	"github.com/bengearig/ralph/internal/cli"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
@@ -36,8 +38,18 @@ func run(ctx context.Context) error {
 		Environ:   os.Environ(),
 		WorkDir:   wd,
 		ConfigDir: os.UserConfigDir,
+
+		ErrIsTerminal: isTerminalFile(os.Stderr),
+		OutIsTerminal: isTerminalFile(os.Stdout),
+		OutSize:       stdoutSize,
 	}
 	return cli.Execute(ctx, rt, os.Args[1:])
+}
+
+// isTerminalFile reports whether f is an interactive terminal, including a Cygwin or MSYS pty.
+func isTerminalFile(f *os.File) bool {
+	fd := f.Fd()
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
 }
 
 // exitCode maps an error to the process exit code and whether to print it.
