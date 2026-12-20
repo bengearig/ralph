@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -100,4 +101,157 @@ func (s *Service) CreateInitiativeFromIssue(ctx context.Context, issue issuetrac
 		return err
 	})
 	return view, err
+}
+
+// Drift check states.
+const (
+	DriftNone         = "no_drift"
+	DriftFlagged      = "drift_flagged"
+	DriftStillFlagged = "drift_still_flagged"
+	DriftCleared      = "drift_cleared"
+)
+
+// CheckResult is the outcome of one drift check.
+type CheckResult struct {
+	Initiative     string    `json:"initiative"`
+	Ref            string    `json:"ref"`
+	State          string    `json:"state"`
+	CheckedAt      time.Time `json:"checked_at"`
+	DriftFlaggedAt time.Time `json:"drift_flagged_at,omitzero"`
+}
+
+// readSourceIssue reads the initiative's source issue through the tracker,
+// outside any transaction. It returns an error wrapping store.ErrNotFound when
+// the initiative has no source.
+func (s *Service) readSourceIssue(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker) (domain.InitiativeSource, issuetracker.Issue, error) {
+	if tracker == nil {
+		return domain.InitiativeSource{}, issuetracker.Issue{}, errors.New("no issue tracker")
+	}
+	if _, err := s.ownInitiative(ctx, initiativeID); err != nil {
+		return domain.InitiativeSource{}, issuetracker.Issue{}, err
+	}
+	src, err := s.store.GetInitiativeSource(ctx, initiativeID)
+	if errors.Is(err, store.ErrNotFound) {
+		return domain.InitiativeSource{}, issuetracker.Issue{}, fmt.Errorf("%w: %s has no source", store.ErrNotFound, domain.FormatID(domain.KindInitiative, initiativeID))
+	}
+	if err != nil {
+		return domain.InitiativeSource{}, issuetracker.Issue{}, err
+	}
+	issue, err := tracker.Read(ctx, issuetracker.Ref{
+		Provider: src.Provider, Namespace: src.Namespace, Repository: src.Repository, Number: src.IssueNumber,
+	})
+	if err != nil {
+		return domain.InitiativeSource{}, issuetracker.Issue{}, fmt.Errorf("read %s: %w", src.Ref(), err)
+	}
+	return src, issue, nil
+}
+
+// CheckSource reads the initiative's source issue through the tracker and
+// compares its text with the stored reviewed hash. It records the check time,
+// sets or clears the drift flag, and records initiative.source_updated only
+// when the flag changed. The brief and the stored hash never change. An
+// archived initiative is checkable. A tracker error returns with nothing
+// recorded.
+func (s *Service) CheckSource(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (CheckResult, error) {
+	_, issue, err := s.readSourceIssue(ctx, initiativeID, tracker)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	hash := issuetracker.Hash(issuetracker.Text(issue))
+	var res CheckResult
+	err = s.InTx(ctx, func(tx *Service) error {
+		src, err := tx.store.GetInitiativeSource(ctx, initiativeID)
+		if err != nil {
+			return err
+		}
+		now = now.UTC()
+		wasFlagged := src.DriftFlagged()
+		src.CheckedAt = now
+		switch {
+		case hash == src.SnapshotHash && wasFlagged:
+			src.DriftFlaggedAt = time.Time{}
+			res.State = DriftCleared
+		case hash == src.SnapshotHash:
+			res.State = DriftNone
+		case wasFlagged:
+			res.State = DriftStillFlagged
+		default:
+			src.DriftFlaggedAt = now
+			res.State = DriftFlagged
+		}
+		if res.State == DriftFlagged || res.State == DriftCleared {
+			if src, err = tx.saveSource(ctx, src); err != nil {
+				return err
+			}
+		} else if err := tx.store.UpdateInitiativeSource(ctx, &src); err != nil {
+			return err
+		}
+		res.Initiative = domain.FormatID(domain.KindInitiative, initiativeID)
+		res.Ref = src.Ref()
+		res.CheckedAt = src.CheckedAt
+		res.DriftFlaggedAt = src.DriftFlaggedAt
+		return nil
+	})
+	if err != nil {
+		return CheckResult{}, err
+	}
+	return res, nil
+}
+
+// AcceptSource reads the source issue and records its current hash and
+// revision as reviewed, clears any drift flag, and sets the check time. The
+// brief is left alone. It records initiative.source_updated.
+func (s *Service) AcceptSource(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (SourceView, error) {
+	_, issue, err := s.readSourceIssue(ctx, initiativeID, tracker)
+	if err != nil {
+		return SourceView{}, err
+	}
+	hash := issuetracker.Hash(issuetracker.Text(issue))
+	var view SourceView
+	err = s.InTx(ctx, func(tx *Service) error {
+		src, err := tx.store.GetInitiativeSource(ctx, initiativeID)
+		if err != nil {
+			return err
+		}
+		src.SnapshotHash = hash
+		src.Revision = issue.Revision
+		src.DriftFlaggedAt = time.Time{}
+		src.CheckedAt = now.UTC()
+		if src, err = tx.saveSource(ctx, src); err != nil {
+			return err
+		}
+		view = sourceView(src)
+		return nil
+	})
+	if err != nil {
+		return SourceView{}, err
+	}
+	return view, nil
+}
+
+// SourceInitiatives returns the IDs of the initiatives that have a source, in
+// ascending order; archived ones only with opts.IncludeArchived.
+func (s *Service) SourceInitiatives(ctx context.Context, opts ListOptions) ([]int64, error) {
+	srcs, err := s.store.ListInitiativeSources(ctx, s.projectID)
+	if err != nil {
+		return nil, err
+	}
+	var live map[int64]bool
+	if !opts.IncludeArchived {
+		is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: true})
+		if err != nil {
+			return nil, err
+		}
+		live = make(map[int64]bool, len(is))
+		for _, i := range is {
+			live[i.ID] = true
+		}
+	}
+	ids := make([]int64, 0, len(srcs))
+	for _, src := range srcs {
+		if live == nil || live[src.InitiativeID] {
+			ids = append(ids, src.InitiativeID)
+		}
+	}
+	return ids, nil
 }

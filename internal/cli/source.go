@@ -1,0 +1,171 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+// checkEntry is one initiative's outcome in the JSON of source check: the
+// result, or the error that stopped the check.
+type checkEntry struct {
+	service.CheckResult
+	Initiative string `json:"initiative"`
+	Error      string `json:"error,omitempty"`
+}
+
+func (b *builder) sourceCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "source",
+		Short: "Check and accept differences in an initiative's source issue",
+	}
+	cmd.AddCommand(b.sourceCheckCommand(), b.sourceAcceptCommand())
+	return cmd
+}
+
+func (b *builder) now() time.Time {
+	if b.clock != nil {
+		return b.clock().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (b *builder) sourceCheckCommand() *cobra.Command {
+	var includeArchived bool
+	cmd := &cobra.Command{
+		Use:   "check [I-n]",
+		Short: "Check whether a source issue has changed since it was reviewed",
+		Long: "Read the issue an initiative was written from and compare its text with the text last reviewed. " +
+			"A difference flags drift and leaves the brief alone; a flagged drift clears when the text matches again.\n\n" +
+			"With no argument, every initiative that has a source is checked, archived ones only with --include-archived. " +
+			"A check that finds drift still exits 0; one that could not read an issue exits 1 after the rest are checked.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.sourceCheck(ctx, args, includeArchived, b.now())
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "also check archived initiatives when none is named")
+	return cmd
+}
+
+func (b *builder) sourceAcceptCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "accept I-n",
+		Short: "Accept the source issue's current text as reviewed",
+		Long:  "Record the issue's current text as the reviewed text and clear the drift flag. The brief is unchanged.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				id, err := parseID(domain.KindInitiative, args[0])
+				if err != nil {
+					return err
+				}
+				tracker, err := a.issueTracker()
+				if err != nil {
+					return err
+				}
+				v, err := a.svc.AcceptSource(ctx, id, tracker, b.now())
+				if err != nil {
+					return err
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, v)
+				}
+				_, err = fmt.Fprintf(a.rt.Out, "%s %s/%s#%d: accepted, the issue's current text is now the reviewed text; the brief is unchanged\n",
+					domain.FormatID(domain.KindInitiative, id), v.Namespace, v.Repository, v.Number)
+				return err
+			})
+		},
+	}
+}
+
+func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bool, now time.Time) error {
+	var ids []int64
+	if len(args) == 1 {
+		id, err := parseID(domain.KindInitiative, args[0])
+		if err != nil {
+			return err
+		}
+		ids = []int64{id}
+	} else {
+		var err error
+		if ids, err = a.svc.SourceInitiatives(ctx, service.ListOptions{IncludeArchived: includeArchived}); err != nil {
+			return err
+		}
+	}
+	if len(ids) == 0 {
+		if a.json {
+			return writeJSON(a.rt.Out, []checkEntry{})
+		}
+		_, err := fmt.Fprintln(a.rt.Out, "no initiative has a source to check")
+		return err
+	}
+	tracker, err := a.issueTracker()
+	if err != nil {
+		return err
+	}
+	entries := make([]checkEntry, 0, len(ids))
+	failed := false
+	for _, id := range ids {
+		res, err := a.svc.CheckSource(ctx, id, tracker, now)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if len(args) == 1 {
+				return err
+			}
+			failed = true
+			name := domain.FormatID(domain.KindInitiative, id)
+			entries = append(entries, checkEntry{Initiative: name, Error: err.Error()})
+			if !a.json {
+				if _, werr := fmt.Fprintf(a.rt.Err, "%s: check failed: %v\n", name, err); werr != nil {
+					return werr
+				}
+			}
+			continue
+		}
+		entries = append(entries, checkEntry{CheckResult: res, Initiative: res.Initiative})
+		if !a.json {
+			if _, err := fmt.Fprintln(a.rt.Out, checkLine(res)); err != nil {
+				return err
+			}
+		}
+	}
+	if a.json {
+		var out any = entries
+		if len(args) == 1 {
+			out = entries[0]
+		}
+		if err := writeJSON(a.rt.Out, out); err != nil {
+			return err
+		}
+	}
+	if failed {
+		return &errs.ExitError{Code: 1}
+	}
+	return nil
+}
+
+func checkLine(r service.CheckResult) string {
+	head := r.Initiative + " " + r.Ref + ": "
+	since := r.DriftFlaggedAt.UTC().Format(time.RFC3339)
+	switch r.State {
+	case service.DriftFlagged:
+		return head + fmt.Sprintf("drift flagged (since %s); accept it with `source accept %s` or take the new text with `source refresh %s`", since, r.Initiative, r.Initiative)
+	case service.DriftStillFlagged:
+		return head + "drift still flagged since " + since
+	case service.DriftCleared:
+		return head + "drift cleared, the issue matches again"
+	default:
+		return head + "no drift"
+	}
+}

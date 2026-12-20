@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -51,6 +52,8 @@ type builder struct {
 	loaded *config.Loaded
 	// watchClock drives watches; nil means the real clock.
 	watchClock watch.Clock
+	// clock supplies the time of a source check; nil means the real clock.
+	clock func() time.Time
 	// notifiers are handed to each opened app; tests set them.
 	notifiers []notifier.Notifier
 	// sender replaces the webhook sender; nil means the default.
@@ -91,7 +94,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(),
 	)
 	a.root = root
 	return a

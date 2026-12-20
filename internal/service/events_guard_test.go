@@ -85,6 +85,7 @@ var recordsNothing = map[string]string{
 	"imports.go:queueImport":          "the import record is not a resource with events",
 	"imports.go:ResolveImport":        "the import record and its links are not resources with events",
 	"imports_asnew.go:importAsNew":    "the import record and its link record nothing; the document is created through CreateDocument, which records document.created",
+	"source.go:CheckSource":           "a check that changes only the check time is not an event; a flag change goes through saveSource, which records initiative.source_updated",
 	"project.go:AddRepository":        "repositories are not resources with events",
 	"project.go:UpdateRepository":     "repositories are not resources with events",
 	"project.go:RemoveRepository":     "repositories are not resources with events",
