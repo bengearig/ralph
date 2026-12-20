@@ -51,7 +51,7 @@ func TestLinkPullRequestRefusesEmptyFields(t *testing.T) {
 			srv := newJiraServer(t)
 			l := testLink
 			tc.mutate(&l)
-			err := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil).LinkPullRequest(t.Context(), tc.key, l)
+			err := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t)).LinkPullRequest(t.Context(), tc.key, l)
 			if err == nil || !strings.Contains(err.Error(), tc.field+" is empty") {
 				t.Fatalf("err = %v, want it to name %s", err, tc.field)
 			}
@@ -65,7 +65,7 @@ func TestLinkPullRequestRefusesEmptyFields(t *testing.T) {
 func TestRepeatedLinkUsesSameGlobalID(t *testing.T) {
 	t.Parallel()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	for range 2 {
 		if err := p.LinkPullRequest(t.Context(), "PROJ-3", testLink); err != nil {
 			t.Fatal(err)

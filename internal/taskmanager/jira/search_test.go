@@ -163,7 +163,7 @@ func TestFindOpenCardsRefusesWithoutLabels(t *testing.T) {
 	srv := newSearchServer(t, emptyPage)
 	cfg := testConfig(srv.URL)
 	cfg.Labels = []string{" "}
-	_, err := NewProvider(cfg, 0, goodEnv(), nil).FindOpenCards(t.Context(), taskmanager.CardSearch{})
+	_, err := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t)).FindOpenCards(t.Context(), taskmanager.CardSearch{})
 	want := "task_manager.jira.labels must name at least one label: without labels the search would match every open card in the project"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
@@ -180,7 +180,7 @@ func TestFindOpenCardsBuildsURLs(t *testing.T) {
 	})
 	cfg := testConfig(srv.URL + "/")
 	cfg.Labels = []string{"ralph"}
-	got, err := NewProvider(cfg, 0, goodEnv(), nil).FindOpenCards(t.Context(), taskmanager.CardSearch{})
+	got, err := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t)).FindOpenCards(t.Context(), taskmanager.CardSearch{})
 	if err != nil {
 		t.Fatal(err)
 	}

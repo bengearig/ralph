@@ -92,20 +92,21 @@ func (s *assignServer) count(req string) int {
 
 func (s *assignServer) moved() bool { return s.count("POST /rest/api/3/issue/PROJ-1/transitions") > 0 }
 
-func assignProvider(url string, on bool, mutate ...func(*config.JiraConfig)) *Provider {
+func assignProvider(t *testing.T, url string, on bool, mutate ...func(*config.JiraConfig)) *Provider {
+	t.Helper()
 	cfg := testConfig(url)
 	cfg.StatusMap = map[string][]string{"IN_PROGRESS": {"In Progress"}, "DONE": {"Done"}}
 	cfg.AssignOnStart = on
 	for _, m := range mutate {
 		m(&cfg)
 	}
-	return NewProvider(cfg, 0, goodEnv(), nil)
+	return NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
 }
 
 func TestAssignOffMakesNoExtraRequests(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "To Do", nil)
-	if err := assignProvider(s.URL, false).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
+	if err := assignProvider(t, s.URL, false).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range s.requests() {
@@ -121,7 +122,7 @@ func TestAssignOffMakesNoExtraRequests(t *testing.T) {
 func TestAssignUnassignedCardThenMoves(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "To Do", nil)
-	if err := assignProvider(s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
+	if err := assignProvider(t, s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 		t.Fatal(err)
 	}
 	reqs := s.requests()
@@ -148,7 +149,7 @@ func TestAssignUnassignedCardThenMoves(t *testing.T) {
 func TestAssignedToTokenUserIsLeftAndMoved(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "To Do", map[string]*userJSON{"PROJ-1": {AccountID: "me-1", DisplayName: "Token User"}})
-	if err := assignProvider(s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
+	if err := assignProvider(t, s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 		t.Fatal(err)
 	}
 	if s.count("PUT /rest/api/3/issue/PROJ-1/assignee") != 0 || !s.moved() {
@@ -165,7 +166,7 @@ func TestAssignedToOtherIsConflictAndNotMoved(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := newAssignServer(t, "To Do", map[string]*userJSON{"PROJ-1": {AccountID: "acct-9", DisplayName: tc.display}})
-			err := assignProvider(s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS")
+			err := assignProvider(t, s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS")
 			var conflict *taskmanager.AssigneeConflictError
 			if !errors.As(err, &conflict) {
 				t.Fatalf("err = %v, want an *AssigneeConflictError", err)
@@ -186,7 +187,7 @@ func TestAssignedToOtherIsConflictAndNotMoved(t *testing.T) {
 func TestAssignRunsWhenInProgressMappingIsBlank(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "To Do", nil)
-	p := assignProvider(s.URL, true, func(c *config.JiraConfig) { c.StatusMap["IN_PROGRESS"] = []string{" "} })
+	p := assignProvider(t, s.URL, true, func(c *config.JiraConfig) { c.StatusMap["IN_PROGRESS"] = []string{" "} })
 	if err := p.SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func TestAssignRunsWhenInProgressMappingIsBlank(t *testing.T) {
 func TestAssignRunsWhenCardAlreadyInProgress(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "In Progress", nil)
-	if err := assignProvider(s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
+	if err := assignProvider(t, s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 		t.Fatal(err)
 	}
 	if s.assigned["PROJ-1"] != "me-1" || s.moved() {
@@ -209,7 +210,7 @@ func TestAssignRunsWhenCardAlreadyInProgress(t *testing.T) {
 func TestTokenUserIsCachedAcrossCalls(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "In Progress", nil)
-	p := assignProvider(s.URL, true)
+	p := assignProvider(t, s.URL, true)
 	for _, key := range []string{"PROJ-1", "PROJ-2"} {
 		if err := p.SetStatus(context.Background(), key, "IN_PROGRESS"); err != nil {
 			t.Fatal(err)
@@ -227,7 +228,7 @@ func TestFailedTokenUserLookupIsRetried(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "In Progress", nil)
 	s.failMyself = 1
-	p := assignProvider(s.URL, true)
+	p := assignProvider(t, s.URL, true)
 	err := p.SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS")
 	var conflict *taskmanager.AssigneeConflictError
 	if err == nil || errors.As(err, &conflict) {
@@ -245,7 +246,7 @@ func TestOtherStatusesDoNotAssign(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "In Progress", nil)
 	s.status = "To Do"
-	p := assignProvider(s.URL, true, func(c *config.JiraConfig) { c.StatusMap["TODO"] = []string{"To Do"} })
+	p := assignProvider(t, s.URL, true, func(c *config.JiraConfig) { c.StatusMap["TODO"] = []string{"To Do"} })
 	for _, status := range []string{"TODO", "DONE", "BLOCKED", "CANCELLED", "PROPOSED"} {
 		_ = p.SetStatus(context.Background(), "PROJ-1", status)
 	}
@@ -263,7 +264,7 @@ func TestAssignPermissionHint(t *testing.T) {
 	t.Parallel()
 	s := newAssignServer(t, "To Do", nil)
 	s.failPath = "/rest/api/3/issue/PROJ-1/assignee"
-	err := assignProvider(s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS")
+	err := assignProvider(t, s.URL, true).SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS")
 	var conflict *taskmanager.AssigneeConflictError
 	if err == nil || errors.As(err, &conflict) {
 		t.Fatalf("err = %v, want an ordinary error", err)

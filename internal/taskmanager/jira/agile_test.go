@@ -111,10 +111,11 @@ func (s *agileServer) nothingAdded(t *testing.T) {
 	}
 }
 
-func sprintProvider(srv *agileServer, when string) *Provider {
+func sprintProvider(t *testing.T, srv *agileServer, when string) *Provider {
+	t.Helper()
 	cfg := testConfig(srv.URL)
 	cfg.Sprint = config.JiraSprint{Board: agileBoard, When: when}
-	return NewProvider(cfg, 0, goodEnv(), nil)
+	return NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
 }
 
 func milestoneSprint(name string) taskmanager.SprintRequest {
@@ -176,7 +177,7 @@ func TestAgileErrorHints(t *testing.T) {
 func TestAddToSprintOffWithoutBoard(t *testing.T) {
 	t.Parallel()
 	srv := newAgileServer(t, agileSprint{ID: 1, Name: "S1", State: "active"})
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	note, err := p.AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
 	if note != "" || err != nil {
 		t.Errorf("AddToSprint = %q, %v, want nothing", note, err)
@@ -193,7 +194,7 @@ func TestAddToSprintActive(t *testing.T) {
 		agileSprint{ID: 2, Name: "Now", State: "active", Start: ts(2)},
 		agileSprint{ID: 3, Name: "Next", State: "future"},
 	)
-	note, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
+	note, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
 	if note != "" || err != nil {
 		t.Fatalf("AddToSprint = %q, %v", note, err)
 	}
@@ -216,7 +217,7 @@ func TestAddToSprintMostRecentActive(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			srv := newAgileServer(t, tt.sprints...)
-			if _, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("")); err != nil {
+			if _, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("")); err != nil {
 				t.Fatal(err)
 			}
 			if id, _ := srv.addedTo(t); id != tt.want {
@@ -233,7 +234,7 @@ func TestAddToSprintLeavesCardInOpenSprint(t *testing.T) {
 			t.Parallel()
 			srv := newAgileServer(t, agileSprint{ID: 2, Name: "Now", State: "active"})
 			srv.cardIn = &agileSprint{ID: 5, Name: "Other", State: state}
-			note, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
+			note, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
 			if note != "" || err != nil {
 				t.Fatalf("AddToSprint = %q, %v", note, err)
 			}
@@ -244,7 +245,7 @@ func TestAddToSprintLeavesCardInOpenSprint(t *testing.T) {
 		t.Parallel()
 		srv := newAgileServer(t, agileSprint{ID: 2, Name: "Now", State: "active"})
 		srv.cardIn = &agileSprint{ID: 1, Name: "Old", State: "closed"}
-		if _, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("")); err != nil {
+		if _, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("")); err != nil {
 			t.Fatal(err)
 		}
 		if id, _ := srv.addedTo(t); id != 2 {
@@ -264,7 +265,7 @@ func TestAddToSprintNamed(t *testing.T) {
 				agileSprint{ID: 4, Name: "  Sprint 42 ", State: state},
 				agileSprint{ID: 5, Name: "Sprint 42", State: "closed"},
 			)
-			note, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(" sPRINT 42"))
+			note, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(" sPRINT 42"))
 			if note != "" || err != nil {
 				t.Fatalf("AddToSprint = %q, %v", note, err)
 			}
@@ -278,7 +279,7 @@ func TestAddToSprintNamed(t *testing.T) {
 func TestAddToSprintNamedMissingFallsBackWithNote(t *testing.T) {
 	t.Parallel()
 	srv := newAgileServer(t, agileSprint{ID: 2, Name: "Now", State: "active"})
-	note, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("Sprint 42"))
+	note, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("Sprint 42"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +298,7 @@ func TestAddToSprintNamedAmbiguousFallsBack(t *testing.T) {
 		agileSprint{ID: 2, Name: "Sprint 42", State: "active"},
 		agileSprint{ID: 3, Name: "sprint 42", State: "future"},
 	)
-	note, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("Sprint 42"))
+	note, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", milestoneSprint("Sprint 42"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +314,7 @@ func TestAddToSprintNamedAmbiguousFallsBack(t *testing.T) {
 func TestAddToSprintNoActiveSprintIsError(t *testing.T) {
 	t.Parallel()
 	srv := newAgileServer(t, agileSprint{ID: 3, Name: "Next", State: "future"})
-	p := sprintProvider(srv, "created")
+	p := sprintProvider(t, srv, "created")
 	_, err := p.AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
 	want := fmt.Sprintf("board %d has no active sprint; the card stays in the backlog", agileBoard)
 	if err == nil || err.Error() != want {
@@ -329,7 +330,7 @@ func TestAddToSprintNoActiveSprintIsError(t *testing.T) {
 func TestAddToSprintMomentMismatchDoesNothing(t *testing.T) {
 	t.Parallel()
 	srv := newAgileServer(t, agileSprint{ID: 2, Name: "Now", State: "active"})
-	note, err := sprintProvider(srv, "started").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
+	note, err := sprintProvider(t, srv, "started").AddToSprint(context.Background(), "PROJ-1", milestoneSprint(""))
 	if note != "" || err != nil {
 		t.Errorf("AddToSprint = %q, %v", note, err)
 	}
@@ -344,7 +345,7 @@ func TestTaskAndInitiativeCardsNeverAdded(t *testing.T) {
 	for _, kind := range []domain.Kind{domain.KindTask, domain.KindInitiative} {
 		r := milestoneSprint("")
 		r.Kind = kind
-		note, err := sprintProvider(srv, "created").AddToSprint(context.Background(), "PROJ-1", r)
+		note, err := sprintProvider(t, srv, "created").AddToSprint(context.Background(), "PROJ-1", r)
 		if note != "" || err != nil {
 			t.Errorf("%s: AddToSprint = %q, %v", kind, note, err)
 		}

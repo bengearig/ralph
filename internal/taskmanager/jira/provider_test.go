@@ -104,7 +104,7 @@ func TestCreateMapsEachKind(t *testing.T) {
 			srv := newJiraServer(t)
 			cfg := testConfig(srv.URL + "/")
 			cfg.Labels = []string{" ralph ", "ralph", "x"}
-			p := NewProvider(cfg, 0, goodEnv(), nil)
+			p := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
 			card, err := p.Create(context.Background(), req(tt.kind, tt.parent))
 			if err != nil {
 				t.Fatal(err)
@@ -140,7 +140,7 @@ func TestCreateWithoutParentKeyFailsWithoutRequest(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
 			srv := newJiraServer(t)
-			p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+			p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 			_, err := p.Create(context.Background(), req(kind, ""))
 			if err == nil || err.Error() != "jira: T-3 needs its parent card; create the parent first" {
 				t.Fatalf("err = %v", err)
@@ -155,7 +155,7 @@ func TestCreateWithoutParentKeyFailsWithoutRequest(t *testing.T) {
 func TestSummaryTruncation(t *testing.T) {
 	t.Parallel()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	r := req(domain.KindInitiative, "")
 	r.Title = strings.Repeat("é世", 150)
 	if _, err := p.Create(context.Background(), r); err != nil {
@@ -176,7 +176,7 @@ func TestDescriptionTruncationAndFooter(t *testing.T) {
 	run := func(t *testing.T, desc string) captured {
 		t.Helper()
 		srv := newJiraServer(t)
-		p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+		p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 		r := req(domain.KindInitiative, "")
 		r.Description = desc
 		if _, err := p.Create(context.Background(), r); err != nil {
@@ -226,7 +226,7 @@ func TestDescriptionTruncationAndFooter(t *testing.T) {
 func TestUpdateSendsSummaryAndDescription(t *testing.T) {
 	t.Parallel()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	if err := p.Update(context.Background(), "PROJ-7", req(domain.KindTask, "PROJ-1")); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestValidateReportsAllProblems(t *testing.T) {
 	t.Run("bad", func(t *testing.T) {
 		t.Parallel()
 		cfg := config.JiraConfig{BaseURL: "ftp://x", Labels: []string{"has space"}, EmailEnv: "JIRA_EMAIL", TokenEnv: "JIRA_TOKEN"}
-		err := NewProvider(cfg, 0, envMap(map[string]string{"JIRA_EMAIL": "a@b"}), nil).Validate()
+		err := NewProvider(cfg, 0, envMap(map[string]string{"JIRA_EMAIL": "a@b"}), testHTTPClient(t)).Validate()
 		if err == nil {
 			t.Fatal("no error")
 		}
@@ -261,7 +261,7 @@ func TestValidateReportsAllProblems(t *testing.T) {
 	t.Run("good", func(t *testing.T) {
 		t.Parallel()
 		srv := newJiraServer(t)
-		if err := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil).Validate(); err != nil {
+		if err := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t)).Validate(); err != nil {
 			t.Fatal(err)
 		}
 		if n := len(srv.requests()); n != 0 {
@@ -297,7 +297,7 @@ func TestClientBuildFailureIsRetried(t *testing.T) {
 		v, ok := env[k]
 		return v, ok
 	}
-	p := NewProvider(testConfig(srv.URL), 0, lookup, nil)
+	p := NewProvider(testConfig(srv.URL), 0, lookup, testHTTPClient(t))
 	r := req(domain.KindInitiative, "")
 	if _, err := p.Create(context.Background(), r); err == nil || !strings.Contains(err.Error(), "environment variable JIRA_TOKEN (task_manager.jira.token_env) is not set") {
 		t.Fatalf("err = %v", err)
@@ -313,7 +313,7 @@ func TestClientBuildFailureIsRetried(t *testing.T) {
 func updateParent(t *testing.T, kind domain.Kind, parent, previous string) (map[string]any, bool) {
 	t.Helper()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	r := req(kind, parent)
 	r.PreviousParentKey = previous
 	if err := p.Update(context.Background(), "PROJ-7", r); err != nil {
@@ -377,7 +377,7 @@ func storeReq(kind domain.Kind, parent string) taskmanager.CardRequest {
 func TestSummaryHasStorePrefixWithinLimit(t *testing.T) {
 	t.Parallel()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	if _, err := p.Create(context.Background(), storeReq(domain.KindInitiative, "")); err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ func TestCreateSendsStoreLabelWithConfiguredLabels(t *testing.T) {
 			srv := newJiraServer(t)
 			cfg := testConfig(srv.URL)
 			cfg.Labels = tt.configured
-			p := NewProvider(cfg, 0, goodEnv(), nil)
+			p := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
 			r := storeReq(domain.KindInitiative, "")
 			if name == "unstamped" {
 				r.StoreID = ""
@@ -437,7 +437,7 @@ func TestUpdateAddsStoreLabelOnly(t *testing.T) {
 	srv := newJiraServer(t)
 	cfg := testConfig(srv.URL)
 	cfg.Labels = []string{"ralph"}
-	p := NewProvider(cfg, 0, goodEnv(), nil)
+	p := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
 	if err := p.Update(context.Background(), "PROJ-7", storeReq(domain.KindTask, "PROJ-1")); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestUpdateAddsStoreLabelOnly(t *testing.T) {
 	}
 
 	srv2 := newJiraServer(t)
-	p = NewProvider(testConfig(srv2.URL), 0, goodEnv(), nil)
+	p = NewProvider(testConfig(srv2.URL), 0, goodEnv(), testHTTPClient(t))
 	if err := p.Update(context.Background(), "PROJ-7", req(domain.KindTask, "PROJ-1")); err != nil {
 		t.Fatal(err)
 	}

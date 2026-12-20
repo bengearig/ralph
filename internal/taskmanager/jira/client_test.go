@@ -41,7 +41,7 @@ func goodEnv() func(string) (string, bool) {
 
 func newTestClient(t *testing.T, baseURL string, timeout time.Duration) *Client {
 	t.Helper()
-	c, err := NewClient(testConfig(baseURL), timeout, goodEnv(), nil)
+	c, err := NewClient(testConfig(baseURL), timeout, goodEnv(), testHTTPClient(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestNewClientRequiresEnv(t *testing.T) {
 		{"blank token", map[string]string{"JIRA_EMAIL": testEmail, "JIRA_TOKEN": ""}, "environment variable JIRA_TOKEN (task_manager.jira.token_env) is not set"},
 	}
 	for _, tt := range tests {
-		c, err := NewClient(testConfig("https://example.atlassian.net"), time.Second, envMap(tt.env), nil)
+		c, err := NewClient(testConfig("https://example.atlassian.net"), time.Second, envMap(tt.env), testHTTPClient(t))
 		if err == nil || err.Error() != tt.want {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
 		}
@@ -396,4 +396,14 @@ func TestTimeout(t *testing.T) {
 		t.Errorf("err = %v, want a deadline error", err)
 	}
 	assertNoSecrets(t, err)
+}
+
+// testHTTPClient gives a test its own transport so that httptest.Server.Close
+// in a parallel test cannot close this test's idle connections via
+// http.DefaultTransport.
+func testHTTPClient(t *testing.T) *http.Client {
+	t.Helper()
+	tr := &http.Transport{}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr}
 }

@@ -30,7 +30,7 @@ const standardProject = `{"issueTypes":[
 func preflight(t *testing.T, body string) error {
 	t.Helper()
 	srv := projectServer(t, body)
-	return NewProvider(testConfig(srv.URL), 0, goodEnv(), nil).Preflight(context.Background())
+	return NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t)).Preflight(context.Background())
 }
 
 func requireContains(t *testing.T, err error, want ...string) {
@@ -120,6 +120,6 @@ func TestPreflightRequestFailureIsReturned(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
-	err := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil).Preflight(context.Background())
+	err := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t)).Preflight(context.Background())
 	requireContains(t, err, "404", "base_url", "project_key")
 }
