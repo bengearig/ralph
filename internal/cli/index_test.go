@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ import (
 
 var (
 	indexResult   = regexp.MustCompile(`^rechunked (\d+), embedded (\d+), remaining (\d+) \(vector\)\n$`)
-	indexProgress = regexp.MustCompile(`(?m)^embedded \d+/\d+$`)
+	indexProgress = regexp.MustCompile(`(?m)^\[\d+/\d+\]$`)
 )
 
 func TestIndexCommand(t *testing.T) {
@@ -58,5 +59,45 @@ func TestIndexCommand(t *testing.T) {
 	e.mustJSON(&rep, "index", "--rebuild")
 	if rep.Rechunked == 0 {
 		t.Errorf("rebuild report = %+v, want rechunked", rep)
+	}
+}
+
+func TestIndexProgress(t *testing.T) {
+	t.Parallel()
+	srv := newEmbedServer(t)
+	e := newOllamaEnv(t, srv.URL)
+	srv.down.Store(true)
+	for i := range 70 {
+		e.mustRun("doc", "create", fmt.Sprintf("Note %d", i), "--kind", "note", "--body", fmt.Sprintf("body %d", i))
+	}
+	srv.down.Store(false)
+
+	out := e.mustRun("index")
+	if want := "embedding chunks: 70 items\n[32/70]\n[64/70]\n[70/70]\n"; e.stderr() != want {
+		t.Errorf("stderr = %q, want %q", e.stderr(), want)
+	}
+	if !indexResult.MatchString(out) || strings.Contains(out, "[") {
+		t.Errorf("stdout = %q, want only the report", out)
+	}
+
+	e.mustRun("index")
+	if e.stderr() != "" {
+		t.Errorf("nothing stale: stderr = %q", e.stderr())
+	}
+
+	srv.down.Store(true)
+	e.mustRun("doc", "create", "Late", "--kind", "note", "--body", "late")
+	srv.down.Store(false)
+	e.mustRun("index", "--no-progress")
+	if e.stderr() != "" {
+		t.Errorf("--no-progress stderr = %q", e.stderr())
+	}
+
+	srv.down.Store(true)
+	e.mustRun("doc", "create", "Later", "--kind", "note", "--body", "later")
+	srv.down.Store(false)
+	e.mustRun("index", "--json")
+	if e.stderr() != "" {
+		t.Errorf("--json stderr = %q", e.stderr())
 	}
 }

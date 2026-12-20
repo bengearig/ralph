@@ -12,6 +12,7 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/importer"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/progress"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -29,7 +30,8 @@ type importAsNewResult struct {
 
 func (b *builder) importCommand() *cobra.Command {
 	var dirs, files []string
-	var asNew, again, noProgress bool
+	var noProgress *bool
+	var asNew, again bool
 	var kind, initiative string
 	cmd := &cobra.Command{
 		Use:   "import",
@@ -65,7 +67,7 @@ func (b *builder) importCommand() *cobra.Command {
 				}
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.runImport(ctx, dirs, files, asNew, noProgress, opts)
+				return a.runImport(ctx, dirs, files, asNew, *noProgress, opts)
 			})
 		},
 	}
@@ -76,7 +78,7 @@ func (b *builder) importCommand() *cobra.Command {
 	f.StringVar(&kind, "kind", string(domain.DocReference), "with --as-new: document kind")
 	f.StringVar(&initiative, "initiative", "", "with --as-new: scope documents to this initiative (default: project-wide)")
 	f.BoolVar(&again, "again", false, "with --as-new: create a new document even for files already imported")
-	f.BoolVar(&noProgress, "no-progress", false, "do not write progress lines to standard error")
+	noProgress = addNoProgressFlag(cmd)
 	return cmd
 }
 
@@ -123,8 +125,12 @@ func (a *app) runImport(ctx context.Context, dirs, files []string, asNew, noProg
 	}
 
 	if asNew {
-		opts.Progress = a.importProgress("importing", noProgress)
-		outcomes, err := a.svc.ImportAsNew(ctx, toImport, opts)
+		rep := a.newReporter(noProgress)
+		opts.Progress = importProgress(rep, "importing files")
+		outcomes, err := func() ([]service.AsNewOutcome, error) {
+			defer rep.Finish()
+			return a.svc.ImportAsNew(ctx, toImport, opts)
+		}()
 		if err != nil {
 			return err
 		}
@@ -154,7 +160,11 @@ func (a *app) runImport(ctx context.Context, dirs, files []string, asNew, noProg
 		return nil
 	}
 
-	outcomes, err := a.svc.QueueImports(ctx, toImport, a.importProgress("queueing", noProgress))
+	rep := a.newReporter(noProgress)
+	outcomes, err := func() ([]service.ImportOutcome, error) {
+		defer rep.Finish()
+		return a.svc.QueueImports(ctx, toImport, importProgress(rep, "queueing files"))
+	}()
 	if err != nil {
 		return err
 	}
@@ -171,16 +181,14 @@ func (a *app) runImport(ctx context.Context, dirs, files []string, asNew, noProg
 	return writeQueueText(a.rt.Out, outcomes, skipped, len(pending))
 }
 
-// importProgress returns the service callback, or nil when progress is off.
-func (a *app) importProgress(label string, off bool) service.ImportProgress {
-	if off || a.json {
-		return nil
-	}
+// importProgress adapts the service callback to the reporter.
+func importProgress(rep *progress.Reporter, label string) service.ImportProgress {
 	return func(done, total int, path string) {
 		if done == 0 {
+			rep.Start(label, total)
 			return
 		}
-		_, _ = fmt.Fprintf(a.rt.Err, "%s %d/%d: %s\n", label, done, total, path)
+		rep.Step(path)
 	}
 }
 

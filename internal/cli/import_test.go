@@ -222,34 +222,93 @@ func TestImportAsNew(t *testing.T) {
 	}
 }
 
-func TestImportProgressLines(t *testing.T) {
+func TestImportProgressPlain(t *testing.T) {
 	t.Parallel()
 	e := newImportEnv(t)
 	e.docsFixture()
 
 	out := e.mustRun("import", "--dir", "docs")
-	if got := e.errOut.String(); !strings.Contains(got, "queueing 1/2: docs/a.md\nqueueing 2/2: docs/b.md\n") {
-		t.Errorf("stderr = %q", got)
+	if got, want := e.errOut.String(), "queueing files: 2 items\n[1/2] docs/a.md\n[2/2] docs/b.md\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("stderr = %q, want suffix %q", got, want)
 	}
-	if strings.Contains(out, "queueing") {
+	if strings.Contains(out, "queueing") || strings.Contains(out, "[1/2]") {
 		t.Errorf("stdout = %q holds progress", out)
 	}
 
-	e.mustRun("import", "--dir", "docs", "--no-progress")
-	if strings.Contains(e.errOut.String(), "queueing") {
-		t.Errorf("--no-progress stderr = %q", e.errOut.String())
+	out = e.mustRun("import", "--dir", "docs", "--as-new")
+	if got, want := e.errOut.String(), "importing files: 2 items\n[1/2] docs/a.md\n[2/2] docs/b.md\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("as-new stderr = %q, want suffix %q", got, want)
 	}
-	e.mustRun("import", "--dir", "docs", "--json")
-	if strings.Contains(e.errOut.String(), "queueing") {
-		t.Errorf("--json stderr = %q", e.errOut.String())
+	if strings.Contains(out, "importing files") || strings.Contains(out, "[1/2]") {
+		t.Errorf("as-new stdout = %q holds progress", out)
 	}
 
-	out = e.mustRun("import", "--dir", "docs", "--as-new")
-	if got := e.errOut.String(); !strings.Contains(got, "importing 1/2: docs/a.md\nimporting 2/2: docs/b.md\n") {
-		t.Errorf("as-new stderr = %q", got)
+	e.mustRun("import", "--dir", "empty")
+	if got := e.errOut.String(); strings.Contains(got, "items") || strings.Contains(got, "[") {
+		t.Errorf("no files: stderr = %q holds progress", got)
 	}
-	if strings.Contains(out, "importing 1/2") {
-		t.Errorf("as-new stdout = %q holds progress", out)
+}
+
+func TestImportProgressOff(t *testing.T) {
+	t.Parallel()
+	const warning = "warning: not in a git work tree; .gitignore rules were not applied\n"
+	tests := []struct {
+		name  string
+		args  []string
+		extra string
+		json  bool
+	}{
+		{name: "no-progress", args: []string{"--no-progress"}},
+		{name: "json", args: []string{"--json"}, json: true},
+		{name: "setting never", extra: "ui:\n  progress: never\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newImportEnv(t)
+			e.docsFixture()
+			if tt.extra != "" {
+				path := config.ProjectPath(e.rt.WorkDir)
+				if err := os.WriteFile(path, []byte("embeddings:\n  provider: none\n"+tt.extra), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := e.mustRun(append([]string{"import", "--dir", "docs"}, tt.args...)...)
+			want := warning
+			if tt.json {
+				want = ""
+			}
+			if got := e.errOut.String(); got != want {
+				t.Errorf("stderr = %q, want %q", got, want)
+			}
+			if tt.json {
+				if !strings.HasPrefix(out, "{") {
+					t.Errorf("stdout = %q", out)
+				}
+			} else if !strings.HasPrefix(out, "new (2):\n  docs/a.md\n  docs/b.md\n") {
+				t.Errorf("stdout = %q", out)
+			}
+		})
+	}
+}
+
+func TestImportProgressLive(t *testing.T) {
+	t.Parallel()
+	e := newImportEnv(t)
+	e.docsFixture()
+	e.rt.ErrIsTerminal = true
+	e.rt.Environ = []string{"TERM=xterm"}
+
+	out := e.mustRun("import", "--dir", "docs")
+	got := e.errOut.String()
+	if !strings.Contains(got, "\r") || !strings.Contains(got, "[") {
+		t.Errorf("stderr = %q lacks the bar and carriage returns", got)
+	}
+	if !strings.HasSuffix(got, "\r\x1b[2K") {
+		t.Errorf("stderr = %q does not end with the line cleared", got)
+	}
+	if !strings.Contains(out, "new (2):") || strings.Contains(out, "\r") {
+		t.Errorf("stdout = %q", out)
 	}
 }
 
