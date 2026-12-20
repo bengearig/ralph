@@ -92,6 +92,21 @@ task_manager:
     # Labels put on every card when it is created. A list in a later layer
     # replaces an earlier one.
     labels: []
+    # Jira status names each ralph status moves a card to, keyed by ralph status
+    # (PROPOSED, TODO, IN_PROGRESS, BLOCKED or DONE; CANCELLED has
+    # canceled_status). A value is one name or a list of names to pass through
+    # in order, for workflows that gate transitions, for example
+    # DONE: [In Progress, In Review, Done]. A move uses the workflow transition
+    # whose target status has the name. Entries set in a later layer merge with
+    # these key by key; an empty value, such as BLOCKED: [], stops that status
+    # from moving cards.
+    status_map:
+      TODO: [To Do]
+      IN_PROGRESS: [In Progress]
+      DONE: [Done]
+    # Jira status that cancelled and deleted work moves its card to, for
+    # example Cancelled. Empty leaves the card where it is.
+    canceled_status: ""
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 )
 
@@ -144,6 +145,11 @@ type JiraConfig struct {
 	TokenEnv   string         `koanf:"token_env" json:"token_env"`
 	IssueTypes JiraIssueTypes `koanf:"issue_types" json:"issue_types"`
 	Labels     []string       `koanf:"labels" json:"labels"`
+
+	// StatusMap maps a ralph status to the Jira status names to move a card
+	// through, in order. An empty list leaves cards where they are.
+	StatusMap      map[string][]string `koanf:"status_map" json:"status_map"`
+	CanceledStatus string              `koanf:"canceled_status" json:"canceled_status"`
 }
 
 // JiraIssueTypes names the Jira issue type used for each kind of card.
@@ -176,6 +182,39 @@ func (j JiraConfig) validate() []error {
 	for _, l := range j.Labels {
 		if l == "" || strings.IndexFunc(l, unicode.IsSpace) >= 0 {
 			bad("task_manager.jira.labels: %q is not valid; a label must be non-empty and contain no whitespace", l)
+		}
+	}
+	return append(errs, j.validateStatusMap()...)
+}
+
+// statusMapKey is the settings key under which status_map entries sit.
+const statusMapKey = "task_manager.jira.status_map"
+
+func (j JiraConfig) validateStatusMap() []error {
+	var errs []error
+	keys := make([]string, 0, len(j.StatusMap))
+	for k := range j.StatusMap {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		switch s := domain.Status(k); {
+		case s == domain.StatusCancelled:
+			errs = append(errs, fmt.Errorf("%s: %s is not a valid key; set task_manager.jira.canceled_status for cancelled work", statusMapKey, k))
+			continue
+		case !s.Valid():
+			errs = append(errs, fmt.Errorf("%s: %q is not a valid key; allowed keys: PROPOSED, TODO, IN_PROGRESS, BLOCKED, DONE", statusMapKey, k))
+			continue
+		}
+		names := j.StatusMap[k]
+		blank := 0
+		for _, n := range names {
+			if strings.TrimSpace(n) == "" {
+				blank++
+			}
+		}
+		if blank > 0 && blank < len(names) {
+			errs = append(errs, fmt.Errorf("%s.%s: every status name must be non-empty; use an empty value to stop %s from moving cards", statusMapKey, k, k))
 		}
 	}
 	return errs

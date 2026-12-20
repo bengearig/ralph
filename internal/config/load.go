@@ -193,7 +193,7 @@ func loadFile(k *koanf.Koanf, path string, required bool, known map[string]bool)
 	slices.Sort(keys)
 	var unknown []error
 	for _, key := range keys {
-		if !known[key] {
+		if !known[key] && !strings.HasPrefix(key, statusMapKey+delim) {
 			unknown = append(unknown, fmt.Errorf("%s: unknown setting %q", path, key))
 		}
 	}

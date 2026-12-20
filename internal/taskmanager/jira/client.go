@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -151,6 +152,98 @@ func (c *Client) UpdateIssue(ctx context.Context, key string, f IssueFields) err
 	}
 	_, err = c.do(ctx, http.MethodPut, issuePath+"/"+url.PathEscape(key), body)
 	return err
+}
+
+// IssueStatus returns the name of the card's current status.
+func (c *Client) IssueStatus(ctx context.Context, key string) (string, error) {
+	path := issuePath + "/" + url.PathEscape(key)
+	data, err := c.do(ctx, http.MethodGet, path+"?fields=status", nil)
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		Fields struct {
+			Status nameRef `json:"status"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return "", fmt.Errorf("jira: GET %s: response is not valid JSON: %w", path, err)
+	}
+	if resp.Fields.Status.Name == "" {
+		return "", fmt.Errorf("jira: GET %s: response has no status", path)
+	}
+	return resp.Fields.Status.Name, nil
+}
+
+// MoveIssue moves a card through the statuses of path in order. It carries on
+// from the step after the card's current status when that is in path, and
+// stops at the first step with no transition, leaving the card where it got to.
+func (c *Client) MoveIssue(ctx context.Context, key string, path []string) error {
+	current, err := c.IssueStatus(ctx, key)
+	if err != nil {
+		return err
+	}
+	steps := path
+	for i, name := range path {
+		if strings.EqualFold(name, current) {
+			steps = path[i+1:]
+			break
+		}
+	}
+	for _, name := range steps {
+		if strings.EqualFold(name, current) {
+			continue
+		}
+		if err := c.transition(ctx, key, name); err != nil {
+			return err
+		}
+		current = name
+	}
+	return nil
+}
+
+type transitionInfo struct {
+	ID string  `json:"id"`
+	To nameRef `json:"to"`
+}
+
+func (c *Client) transition(ctx context.Context, key, status string) error {
+	path := issuePath + "/" + url.PathEscape(key) + "/transitions"
+	data, err := c.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	var list struct {
+		Transitions []transitionInfo `json:"transitions"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return fmt.Errorf("jira: GET %s: response is not valid JSON: %w", path, err)
+	}
+	var reachable []string
+	for _, t := range list.Transitions {
+		if strings.EqualFold(t.To.Name, status) {
+			body, err := json.Marshal(struct {
+				Transition struct {
+					ID string `json:"id"`
+				} `json:"transition"`
+			}{struct {
+				ID string `json:"id"`
+			}{t.ID}})
+			if err != nil {
+				return fmt.Errorf("jira: encode transition request: %w", err)
+			}
+			_, err = c.do(ctx, http.MethodPost, path, body)
+			return err
+		}
+		reachable = append(reachable, t.To.Name)
+	}
+	sort.Strings(reachable)
+	reachable = slices.Compact(reachable)
+	names := "none"
+	if len(reachable) > 0 {
+		names = strings.Join(reachable, ", ")
+	}
+	return fmt.Errorf("jira: %s: no transition to status %q; reachable statuses: %s", key, status, names)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {

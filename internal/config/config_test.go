@@ -292,6 +292,7 @@ func TestTaskManagerDefaults(t *testing.T) {
 		TokenEnv:   "RALPH_JIRA_TOKEN",
 		IssueTypes: JiraIssueTypes{Initiative: "Epic", Milestone: "Task", Task: "Sub-task"},
 		Labels:     []string{},
+		StatusMap:  map[string][]string{"TODO": {"To Do"}, "IN_PROGRESS": {"In Progress"}, "DONE": {"Done"}},
 	}}
 	if !reflect.DeepEqual(l.Config.TaskManager, want) {
 		t.Errorf("defaults = %+v, want %+v", l.Config.TaskManager, want)
@@ -482,5 +483,84 @@ func TestJiraValidation(t *testing.T) {
 	}
 	if _, err := loadCardKinds(t, "task_manager:\n  provider: none\n  jira:\n    base_url: nonsense\n    token_env: \"\"\n    labels: [\"a b\"]\n"); err != nil {
 		t.Errorf("provider none: jira settings were validated: %v", err)
+	}
+}
+
+func loadStatusMap(t *testing.T, body string) (*Loaded, error) {
+	t.Helper()
+	return Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  provider: jira\n  jira:\n    base_url: https://example.atlassian.net\n    project_key: PROJ\n"+body)})
+}
+
+func TestStatusMapDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := l.Config.TaskManager.Jira
+	want := map[string][]string{"TODO": {"To Do"}, "IN_PROGRESS": {"In Progress"}, "DONE": {"Done"}}
+	if !reflect.DeepEqual(j.StatusMap, want) {
+		t.Errorf("status_map = %v, want %v", j.StatusMap, want)
+	}
+	if j.CanceledStatus != "" {
+		t.Errorf("canceled_status = %q, want empty", j.CanceledStatus)
+	}
+}
+
+func TestStatusMapMergesWithDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := loadStatusMap(t, "    canceled_status: Cancelled\n    status_map:\n      BLOCKED: Blocked\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := l.Config.TaskManager.Jira
+	want := map[string][]string{"TODO": {"To Do"}, "IN_PROGRESS": {"In Progress"}, "DONE": {"Done"}, "BLOCKED": {"Blocked"}}
+	if !reflect.DeepEqual(j.StatusMap, want) {
+		t.Errorf("status_map = %v, want %v", j.StatusMap, want)
+	}
+	if j.CanceledStatus != "Cancelled" {
+		t.Errorf("canceled_status = %q", j.CanceledStatus)
+	}
+
+	l, err = loadStatusMap(t, "    status_map:\n      DONE: [In Review, Done]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = map[string][]string{"TODO": {"To Do"}, "IN_PROGRESS": {"In Progress"}, "DONE": {"In Review", "Done"}}
+	if got := l.Config.TaskManager.Jira.StatusMap; !reflect.DeepEqual(got, want) {
+		t.Errorf("status_map = %v, want %v", got, want)
+	}
+}
+
+func TestStatusMapBlankStopsMoves(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{`""`, "[]", `[""]`, `[" ", ""]`} {
+		l, err := loadStatusMap(t, "    status_map:\n      TODO: "+v+"\n")
+		if err != nil {
+			t.Errorf("%s: %v", v, err)
+			continue
+		}
+		for _, n := range l.Config.TaskManager.Jira.StatusMap["TODO"] {
+			if strings.TrimSpace(n) != "" {
+				t.Errorf("%s: TODO = %q, want blank", v, l.Config.TaskManager.Jira.StatusMap["TODO"])
+			}
+		}
+		if got := l.Config.TaskManager.Jira.StatusMap["DONE"]; !reflect.DeepEqual(got, []string{"Done"}) {
+			t.Errorf("%s: DONE = %q, want the default", v, got)
+		}
+	}
+}
+
+func TestStatusMapRefusesCancelledAndUnknownKeys(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ body, want string }{
+		{"      CANCELLED: Cancelled\n", "task_manager.jira.canceled_status"},
+		{"      NOPE: Done\n", `"NOPE" is not a valid key`},
+		{"      TODO: [To Do, \"\"]\n", "task_manager.jira.status_map.TODO: every status name must be non-empty"},
+	} {
+		_, err := loadStatusMap(t, "    status_map:\n"+tc.body)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: err = %v, want one containing %q", tc.body, err, tc.want)
+		}
 	}
 }

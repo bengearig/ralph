@@ -309,15 +309,3 @@ func TestClientBuildFailureIsRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestSetStatusDoesNothing(t *testing.T) {
-	t.Parallel()
-	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
-	if err := p.SetStatus(context.Background(), "PROJ-1", "DONE"); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(srv.requests()); n != 0 {
-		t.Errorf("server saw %d requests", n)
-	}
-}

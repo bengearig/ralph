@@ -116,8 +116,33 @@ func (p *Provider) Update(ctx context.Context, key string, req taskmanager.CardR
 	return c.UpdateIssue(ctx, key, fields)
 }
 
-// SetStatus does nothing yet.
-func (p *Provider) SetStatus(context.Context, string, string) error { return nil }
+// SetStatus moves the card key along the configured path for status. A status
+// with no path leaves the card alone.
+func (p *Provider) SetStatus(ctx context.Context, key, status string) error {
+	path := p.statusPath(status)
+	if len(path) == 0 {
+		return nil
+	}
+	c, err := p.getClient()
+	if err != nil {
+		return err
+	}
+	return c.MoveIssue(ctx, key, path)
+}
+
+func (p *Provider) statusPath(status string) []string {
+	names := p.cfg.StatusMap[status]
+	if domain.Status(status) == domain.StatusCancelled {
+		names = []string{p.cfg.CanceledStatus}
+	}
+	var path []string
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" {
+			path = append(path, n)
+		}
+	}
+	return path
+}
 
 func (p *Provider) getClient() (*Client, error) {
 	p.mu.Lock()
