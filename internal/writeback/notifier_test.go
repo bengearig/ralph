@@ -1,0 +1,455 @@
+package writeback_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/issuetracker"
+	"github.com/bengearig/ralph/internal/issuetracker/fake"
+	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/processor"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/writeback"
+)
+
+var t0 = time.Date(2031, 1, 2, 3, 4, 5, 0, time.UTC)
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+type world struct {
+	st      *sqlite.Store
+	svc     *service.Service
+	project int64
+	clock   *clock
+	fake    *fake.Tracker
+	n       *writeback.Notifier
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	p, err := store.EnsureImplicitProject(t.Context(), st, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := service.New(st, service.Options{ProjectID: p.Project.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{st: st, svc: svc, project: p.Project.ID, clock: &clock{t: t0}, fake: fake.New()}
+	w.n, err = writeback.New(writeback.Notifier{
+		Store:   st,
+		Source:  svc,
+		Tracker: func() (issuetracker.Tracker, error) { return w.fake, nil },
+		Now:     w.clock.Now,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return w
+}
+
+func issueRef(number int) issuetracker.Ref {
+	return issuetracker.Ref{Provider: "fake", Namespace: "acme", Repository: "widgets", Number: number}
+}
+
+func parse(t *testing.T, kind domain.Kind, id string) int64 {
+	t.Helper()
+	n, err := domain.ParseID(kind, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// sourced creates an initiative linked to issue number.
+func (w *world) sourced(t *testing.T, title string, number int) int64 {
+	t.Helper()
+	v, err := w.svc.CreateInitiativeFromIssue(t.Context(), issuetracker.Issue{Ref: issueRef(number), Title: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parse(t, domain.KindInitiative, v.ID)
+}
+
+func (w *world) milestone(t *testing.T, initiative int64, title string) int64 {
+	t.Helper()
+	v, err := w.svc.CreateMilestone(t.Context(), service.MilestoneInput{InitiativeID: initiative, Title: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parse(t, domain.KindMilestone, v.ID)
+}
+
+func (w *world) task(t *testing.T, milestone int64, title string) int64 {
+	t.Helper()
+	v, err := w.svc.CreateTask(t.Context(), service.TaskInput{
+		MilestoneID: milestone, Title: title, Description: "Do " + title, AcceptanceCriteria: "Done " + title,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parse(t, domain.KindTask, v.ID)
+}
+
+func (w *world) setStatus(t *testing.T, task int64, to domain.Status) {
+	t.Helper()
+	if _, err := w.svc.SetTaskStatus(t.Context(), task, to, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *world) events(t *testing.T) []event.Event {
+	t.Helper()
+	es, err := w.st.ListEvents(t.Context(), w.project, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return es
+}
+
+// last returns the latest event of typ.
+func (w *world) last(t *testing.T, typ event.Type) event.Event {
+	t.Helper()
+	es := w.events(t)
+	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].Type == typ {
+			return es[i]
+		}
+	}
+	t.Fatalf("no %s event", typ)
+	return event.Event{}
+}
+
+func (w *world) notify(t *testing.T, e event.Event) {
+	t.Helper()
+	if err := w.n.Notify(t.Context(), e); err != nil {
+		t.Fatalf("Notify(%s): %v", e.Type, err)
+	}
+}
+
+func (w *world) comment(t *testing.T, initiative int64) service.StatusComment {
+	t.Helper()
+	c, err := w.svc.StatusComment(t.Context(), initiative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (w *world) upserts() int {
+	n := 0
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpUpsert {
+			n++
+		}
+	}
+	return n
+}
+
+func requireComment(t *testing.T, w *world, ref issuetracker.Ref, want service.StatusComment) {
+	t.Helper()
+	got, ok := w.fake.Comment(ref, want.Marker)
+	if !ok || got != want.Body {
+		t.Errorf("comment %s on %s = %q, %t; want %q", want.Marker, ref, got, ok, want.Body)
+	}
+}
+
+func TestNewRefusesNilParts(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	tracker := func() (issuetracker.Tracker, error) { return w.fake, nil }
+	for name, n := range map[string]writeback.Notifier{
+		"store":   {Source: w.svc, Tracker: tracker},
+		"source":  {Store: w.st, Tracker: tracker},
+		"tracker": {Store: w.st, Source: w.svc},
+	} {
+		if _, err := writeback.New(n); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("New without %s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
+func TestNameAndTypes(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	if w.n.Name() != "issues" {
+		t.Errorf("Name = %q", w.n.Name())
+	}
+	want := []event.Type{
+		event.InitiativeSourceLinked, event.InitiativeUpdated,
+		event.MilestoneCreated, event.MilestoneUpdated, event.MilestoneDeleted,
+		event.MilestoneStatusChanged, event.MilestoneMerged,
+		event.PullRequestRecorded, event.PullRequestCleared,
+		event.TaskCreated, event.TaskStatusChanged, event.TaskDeleted,
+	}
+	got := map[event.Type]bool{}
+	for _, ty := range w.n.Types() {
+		got[ty] = true
+	}
+	for _, ty := range want {
+		if !got[ty] {
+			t.Errorf("Types lacks %s", ty)
+		}
+	}
+	if got[event.InitiativeSourceUpdated] {
+		t.Errorf("Types includes %s", event.InitiativeSourceUpdated)
+	}
+	if len(got) != len(want) {
+		t.Errorf("Types = %v, want %v", w.n.Types(), want)
+	}
+	var _ notifier.Notifier = w.n
+}
+
+func TestNotifyUpsertsComment(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	task := w.task(t, w.milestone(t, in, "One"), "a")
+	w.setStatus(t, task, domain.StatusTodo)
+
+	w.notify(t, w.last(t, event.TaskStatusChanged))
+
+	want := w.comment(t, in)
+	if !strings.Contains(want.Body, "M-1: One") || !strings.Contains(want.Body, "0 of 1 tasks done") {
+		t.Fatalf("rendered body = %q", want.Body)
+	}
+	requireComment(t, w, issueRef(7), want)
+	if n := w.upserts(); n != 1 {
+		t.Errorf("upserts = %d, want 1", n)
+	}
+}
+
+func TestNotifyTwiceKeepsOneComment(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	task := w.task(t, w.milestone(t, in, "One"), "a")
+	w.setStatus(t, task, domain.StatusTodo)
+
+	e := w.last(t, event.TaskStatusChanged)
+	w.notify(t, e)
+	w.notify(t, e)
+
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpUpsert && (c.Marker != "I-1" || c.Body != w.comment(t, in).Body) {
+			t.Errorf("upsert = %+v", c)
+		}
+	}
+}
+
+func TestEachInitiativeOfOneIssueHasItsOwnComment(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.sourced(t, "Alpha", 7)
+	b := w.sourced(t, "Beta", 7)
+	w.milestone(t, a, "One")
+	w.notify(t, w.last(t, event.MilestoneCreated))
+	w.milestone(t, b, "Two")
+	w.notify(t, w.last(t, event.MilestoneCreated))
+
+	ca, cb := w.comment(t, a), w.comment(t, b)
+	if ca.Marker == cb.Marker {
+		t.Fatalf("both initiatives use marker %q", ca.Marker)
+	}
+	requireComment(t, w, issueRef(7), ca)
+	requireComment(t, w, issueRef(7), cb)
+	if ca.Body == cb.Body {
+		t.Errorf("bodies are equal: %q", ca.Body)
+	}
+}
+
+func TestNoSourceIsSkipped(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	v, err := w.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := parse(t, domain.KindInitiative, v.ID)
+	w.milestone(t, in, "One")
+	builds := 0
+	w.n.Tracker = func() (issuetracker.Tracker, error) { builds++; return w.fake, nil }
+
+	w.notify(t, w.last(t, event.MilestoneCreated))
+
+	if len(w.fake.Calls()) != 0 || builds != 0 {
+		t.Errorf("calls = %v, builds = %d; want none", w.fake.Calls(), builds)
+	}
+}
+
+func TestArchivedInitiativeIsSkipped(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	e := w.last(t, event.MilestoneCreated)
+	if _, err := w.svc.ArchiveInitiative(t.Context(), in, service.DocumentChoice{None: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	w.notify(t, e)
+
+	if len(w.fake.Calls()) != 0 {
+		t.Errorf("calls = %v, want none", w.fake.Calls())
+	}
+}
+
+func TestProviderMismatchIsAnError(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	w.n.Tracker = func() (issuetracker.Tracker, error) { return w.fake, nil }
+	// The source says github while the tracker is the fake.
+	src, err := w.st.GetInitiativeSource(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Provider = "github"
+	if err := w.st.UpdateInitiativeSource(t.Context(), &src); err != nil {
+		t.Fatal(err)
+	}
+
+	err = w.n.Notify(t.Context(), w.last(t, event.MilestoneCreated))
+
+	want := "I-1 is linked to a github issue but issue_tracker.provider is fake"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want it to contain %q", err, want)
+	}
+	if w.upserts() != 0 {
+		t.Errorf("upserts = %d, want 0", w.upserts())
+	}
+}
+
+func TestTrackerBuildFailureIsAnError(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	e := w.last(t, event.MilestoneCreated)
+	working := w.n.Tracker
+	w.n.Tracker = func() (issuetracker.Tracker, error) { return nil, errors.New("GITHUB_TOKEN is not set") }
+
+	if err := w.n.Notify(t.Context(), e); err == nil || !strings.Contains(err.Error(), "GITHUB_TOKEN is not set") {
+		t.Fatalf("err = %v, want the cause", err)
+	}
+	if w.upserts() != 0 {
+		t.Errorf("upserts = %d, want 0", w.upserts())
+	}
+
+	w.n.Tracker = working
+	w.notify(t, e)
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+}
+
+func TestUpsertFailureIsReturnedAndRetried(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	e := w.last(t, event.MilestoneCreated)
+	w.fake.FailNext(fake.OpUpsert, errors.New("tracker down"))
+
+	if err := w.n.Notify(t.Context(), e); err == nil || !strings.Contains(err.Error(), "tracker down") {
+		t.Fatalf("err = %v, want tracker down", err)
+	}
+	if _, ok := w.fake.Comment(issueRef(7), "I-1"); ok {
+		t.Fatal("a failed upsert left a comment")
+	}
+	w.notify(t, e)
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+}
+
+func TestEventsForDeletedResourcesStillUpdate(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	ms := w.milestone(t, in, "One")
+	w.task(t, ms, "keep")
+	gone := w.task(t, ms, "gone")
+	w.notify(t, w.last(t, event.TaskCreated))
+	if !strings.Contains(w.comment(t, in).Body, "0 of 2 tasks done") {
+		t.Fatalf("body = %q", w.comment(t, in).Body)
+	}
+
+	if _, err := w.svc.DeleteTask(t.Context(), gone, true); err != nil {
+		t.Fatal(err)
+	}
+	w.notify(t, w.last(t, event.TaskDeleted))
+
+	got, _ := w.fake.Comment(issueRef(7), "I-1")
+	if !strings.Contains(got, "0 of 1 tasks done") {
+		t.Errorf("comment = %q, want one task counted", got)
+	}
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+}
+
+func TestEndToEndThroughProcessor(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	hs, err := notifier.Handlers([]notifier.Notifier{w.n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := processor.New(processor.Options{Store: w.st, ProjectID: w.project, Handlers: hs, Clock: w.clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := func() processor.Result {
+		t.Helper()
+		res, err := p.Once(context.Background(), processor.PassOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	pass()
+	in := w.sourced(t, "Alpha", 7)
+	w.fake.FailNext(fake.OpUpsert, errors.New("tracker down"))
+
+	if res := pass(); res.Failed != 1 {
+		t.Fatalf("first pass = %+v, want one failed delivery", res)
+	}
+	if _, ok := w.fake.Comment(issueRef(7), "I-1"); ok {
+		t.Fatal("comment written despite the failure")
+	}
+	w.clock.Advance(29 * time.Second)
+	if res := pass(); res.Delivered != 0 {
+		t.Fatalf("pass before the backoff = %+v, want nothing delivered", res)
+	}
+	w.clock.Advance(time.Second)
+	if res := pass(); res.Failed != 0 || res.Delivered == 0 {
+		t.Fatalf("pass after the backoff = %+v, want deliveries", res)
+	}
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+}
