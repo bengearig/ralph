@@ -9,6 +9,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed/fake"
+	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -52,6 +53,18 @@ type indexedEnv struct {
 	fake  *fake.Embedder
 	log   *bytes.Buffer
 	index *search.Index
+}
+
+// drain runs one processor pass that embeds every queued owner, ignoring waits.
+func (e indexedEnv) drain(t *testing.T) {
+	t.Helper()
+	p, err := processor.New(processor.Options{Store: e.st, ProjectID: e.svc.projectID, Indexer: e.index, Clock: e.svc.now})
+	if err != nil {
+		t.Fatalf("processor.New: %v", err)
+	}
+	if _, err := p.Once(t.Context(), processor.PassOptions{RetryNow: true}); err != nil {
+		t.Fatalf("processor pass: %v", err)
+	}
 }
 
 func newIndexedService(t *testing.T) indexedEnv {

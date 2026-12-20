@@ -322,6 +322,7 @@ func TestImportAsNewIndexesDocuments(t *testing.T) {
 	if out[0].Outcome != AsNewCreated {
 		t.Fatalf("outcome = %+v", out[0])
 	}
+	env.drain(t)
 	cs := chunksOf(t, env.st, domain.KindDocument, idOf(t, domain.KindDocument, out[0].Document))
 	requireEmbedded(t, "imported document", cs, 0)
 }

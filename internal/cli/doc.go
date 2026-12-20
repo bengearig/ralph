@@ -313,7 +313,6 @@ func docPairs(v service.DocumentView) []keyValue {
 }
 
 func (a *app) writeDocument(v service.DocumentView) error {
-	a.warnIndex(v.IndexWarning)
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}

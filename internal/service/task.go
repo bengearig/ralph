@@ -43,8 +43,7 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		return TaskView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
 	}
 	var view TaskView
-	var owner store.Owner
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 			return err
 		}
@@ -76,7 +75,6 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 			return err
 		}
 		it := taskItem(t, ms.InitiativeID)
-		owner = it.Owner
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
@@ -86,7 +84,6 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		}
 		return tx.recordMilestoneStatus(ctx, in.MilestoneID, before)
 	})
-	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -167,7 +164,7 @@ func (s *Service) archivedMilestones(ctx context.Context) (map[int64]bool, error
 // without a description or acceptance criteria.
 func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskView, error) {
 	var view TaskView
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		t, m, _, err := tx.ownTask(ctx, id)
 		if err != nil {
 			return err
@@ -217,7 +214,6 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 		}
 		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
 	})
-	view.IndexWarning = warns[store.Owner{Kind: domain.KindTask, ID: id}]
 	return view, err
 }
 

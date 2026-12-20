@@ -117,27 +117,12 @@ func TestNoQueueWithoutEmbedder(t *testing.T) {
 	}
 }
 
-func TestSuccessfulEmbedClearsRow(t *testing.T) {
-	t.Parallel()
-	env := inboxEnv(t)
-	f := createAll(t, env.svc)
-	if f.initiative.IndexWarning != "" {
-		t.Fatalf("IndexWarning = %q, want none", f.initiative.IndexWarning)
-	}
-	if got := queueLen(t, env); got != 0 {
-		t.Fatalf("queue after embedded writes = %d, want 0", got)
-	}
-}
-
-func TestFailedEmbedKeepsRowWithError(t *testing.T) {
+func TestQueuedRowIsDueAtWriteTime(t *testing.T) {
 	t.Parallel()
 	env := inboxEnv(t)
 	env.fake.FailWith(errEmbed)
 	i, err := env.svc.CreateInitiative(t.Context(), InitiativeInput{Title: "Search", Brief: "Build semantic search"})
 	mustCreate(t, err)
-	if i.IndexWarning == "" {
-		t.Fatal("the write result carries no index warning")
-	}
 	items := queuedItems(t, env)
 	if len(items) != 1 {
 		t.Fatalf("%d rows, want 1", len(items))
@@ -146,14 +131,24 @@ func TestFailedEmbedKeepsRowWithError(t *testing.T) {
 	if it.Owner != (store.Owner{Kind: domain.KindInitiative, ID: idOf(t, domain.KindInitiative, i.ID)}) {
 		t.Errorf("owner = %v, want the initiative", it.Owner)
 	}
-	if it.LastError != errEmbed.Error() {
-		t.Errorf("last error = %q, want %q", it.LastError, errEmbed.Error())
+	if it.LastError != "" {
+		t.Errorf("last error = %q, want none before the processor runs", it.LastError)
 	}
-	if it.Attempts != 1 {
-		t.Errorf("attempts after this claim = %d, want 1 (0 before it)", it.Attempts)
+	if !it.NextAttemptAt.Equal(inboxNow) {
+		t.Errorf("next attempt = %v, want the write time", it.NextAttemptAt)
 	}
-	if !it.NextAttemptAt.Equal(inboxNow.Add(30 * time.Second)) {
-		t.Errorf("next attempt = %v, want 30 seconds after the write", it.NextAttemptAt)
+}
+
+func TestProcessorPassClearsQueue(t *testing.T) {
+	t.Parallel()
+	env := inboxEnv(t)
+	createAll(t, env.svc)
+	if got := queueLen(t, env); got != 5 {
+		t.Fatalf("queue after the writes = %d, want 5", got)
+	}
+	env.drain(t)
+	if got := queueLen(t, env); got != 0 {
+		t.Fatalf("queue after a pass = %d, want 0", got)
 	}
 }
 
@@ -161,6 +156,7 @@ func TestUnchangedEmbeddedOwnerIsNotQueuedAgain(t *testing.T) {
 	t.Parallel()
 	env := inboxEnv(t)
 	f := createAll(t, env.svc)
+	env.drain(t)
 	env.fake.FailWith(errEmbed)
 	iid, _, _, _, _ := f.ids(t)
 	same := f.initiative.Brief

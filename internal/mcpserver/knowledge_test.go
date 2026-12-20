@@ -255,6 +255,9 @@ func TestSearchTool(t *testing.T) {
 	createDoc(t, cs, map[string]any{"kind": "design", "title": "Quasar engine", "body": "quasar photon engine", "initiative_id": "I-1"})
 	createDoc(t, cs, map[string]any{"kind": "note", "title": "Archived walrus", "body": "walrus tusks arctic"})
 	callTool(t, cs, "doc_archive", map[string]any{"id": "D-3"})
+	if _, err := svc.Reindex(t.Context(), false, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	run := func(args map[string]any) service.SearchView {
 		return decodeTool[service.SearchView](t, callTool(t, cs, "search", args))
@@ -299,8 +302,12 @@ func TestSearchToolFailures(t *testing.T) {
 	t.Run("unavailable", func(t *testing.T) {
 		t.Parallel()
 		f := fake.New()
-		cs := connect(t, newSearchService(t, newFakeIndex(f)), "dev", Options{})
+		svc := newSearchService(t, newFakeIndex(f))
+		cs := connect(t, svc, "dev", Options{})
 		createDoc(t, cs, map[string]any{"kind": "note", "title": "Zebra", "body": "zebra stripes"})
+		if _, err := svc.Reindex(t.Context(), false, nil); err != nil {
+			t.Fatal(err)
+		}
 		f.FailWith(embed.ErrUnavailable)
 		wantToolError(t, cs, "search", map[string]any{"query": "zebra"}, embed.ErrUnavailable.Error(), guidance)
 	})

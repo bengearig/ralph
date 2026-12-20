@@ -23,9 +23,8 @@ type Service struct {
 	index          *search.Index
 	searchLimit    int
 	now            func() time.Time
-	// embeds is set on a Service bound to a transaction; the outermost
-	// operation drains it after its commit.
-	embeds *embedQueue
+	// inTx is set on a Service bound to a transaction.
+	inTx bool
 }
 
 // Options configures a Service.
@@ -81,29 +80,12 @@ func (s *Service) Store() store.Store { return s.store }
 // InTx runs fn with a Service bound to one store transaction: if fn returns an
 // error, none of its writes persist. fn must use only the Service it is given;
 // the store may allow a single connection, so calls through s would wait on
-// the transaction. Chunks written by fn are embedded after the outermost
-// transaction commits.
+// the transaction. Chunks written by fn are queued for the processor to embed.
 func (s *Service) InTx(ctx context.Context, fn func(tx *Service) error) error {
-	_, err := s.inTx(ctx, fn)
-	return err
-}
-
-// inTx is InTx that also returns the embed warning of each owner chunked by
-// fn, keyed by owner; it is empty for a nested call.
-func (s *Service) inTx(ctx context.Context, fn func(tx *Service) error) (map[store.Owner]string, error) {
-	q := s.embeds
-	outermost := q == nil
-	if outermost {
-		q = &embedQueue{}
-	}
-	err := s.store.InTx(ctx, func(st store.Store) error {
+	return s.store.InTx(ctx, func(st store.Store) error {
 		inner := *s
 		inner.store = st
-		inner.embeds = q
+		inner.inTx = true
 		return fn(&inner)
 	})
-	if err != nil || !outermost {
-		return nil, err
-	}
-	return s.embedQueued(ctx, q), nil
 }

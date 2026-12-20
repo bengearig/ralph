@@ -39,8 +39,7 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 		return MilestoneView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
 	}
 	var view MilestoneView
-	var owner store.Owner
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		if err := tx.CheckInitiativeWritable(ctx, in.InitiativeID); err != nil {
 			return err
 		}
@@ -66,7 +65,6 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 			return err
 		}
 		it := milestoneItem(m)
-		owner = it.Owner
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
@@ -81,7 +79,6 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 		}
 		return tx.record(ctx, event.MilestoneCreated, domain.KindMilestone, m.ID, view, event.Change{})
 	})
-	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -143,7 +140,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 // 1 or invalid dependencies.
 func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatch) (MilestoneView, error) {
 	var view MilestoneView
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		m, _, err := tx.ownMilestone(ctx, id)
 		if err != nil {
 			return err
@@ -184,7 +181,6 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		}
 		return tx.record(ctx, event.MilestoneUpdated, domain.KindMilestone, id, view, renamed(previous, m.Title))
 	})
-	view.IndexWarning = warns[store.Owner{Kind: domain.KindMilestone, ID: id}]
 	return view, err
 }
 

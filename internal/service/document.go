@@ -48,8 +48,7 @@ func (s *Service) CreateDocument(ctx context.Context, in DocumentInput) (Documen
 		return DocumentView{}, err
 	}
 	var view DocumentView
-	var owner store.Owner
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err = s.InTx(ctx, func(tx *Service) error {
 		d := domain.Document{
 			ProjectID: tx.projectID,
 			Kind:      kind,
@@ -74,14 +73,12 @@ func (s *Service) CreateDocument(ctx context.Context, in DocumentInput) (Documen
 			return err
 		}
 		it := documentItem(d)
-		owner = it.Owner
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
 		view = documentView(d, true, false)
 		return tx.record(ctx, event.DocumentCreated, domain.KindDocument, d.ID, view, event.Change{})
 	})
-	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -154,7 +151,7 @@ func (s *Service) ListDocuments(ctx context.Context, f DocumentFilter) ([]Docume
 // blank title or an unknown kind.
 func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch) (DocumentView, error) {
 	var view DocumentView
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		d, err := tx.ownDocument(ctx, id)
 		if err != nil {
 			return err
@@ -190,7 +187,6 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		}
 		return tx.record(ctx, event.DocumentUpdated, domain.KindDocument, id, view, renamed(previous, d.Title))
 	})
-	view.IndexWarning = warns[store.Owner{Kind: domain.KindDocument, ID: id}]
 	return view, err
 }
 
@@ -230,7 +226,7 @@ func (s *Service) ReturnDocument(ctx context.Context, id int64, slug string) (Do
 func (s *Service) moveDocument(ctx context.Context, id int64, slug string, promote bool) (DocumentView, error) {
 	what := domain.FormatID(domain.KindDocument, id)
 	var view DocumentView
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		d, err := tx.ownDocument(ctx, id)
 		if err != nil {
 			return err
@@ -280,6 +276,5 @@ func (s *Service) moveDocument(ctx context.Context, id int64, slug string, promo
 		}
 		return tx.record(ctx, event.DocumentUpdated, domain.KindDocument, id, view, event.Change{})
 	})
-	view.IndexWarning = warns[store.Owner{Kind: domain.KindDocument, ID: id}]
 	return view, err
 }

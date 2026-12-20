@@ -367,7 +367,6 @@ func taskPairs(v service.TaskView) []keyValue {
 }
 
 func (a *app) writeTask(v service.TaskView) error {
-	a.warnIndex(v.IndexWarning)
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}

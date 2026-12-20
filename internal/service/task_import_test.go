@@ -170,9 +170,7 @@ func TestImportTaskIndexes(t *testing.T) {
 
 	v, err := env.svc.ImportTask(t.Context(), in)
 	mustCreate(t, err)
-	if v.IndexWarning != "" {
-		t.Errorf("IndexWarning = %q", v.IndexWarning)
-	}
+	env.drain(t)
 	requireEmbedded(t, "task", chunksOf(t, env.st, domain.KindTask, idOf(t, domain.KindTask, v.ID)), iid)
 
 	env.fake.FailWith(errEmbed)
@@ -180,9 +178,6 @@ func TestImportTaskIndexes(t *testing.T) {
 	failed, err := env.svc.ImportTask(t.Context(), in)
 	if err != nil {
 		t.Fatalf("ImportTask with a failing embedder: %v", err)
-	}
-	if failed.IndexWarning == "" {
-		t.Error("IndexWarning is empty after an embedding failure")
 	}
 	if _, err := env.svc.GetTask(t.Context(), idOf(t, domain.KindTask, failed.ID)); err != nil {
 		t.Errorf("task not created: %v", err)

@@ -27,8 +27,7 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 		return InitiativeView{}, err
 	}
 	var view InitiativeView
-	var owner store.Owner
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		i := domain.Initiative{
 			ProjectID: tx.projectID,
 			Title:     strings.TrimSpace(in.Title),
@@ -42,14 +41,12 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 			return err
 		}
 		it := initiativeItem(i)
-		owner = it.Owner
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
 		view = initiativeView(i)
 		return tx.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, view, event.Change{})
 	})
-	view.IndexWarning = warns[owner]
 	return view, err
 }
 
@@ -82,7 +79,7 @@ func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]Init
 // title is blank.
 func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePatch) (InitiativeView, error) {
 	var view InitiativeView
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		i, err := tx.ownInitiative(ctx, id)
 		if err != nil {
 			return err
@@ -109,6 +106,5 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 		view = initiativeView(i)
 		return tx.record(ctx, event.InitiativeUpdated, domain.KindInitiative, id, view, renamed(previous, i.Title))
 	})
-	view.IndexWarning = warns[store.Owner{Kind: domain.KindInitiative, ID: id}]
 	return view, err
 }

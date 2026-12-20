@@ -4,6 +4,7 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -31,11 +32,17 @@ type Handler interface {
 	Handle(ctx context.Context, e event.Event) error
 }
 
+// Indexer embeds the chunks of one owner; *search.Index satisfies it.
+type Indexer interface {
+	EmbedOwner(ctx context.Context, st store.Store, owner store.Owner) (int, error)
+}
+
 // Options configures a Processor. Zero fields take their defaults.
 type Options struct {
 	Store     store.Store
 	ProjectID int64
 	Handlers  []Handler
+	Indexer   Indexer
 	Clock     func() time.Time
 	Log       *slog.Logger
 	Lease     time.Duration
@@ -74,6 +81,7 @@ type Processor struct {
 	st       store.Store
 	project  int64
 	handlers []Handler
+	indexer  Indexer
 	names    []string
 	clock    func() time.Time
 	log      *slog.Logger
@@ -111,6 +119,7 @@ func New(o Options) (*Processor, error) {
 		st:       o.Store,
 		project:  o.ProjectID,
 		handlers: append([]Handler(nil), o.Handlers...),
+		indexer:  o.Indexer,
 		names:    names,
 		clock:    o.Clock,
 		log:      o.Log,
@@ -137,7 +146,8 @@ func New(o Options) (*Processor, error) {
 	return p, nil
 }
 
-// Once makes one pass: it dispatches new events, then delivers what is due.
+// Once makes one pass: it dispatches new events, drains the index inbox, then
+// delivers what is due.
 func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
 	var res Result
 	for _, h := range p.handlers {
@@ -146,6 +156,9 @@ func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
 		if err != nil {
 			return res, err
 		}
+	}
+	if err := p.drainIndex(ctx, o); err != nil {
+		return res, err
 	}
 	if err := p.deliver(ctx, o, &res); err != nil {
 		return res, err
@@ -267,6 +280,60 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 			return nil
 		}
 	}
+}
+
+func (p *Processor) drainIndex(ctx context.Context, o PassOptions) error {
+	if p.indexer == nil {
+		return nil
+	}
+	for {
+		items, err := p.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{
+			ProjectID:  p.project,
+			Now:        p.clock(),
+			Lease:      p.lease,
+			Limit:      p.batch,
+			IgnoreWait: o.RetryNow,
+		})
+		if err != nil {
+			return fmt.Errorf("claiming index items: %w", err)
+		}
+		for _, it := range items {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := p.indexOne(ctx, it); err != nil {
+				return err
+			}
+		}
+		if len(items) < p.batch {
+			return nil
+		}
+	}
+}
+
+func (p *Processor) indexOne(ctx context.Context, it store.IndexItem) error {
+	_, ierr := p.embed(ctx, it.Owner)
+	if ierr == nil || errors.Is(ierr, store.ErrNotFound) {
+		if err := p.st.CompleteIndexItem(ctx, it.ID); err != nil {
+			return fmt.Errorf("completing index item %d: %w", it.ID, err)
+		}
+		return nil
+	}
+	p.log.Warn("indexing failed", "owner", domain.FormatID(it.Owner.Kind, it.Owner.ID), "error", ierr)
+	next := p.clock().Add(p.backoff(it.Attempts))
+	if err := p.st.FailIndexItem(ctx, it.ID, truncate(ierr.Error(), maxErrorLength), next); err != nil {
+		return fmt.Errorf("recording failure of index item %d: %w", it.ID, err)
+	}
+	return nil
+}
+
+func (p *Processor) embed(ctx context.Context, owner store.Owner) (n int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("indexer panicked: %v", r)
+		}
+	}()
+	return p.indexer.EmbedOwner(ctx, p.st, owner)
 }
 
 func (p *Processor) deliverOne(ctx context.Context, h Handler, d event.Delivery, res *Result) error {

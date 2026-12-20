@@ -13,7 +13,7 @@ import (
 // record appends an event for the resource to the outbox. It must be called
 // from a Service bound to a transaction, so the event commits with the change.
 func (s *Service) record(ctx context.Context, typ event.Type, kind domain.Kind, id int64, resource any, change event.Change) error {
-	if s.embeds == nil {
+	if !s.inTx {
 		return errors.New("record an event: service is not bound to a transaction")
 	}
 	if typ.Kind() != kind {

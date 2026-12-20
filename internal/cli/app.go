@@ -131,13 +131,6 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	return &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt}, nil
 }
 
-// warnIndex prints a write's index warning on standard error.
-func (a *app) warnIndex(warning string) {
-	if warning != "" {
-		_, _ = fmt.Fprintf(a.rt.Err, "warning: %s\n", warning)
-	}
-}
-
 // Close releases the store.
 func (a *app) Close() error { return a.st.Close() }
 
