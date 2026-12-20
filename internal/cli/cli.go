@@ -16,6 +16,7 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/watch"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 // Runtime carries everything a command needs from the process.
@@ -47,6 +48,8 @@ type builder struct {
 	watchClock watch.Clock
 	// notifiers are handed to each opened app; tests set them.
 	notifiers []notifier.Notifier
+	// sender replaces the webhook sender; nil means the default.
+	sender *webhook.Sender
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
