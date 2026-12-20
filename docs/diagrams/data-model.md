@@ -7,6 +7,8 @@ erDiagram
     %% Core planning
     %% A milestone's status is derived from its tasks and is not stored.
     %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
+    %% An implicit initiative holds exactly one milestone, which holds exactly one task, and a milestone is implicit when its initiative is.
+    %% A one-off task's source link belongs to its implicit initiative.
     PROJECT {
         int id PK
         string slug UK
@@ -32,6 +34,7 @@ erDiagram
         string brief "the text exactly as received"
         string parent_card "task manager card the initiative card attaches to"
         string sprint "task manager sprint for its milestone cards"
+        boolean implicit "true for the hidden initiative of a one-off task"
         datetime archived_at
         datetime created_at
         datetime updated_at
@@ -279,3 +282,7 @@ erDiagram
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
+
+### One-off tasks
+
+The implicit marker is stored on the initiative only; a milestone is implicit because its initiative is. A one-off task is an ordinary task in the hidden milestone of an implicit initiative, and its source link stays on that initiative. Lists skip implicit initiatives and show their tasks apart. Converting a one-off task into a regular initiative clears the marker.
