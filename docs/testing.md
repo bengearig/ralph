@@ -20,8 +20,9 @@ so use it on the packages you changed while iterating and on everything before a
 ## Seeing where the time goes
 
 `scripts/slowest-tests.sh` runs `go test -count=1 -json` and prints the packages by elapsed time, then the slowest
-top-level tests. It needs `jq`, takes `-n COUNT` (default 15) and optional package arguments (default `./...`), and
-exits with the status of `go test`.
+top-level tests, then the wall time of the run as `Total wall: Ns`. It needs `jq`, takes `--race` to run with the race
+detector, `-n COUNT` (default 15) and optional package arguments (default `./...`), and exits with the status of
+`go test`.
 
 ```sh
 scripts/slowest-tests.sh -n 10 ./internal/cli
@@ -31,12 +32,40 @@ What to look for:
 
 - A test that takes about as long as a round number of seconds (a default timeout, a sleep) is waiting, not working.
 - Compare wall time with CPU time, for example with `time go test -count=1 ./internal/cli`. When the wall time is far
-  above the user plus system time, the package is waiting on something such as a timeout or a sleep. When both are
+  above the user plus system time, the package is waiting on something such as a timeout, a sleep or a disk sync. When both are
   close to the wall time, it is doing real work, and the fix is to do less of it.
 - A package whose wall time is high but whose CPU use is a fraction of one core is usually bound by spawning
   processes such as `git`, and benefits from parallel tests.
 - Packages run in parallel with each other, so a package's elapsed time in a whole-suite run is longer than when it is
   run alone. Compare like with like.
+
+## Measured timings
+
+The table records one moment, not a standing budget. It was taken before any speed fix, as the baseline later changes
+are compared with. Plain run is `scripts/slowest-tests.sh -n 15` and Race run is `scripts/slowest-tests.sh --race -n 15`,
+each on a machine with nothing else running. The rows are the ten slowest packages in the plain run, in seconds.
+
+| Package                    | Plain run | Race run |
+| -------------------------- | --------: | -------: |
+| `internal/cli`             |     25.79 |    80.53 |
+| `cmd/ralph`                |     13.78 |    35.71 |
+| `internal/migrate`         |     13.13 |    27.28 |
+| `internal/basebranch`      |     12.71 |    41.08 |
+| `internal/ci`              |     12.42 |    22.37 |
+| `internal/drift`           |     10.77 |    39.27 |
+| `internal/loop`            |      9.37 |    37.01 |
+| `internal/store/sqlite`    |      8.24 |    36.15 |
+| `internal/service`         |      7.54 |    37.26 |
+| `internal/pullrequest`     |      7.47 |    21.46 |
+| **Total wall**             |   **30**  |  **91**  |
+
+- Date: 2026-12-20
+- Commit: `be1b292`
+- Cores (`nproc`): 16
+- Temporary directory: on disk (ext4)
+
+Per-package times of the whole suite are longer than the same package run alone because packages run in parallel, so a
+package is only compared with itself run the same way.
 
 ## Conventions
 
