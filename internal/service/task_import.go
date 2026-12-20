@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -70,6 +71,10 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 		if in.Status == domain.StatusBlocked {
 			t.BlockedReason = in.Reason
 		}
+		before, err := tx.derivedStatus(ctx, in.MilestoneID)
+		if err != nil {
+			return err
+		}
 		if err := tx.store.CreateTask(ctx, &t); err != nil {
 			return err
 		}
@@ -87,7 +92,10 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 			return err
 		}
 		view = taskView(t, []domain.TaskNote{n}, false)
-		return nil
+		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
+			return err
+		}
+		return tx.recordMilestoneStatus(ctx, in.MilestoneID, before)
 	})
 	view.IndexWarning = warns[owner]
 	return view, err

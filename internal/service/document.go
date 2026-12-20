@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -78,7 +79,7 @@ func (s *Service) CreateDocument(ctx context.Context, in DocumentInput) (Documen
 			return err
 		}
 		view = documentView(d, true, false)
-		return nil
+		return tx.record(ctx, event.DocumentCreated, domain.KindDocument, d.ID, view, event.Change{})
 	})
 	view.IndexWarning = warns[owner]
 	return view, err
@@ -161,6 +162,7 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		if err := tx.requireWritable(ctx, domain.KindDocument, id); err != nil {
 			return err
 		}
+		previous := d.Title
 		if p.Kind != nil {
 			k, err := domain.ParseDocKind(string(*p.Kind))
 			if err != nil {
@@ -183,8 +185,10 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		if err := tx.chunk(ctx, documentItem(d)); err != nil {
 			return err
 		}
-		view, err = tx.documentViewOf(ctx, d)
-		return err
+		if view, err = tx.documentViewOf(ctx, d); err != nil {
+			return err
+		}
+		return tx.record(ctx, event.DocumentUpdated, domain.KindDocument, id, view, renamed(previous, d.Title))
 	})
 	view.IndexWarning = warns[store.Owner{Kind: domain.KindDocument, ID: id}]
 	return view, err
@@ -271,8 +275,10 @@ func (s *Service) moveDocument(ctx context.Context, id int64, slug string, promo
 		if err := tx.chunk(ctx, documentItem(moved)); err != nil {
 			return err
 		}
-		view, err = tx.documentViewOf(ctx, moved)
-		return err
+		if view, err = tx.documentViewOf(ctx, moved); err != nil {
+			return err
+		}
+		return tx.record(ctx, event.DocumentUpdated, domain.KindDocument, id, view, event.Change{})
 	})
 	view.IndexWarning = warns[store.Owner{Kind: domain.KindDocument, ID: id}]
 	return view, err

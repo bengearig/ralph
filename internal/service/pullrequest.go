@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 )
 
 // RecordMilestonePullRequest replaces a milestone's recorded pull request. Like
@@ -34,7 +35,10 @@ func (s *Service) RecordMilestonePullRequest(ctx context.Context, milestoneID in
 		if err := tx.requireWritable(ctx, domain.KindMilestone, milestoneID); err != nil {
 			return err
 		}
-		return tx.store.SetMilestonePullRequest(ctx, milestoneID, rec)
+		if err := tx.store.SetMilestonePullRequest(ctx, milestoneID, rec); err != nil {
+			return err
+		}
+		return tx.recordPullRequest(ctx, event.PullRequestRecorded, milestoneID)
 	})
 }
 
@@ -55,10 +59,26 @@ func (s *Service) ClearMilestonePullRequest(ctx context.Context, milestoneID int
 		if removed.IsZero() {
 			return nil
 		}
-		return tx.store.SetMilestonePullRequest(ctx, milestoneID, domain.PullRequestRecord{})
+		if err := tx.store.SetMilestonePullRequest(ctx, milestoneID, domain.PullRequestRecord{}); err != nil {
+			return err
+		}
+		return tx.recordPullRequest(ctx, event.PullRequestCleared, milestoneID)
 	})
 	if err != nil {
 		return domain.PullRequestRecord{}, err
 	}
 	return removed, nil
+}
+
+// recordPullRequest records the event with the milestone as it is now.
+func (s *Service) recordPullRequest(ctx context.Context, typ event.Type, milestoneID int64) error {
+	m, _, err := s.ownMilestone(ctx, milestoneID)
+	if err != nil {
+		return err
+	}
+	view, err := s.milestoneViewOf(ctx, m, false)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, typ, domain.KindMilestone, milestoneID, view, event.Change{})
 }
