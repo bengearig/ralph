@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/taskmanager"
@@ -86,5 +87,23 @@ func TestFakePreflightFailsOnceWhenArmed(t *testing.T) {
 	}
 	if err := p.Preflight(context.Background()); err != nil {
 		t.Fatalf("second Preflight = %v, want success", err)
+	}
+}
+
+func TestFindOpenCardsReturnsSetCandidates(t *testing.T) {
+	t.Parallel()
+	p := New()
+	if got, err := p.FindOpenCards(t.Context(), taskmanager.CardSearch{}); err != nil || len(got) != 0 {
+		t.Fatalf("empty = %v, %v", got, err)
+	}
+	want := []taskmanager.CardCandidate{{Key: "FAKE-1", Summary: "S"}}
+	p.SetOpenCards(want)
+	after := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	got, err := p.FindOpenCards(t.Context(), taskmanager.CardSearch{CreatedAfter: after})
+	if err != nil || len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("got = %v, %v", got, err)
+	}
+	if s := p.Searches(); len(s) != 2 || !s[1].CreatedAfter.Equal(after) {
+		t.Errorf("searches = %v", s)
 	}
 }

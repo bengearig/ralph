@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -113,6 +114,24 @@ type PullRequestLink struct {
 // to a card. Callers skip providers that do not.
 type PullRequestLinker interface {
 	LinkPullRequest(ctx context.Context, key string, l PullRequestLink) error
+}
+
+// CardCandidate is an open card found in the tracker.
+type CardCandidate struct {
+	Key, URL, Summary, Status string
+	Created                   time.Time
+}
+
+// CardSearch narrows a search for open cards. The zero CreatedAfter means no
+// date limit.
+type CardSearch struct {
+	CreatedAfter time.Time
+}
+
+// CardFinder is implemented by providers that can find the open ralph cards
+// in the tracker. Callers skip providers that do not.
+type CardFinder interface {
+	FindOpenCards(ctx context.Context, s CardSearch) ([]CardCandidate, error)
 }
 
 // Provider creates and updates cards in a task tracker.

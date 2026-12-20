@@ -40,7 +40,8 @@ type LinkCall struct {
 }
 
 // Provider is a recording taskmanager.Provider, taskmanager.SprintAdder,
-// taskmanager.PullRequestLinker and taskmanager.Preflighter.
+// taskmanager.PullRequestLinker, taskmanager.Preflighter and
+// taskmanager.CardFinder.
 type Provider struct {
 	mu         sync.Mutex
 	calls      []Call
@@ -48,6 +49,8 @@ type Provider struct {
 	links      []LinkCall
 	sprintNote string
 	sprintErr  error
+	found      []taskmanager.CardCandidate
+	searches   []taskmanager.CardSearch
 	next       int
 	fails      map[string]error
 }
@@ -57,6 +60,7 @@ var (
 	_ taskmanager.SprintAdder       = (*Provider)(nil)
 	_ taskmanager.PullRequestLinker = (*Provider)(nil)
 	_ taskmanager.Preflighter       = (*Provider)(nil)
+	_ taskmanager.CardFinder        = (*Provider)(nil)
 )
 
 // New returns an empty fake provider.
@@ -165,4 +169,27 @@ func (p *Provider) Preflight(context.Context) error {
 	err := p.fails[OpPreflight]
 	delete(p.fails, OpPreflight)
 	return err
+}
+
+// SetOpenCards sets the candidates FindOpenCards returns.
+func (p *Provider) SetOpenCards(c []taskmanager.CardCandidate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.found = append([]taskmanager.CardCandidate(nil), c...)
+}
+
+// Searches returns the recorded FindOpenCards searches in order.
+func (p *Provider) Searches() []taskmanager.CardSearch {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]taskmanager.CardSearch(nil), p.searches...)
+}
+
+// FindOpenCards records the search and returns the candidates set with
+// SetOpenCards.
+func (p *Provider) FindOpenCards(_ context.Context, s taskmanager.CardSearch) ([]taskmanager.CardCandidate, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.searches = append(p.searches, s)
+	return append([]taskmanager.CardCandidate(nil), p.found...), nil
 }
