@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/service"
 )
+
+const defaultWebhookDeliveryLimit = 20
 
 func (b *builder) webhookCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -20,6 +24,7 @@ func (b *builder) webhookCommand() *cobra.Command {
 		b.webhookAddCommand(), b.webhookListCommand(), b.webhookRemoveCommand(),
 		b.webhookSetActiveCommand("enable", "Turn a webhook on", true),
 		b.webhookSetActiveCommand("disable", "Turn a webhook off", false),
+		b.webhookDeliveriesCommand(), b.webhookTestCommand(),
 	)
 	return cmd
 }
@@ -118,6 +123,117 @@ func (b *builder) webhookSetActiveCommand(use, short string, active bool) *cobra
 					return err
 				}
 				return a.writeWebhook(v)
+			})
+		},
+	}
+}
+
+func (b *builder) webhookDeliveriesCommand() *cobra.Command {
+	var failed bool
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "deliveries [name]",
+		Short: "List the deliveries of the webhooks, newest first",
+		Long:  "List what was sent to the webhooks and how it went, for one webhook or for all of them.",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				var name string
+				if len(args) == 1 {
+					name = args[0]
+				}
+				views, err := a.svc.ListWebhookDeliveries(ctx, name, failed, limit)
+				if err != nil {
+					return err
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, views)
+				}
+				if len(views) == 0 {
+					_, err = fmt.Fprintln(a.rt.Out, "no deliveries")
+					return err
+				}
+				for _, v := range views {
+					if _, err := fmt.Fprintln(a.rt.Out, webhookDeliveryLine(v)); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.BoolVar(&failed, "failed", false, "show only deliveries that failed")
+	f.IntVar(&limit, "limit", defaultWebhookDeliveryLimit, "most deliveries to show")
+	return cmd
+}
+
+func webhookDeliveryLine(v service.WebhookDeliveryView) string {
+	attempts := strconv.Itoa(v.Attempts) + " attempt"
+	if v.Attempts >= 2 {
+		attempts += "s"
+	}
+	head := fmt.Sprintf("event %d %s -> %s: ", v.EventID, v.EventType, v.Webhook)
+	if v.Delivered {
+		return head + "delivered at " + v.DeliveredAt + ", " + attempts
+	}
+	line := head + "failed after " + attempts
+	if v.LastStatus != 0 {
+		line += ", HTTP " + strconv.Itoa(v.LastStatus)
+	}
+	if v.LastError != "" {
+		line += ": " + v.LastError
+	}
+	return line
+}
+
+type webhookTestResult struct {
+	Webhook string `json:"webhook"`
+	OK      bool   `json:"ok"`
+	Status  int    `json:"status"`
+	Error   string `json:"error"`
+}
+
+func (b *builder) webhookTestCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "test <name>",
+		Short: "Send a test ping to a webhook",
+		Long: "Send a signed webhook.ping event to the webhook, even when it is disabled, and report the " +
+			"response. Nothing is recorded in the delivery history.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				sub, err := a.svc.WebhookByName(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				secret, _ := a.lookupEnv(sub.SecretEnv)
+				if secret == "" {
+					return fmt.Errorf("environment variable %s, the secret of webhook %s, is not set or is empty", sub.SecretEnv, sub.Name)
+				}
+				now := a.sender.Now().UTC()
+				ping := event.Event{
+					Type:      "webhook.ping",
+					Version:   1,
+					ProjectID: a.project.Project.ID,
+					Payload:   []byte(`{"message":"ping from ralph"}`),
+					CreatedAt: now,
+				}
+				res := a.sender.Send(ctx, sub, secret, ping, "ping-"+strconv.FormatInt(now.Unix(), 10))
+				if a.json {
+					out := webhookTestResult{Webhook: sub.Name, OK: res.Err == nil, Status: res.Status}
+					if res.Err != nil {
+						out.Error = res.Err.Error()
+					}
+					if err := writeJSON(a.rt.Out, out); err != nil {
+						return err
+					}
+				} else if res.Err == nil {
+					if _, err := fmt.Fprintf(a.rt.Out, "ok: HTTP %d\n", res.Status); err != nil {
+						return err
+					}
+				}
+				return res.Err
 			})
 		},
 	}

@@ -176,3 +176,57 @@ func (s *Service) webhookByName(ctx context.Context, name string) (webhook.Subsc
 	}
 	return w, err
 }
+
+// WebhookDeliveryView is the ledger row of one event sent to one webhook.
+// DeliveredAt is empty until the delivery has succeeded.
+type WebhookDeliveryView struct {
+	Webhook     string `json:"webhook"`
+	EventID     int64  `json:"event_id"`
+	EventType   string `json:"event_type"`
+	Attempts    int    `json:"attempts"`
+	LastStatus  int    `json:"last_status"`
+	LastError   string `json:"last_error"`
+	Delivered   bool   `json:"delivered"`
+	DeliveredAt string `json:"delivered_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+// ListWebhookDeliveries returns the project's webhook deliveries, newest
+// first, up to limit. An empty name means every webhook; an unknown name
+// returns an error wrapping store.ErrNotFound. With onlyFailed it returns only
+// the deliveries that were attempted and have not succeeded.
+func (s *Service) ListWebhookDeliveries(ctx context.Context, name string, onlyFailed bool, limit int) ([]WebhookDeliveryView, error) {
+	f := webhook.DeliveryFilter{OnlyFailed: onlyFailed, Limit: limit}
+	if name != "" {
+		w, err := s.webhookByName(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		f.SubscriptionID = w.ID
+	}
+	ds, err := s.store.ListWebhookDeliveries(ctx, s.projectID, f)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]WebhookDeliveryView, len(ds))
+	for i, d := range ds {
+		views[i] = WebhookDeliveryView{
+			Webhook:     d.SubscriptionName,
+			EventID:     d.EventID,
+			EventType:   string(d.EventType),
+			Attempts:    d.Attempts,
+			LastStatus:  d.LastStatus,
+			LastError:   d.LastError,
+			Delivered:   !d.DeliveredAt.IsZero(),
+			DeliveredAt: tsIfSet(d.DeliveredAt),
+			UpdatedAt:   ts(d.UpdatedAt),
+		}
+	}
+	return views, nil
+}
+
+// WebhookByName returns the named subscription, or an error wrapping
+// store.ErrNotFound.
+func (s *Service) WebhookByName(ctx context.Context, name string) (webhook.Subscription, error) {
+	return s.webhookByName(ctx, name)
+}
