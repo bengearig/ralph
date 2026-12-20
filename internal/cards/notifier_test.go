@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -202,6 +203,7 @@ func TestNameAndTypes(t *testing.T) {
 		event.InitiativeCreated, event.InitiativeUpdated, event.InitiativeDeleted,
 		event.MilestoneCreated, event.MilestoneUpdated, event.MilestoneStatusChanged, event.MilestoneDeleted,
 		event.TaskCreated, event.TaskUpdated, event.TaskStatusChanged, event.TaskDeleted,
+		event.PullRequestRecorded,
 	}
 	got := w.n.Types()
 	if len(got) != len(want) {
@@ -774,5 +776,278 @@ func TestDeletedNeverCallsCreateOrUpdate(t *testing.T) {
 		if c.Op == fake.OpCreate || c.Op == fake.OpUpdate {
 			t.Errorf("unexpected %s call", c.Op)
 		}
+	}
+}
+
+func (w *world) setParent(t *testing.T, id int64, parent string) {
+	t.Helper()
+	if _, err := w.svc.UpdateInitiative(t.Context(), id, service.InitiativePatch{ParentCard: &parent}); err != nil {
+		t.Fatal(err)
+	}
+	w.mustNotify(t, event.InitiativeUpdated, id)
+}
+
+func (w *world) initiativeWithParent(t *testing.T, parent string) int64 {
+	t.Helper()
+	v, err := w.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Init", Brief: "Brief", ParentCard: parent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := parse(t, domain.KindInitiative, v.ID)
+	w.mustNotify(t, event.InitiativeCreated, id)
+	return id
+}
+
+func TestInitiativeCardCreatedUnderParent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1")
+	if got := calls[0].Request.ParentKey; got != "PROJ-7" {
+		t.Errorf("create ParentKey = %q, want PROJ-7", got)
+	}
+	if got := w.record(t, domain.KindInitiative, i).ParentKey; got != "PROJ-7" {
+		t.Errorf("record ParentKey = %q, want PROJ-7", got)
+	}
+}
+
+func TestParentChangeSendsPreviousAndNew(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	w.setParent(t, i, "PROJ-8")
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1", "update I-1")
+	if r := calls[1].Request; r.PreviousParentKey != "PROJ-7" || r.ParentKey != "PROJ-8" {
+		t.Errorf("update request parents = %q -> %q, want PROJ-7 -> PROJ-8", r.PreviousParentKey, r.ParentKey)
+	}
+	if got := w.record(t, domain.KindInitiative, i).ParentKey; got != "PROJ-8" {
+		t.Errorf("record ParentKey = %q, want PROJ-8", got)
+	}
+}
+
+func TestParentClearedSendsEmpty(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	w.setParent(t, i, "")
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1", "update I-1")
+	if r := calls[1].Request; r.PreviousParentKey != "PROJ-7" || r.ParentKey != "" {
+		t.Errorf("update request parents = %q -> %q, want PROJ-7 -> empty", r.PreviousParentKey, r.ParentKey)
+	}
+	if got := w.record(t, domain.KindInitiative, i).ParentKey; got != "" {
+		t.Errorf("record ParentKey = %q, want empty", got)
+	}
+}
+
+func TestUnchangedParentSendsNothingAboutParent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "initiative")
+	i := w.initiativeWithParent(t, "PROJ-7")
+	title := "Renamed"
+	if _, err := w.svc.UpdateInitiative(t.Context(), i, service.InitiativePatch{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	w.mustNotify(t, event.InitiativeUpdated, i)
+	calls := w.fake.Calls()
+	wantOps(t, calls, "create I-1", "update I-1")
+	if r := calls[1].Request; r.PreviousParentKey != "PROJ-7" || r.ParentKey != r.PreviousParentKey {
+		t.Errorf("update request parents = %q -> %q, want both PROJ-7", r.PreviousParentKey, r.ParentKey)
+	}
+}
+
+type sprintWorld struct {
+	*world
+	logs *lockedBuffer
+	in   int64
+	ms   int64
+	task int64
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func newSprintWorld(t *testing.T, when string) *sprintWorld {
+	t.Helper()
+	w := newWorld(t, allKinds...)
+	logs := &lockedBuffer{}
+	w.n.Log = slog.New(slog.NewTextHandler(logs, nil))
+	w.n.Config.Jira.Sprint = config.JiraSprint{Board: 3, When: when}
+	v, err := w.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Init", Sprint: "Sprint 42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw := &sprintWorld{world: w, logs: logs, in: parse(t, domain.KindInitiative, v.ID)}
+	sw.ms = w.milestone(t, sw.in, "Mile")
+	sw.task = w.task(t, sw.ms, "Work")
+	if _, err := w.svc.SetTaskStatus(t.Context(), sw.task, domain.StatusTodo, ""); err != nil {
+		t.Fatal(err)
+	}
+	return sw
+}
+
+func (w *sprintWorld) start(t *testing.T) {
+	t.Helper()
+	if _, err := w.svc.SetTaskStatus(t.Context(), w.task, domain.StatusInProgress, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMilestoneCreatedAddsToSprint(t *testing.T) {
+	t.Parallel()
+	w := newSprintWorld(t, "created")
+	w.mustNotify(t, event.MilestoneCreated, w.ms)
+
+	got := w.fake.SprintCalls()
+	key := w.record(t, domain.KindMilestone, w.ms).Key
+	want := taskmanager.SprintRequest{Kind: domain.KindMilestone, Moment: taskmanager.SprintMomentCreated, Sprint: "Sprint 42"}
+	if len(got) != 1 || got[0].Key != key || got[0].Request != want {
+		t.Fatalf("sprint calls = %+v, want one for %s with %+v", got, key, want)
+	}
+	if r := w.record(t, domain.KindMilestone, w.ms); r.LastError != "" || r.ContentHash == "" {
+		t.Errorf("record = %+v", r)
+	}
+
+	w.mustNotify(t, event.MilestoneUpdated, w.ms)
+	if n := len(w.fake.SprintCalls()); n != 1 {
+		t.Errorf("sprint calls after an unchanged event = %d, want 1", n)
+	}
+}
+
+func TestStartedMomentAddsOnInProgress(t *testing.T) {
+	t.Parallel()
+	w := newSprintWorld(t, "started")
+	w.mustNotify(t, event.MilestoneCreated, w.ms)
+	if n := len(w.fake.SprintCalls()); n != 0 {
+		t.Fatalf("sprint calls after creation = %d, want 0", n)
+	}
+
+	w.start(t)
+	w.mustNotify(t, event.MilestoneStatusChanged, w.ms)
+
+	got := w.fake.SprintCalls()
+	want := taskmanager.SprintRequest{Kind: domain.KindMilestone, Moment: taskmanager.SprintMomentStarted, Sprint: "Sprint 42"}
+	if len(got) != 1 || got[0].Request != want {
+		t.Fatalf("sprint calls = %+v, want one with %+v", got, want)
+	}
+}
+
+func TestSprintFailureDoesNotFailDelivery(t *testing.T) {
+	t.Parallel()
+	w := newSprintWorld(t, "created")
+	w.fake.SetSprintResult("", errors.New("board 3 has no active sprint"))
+
+	if err := w.notify(t, event.MilestoneCreated, w.ms); err != nil {
+		t.Fatalf("Notify = %v, want nil", err)
+	}
+	r := w.record(t, domain.KindMilestone, w.ms)
+	if !strings.HasPrefix(r.LastError, "not added to a sprint: ") || !strings.Contains(r.LastError, "no active sprint") {
+		t.Errorf("LastError = %q", r.LastError)
+	}
+	if r.Key == "" || r.ContentHash == "" {
+		t.Errorf("record = %+v, want key and hash kept", r)
+	}
+	logs := w.logs.String()
+	if n := strings.Count(logs, "level=WARN"); n != 1 || !strings.Contains(logs, "no active sprint") {
+		t.Errorf("logs = %q, want one warning", logs)
+	}
+
+	w.mustNotify(t, event.MilestoneCreated, w.ms)
+	if n := len(w.fake.SprintCalls()); n != 1 {
+		t.Errorf("sprint calls = %d, want 1: the add is not retried", n)
+	}
+}
+
+func TestSprintNoteIsRecorded(t *testing.T) {
+	t.Parallel()
+	w := newSprintWorld(t, "created")
+	const note = `sprint "Sprint 42" is not an open sprint on board 3; the card was added to the active sprint instead`
+	w.fake.SetSprintResult(note, nil)
+
+	w.mustNotify(t, event.MilestoneCreated, w.ms)
+
+	if r := w.record(t, domain.KindMilestone, w.ms); r.LastError != "sprint: "+note {
+		t.Errorf("LastError = %q", r.LastError)
+	}
+	if n := strings.Count(w.logs.String(), "level=WARN"); n != 1 {
+		t.Errorf("warnings = %d, want 1", n)
+	}
+}
+
+type plainProvider struct{ taskmanager.Provider }
+
+func TestProviderWithoutSprintAdderIsSkipped(t *testing.T) {
+	t.Parallel()
+	w := newSprintWorld(t, "created")
+	w.n.Provider = func() (taskmanager.Provider, error) { return plainProvider{w.fake}, nil }
+	// Rebuild so the plain provider is the one used.
+	n, err := cards.New(*w.n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.n = n
+
+	w.mustNotify(t, event.MilestoneCreated, w.ms)
+
+	if n := len(w.fake.SprintCalls()); n != 0 {
+		t.Errorf("sprint calls = %d, want 0", n)
+	}
+	if r := w.record(t, domain.KindMilestone, w.ms); r.Key == "" || r.LastError != "" {
+		t.Errorf("record = %+v", r)
+	}
+}
+
+func TestAssignmentConflictFailsAndRetries(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	task := w.task(t, m, "Work")
+	w.mustNotify(t, event.TaskCreated, task)
+	key := w.record(t, domain.KindTask, task).Key
+	if _, err := w.svc.SetTaskStatus(t.Context(), task, domain.StatusTodo, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.SetTaskStatus(t.Context(), task, domain.StatusInProgress, ""); err != nil {
+		t.Fatal(err)
+	}
+	conflict := &taskmanager.AssigneeConflictError{Key: key, Assignee: "Dana Smith"}
+	w.fake.FailNext(fake.OpSetStatus, conflict)
+
+	err := w.notify(t, event.TaskStatusChanged, task)
+
+	var got *taskmanager.AssigneeConflictError
+	if !errors.As(err, &got) || got.Key != key {
+		t.Fatalf("err = %v, want the assignee conflict", err)
+	}
+	r := w.record(t, domain.KindTask, task)
+	if !strings.Contains(r.LastError, key) || !strings.Contains(r.LastError, "Dana Smith") {
+		t.Errorf("LastError = %q, want the card and the holder", r.LastError)
+	}
+
+	w.mustNotify(t, event.TaskStatusChanged, task)
+	calls := w.fake.Calls()
+	last := calls[len(calls)-1]
+	if last.Op != fake.OpSetStatus || last.Key != key || last.Status != string(domain.StatusInProgress) {
+		t.Errorf("last call = %+v, want a move to in progress", last)
+	}
+	if r := w.record(t, domain.KindTask, task); r.LastError != "" {
+		t.Errorf("LastError = %q after the retry, want it cleared", r.LastError)
 	}
 }

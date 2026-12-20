@@ -89,6 +89,12 @@ task_manager:
   # needs milestone). Cards that already exist keep following their resource
   # whatever the list says. A list in a later layer replaces an earlier one.
   card_kinds: [initiative, milestone]
+  # Stamps this clone's cards, so clones that share a tracker project can be
+  # told apart: a summary prefix such as [ab] and a ralph-store-ab label. 2 to
+  # 6 lowercase letters or digits. Empty uses an identifier generated and kept
+  # in the store. Per clone: set it in the global config or the environment,
+  # not in the committed project file.
+  store_id: ""
   jira:
     # The site's address, for example https://example.atlassian.net.
     base_url: ""
@@ -130,6 +136,19 @@ task_manager:
       initiative: ""
       milestone: ""
       task: ""
+    # Adds a milestone's card to a sprint of a Jira Software board. board is
+    # the board's ID, the number in the board's URL; 0 means off. when is
+    # created (as the card is created) or started (when its status first
+    # moves to in progress). The sprint is the initiative's sprint name when
+    # it names an open sprint of the board, and otherwise the board's active
+    # sprint. A failure is logged and not retried.
+    sprint:
+      board: 0
+      when: created
+    # When true, a card is assigned to the API token's own user when its card
+    # is moved to in progress. A card held by someone else is never reassigned;
+    # that is an error, retried until the card is reassigned or unassigned.
+    assign_on_start: false
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

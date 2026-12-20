@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
+	"io"
+	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/bengearig/ralph/internal/config"
@@ -21,12 +23,10 @@ import (
 // NotifierName is the consumer name of the card notifier.
 const NotifierName = "cards"
 
-// staleClaim is how long a claim on a card being created is respected.
-const staleClaim = 5 * time.Minute
-
 // Source reads a resource as it is now and builds its card request.
 type Source interface {
 	CardRequest(ctx context.Context, kind domain.Kind, id int64) (service.CardSource, error)
+	PullRequestLink(ctx context.Context, milestoneID int64) (taskmanager.PullRequestLink, bool, error)
 }
 
 // Notifier makes the card of an event's resource match the resource.
@@ -41,13 +41,10 @@ type Notifier struct {
 	Provider func() (taskmanager.Provider, error)
 	Config   config.TaskManagerConfig
 	Now      func() time.Time
+	// Log receives warnings; nil discards them.
+	Log *slog.Logger
 
 	built *builtProvider
-}
-
-type builtProvider struct {
-	mu sync.Mutex
-	p  taskmanager.Provider
 }
 
 var _ notifier.Notifier = (*Notifier)(nil)
@@ -67,6 +64,9 @@ func New(n Notifier) (*Notifier, error) {
 	if n.Now == nil {
 		n.Now = func() time.Time { return time.Now().UTC() }
 	}
+	if n.Log == nil {
+		n.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
 	n.built = &builtProvider{}
 	return &n, nil
 }
@@ -81,6 +81,7 @@ func (n *Notifier) Types() []event.Type {
 		event.MilestoneCreated, event.MilestoneUpdated, event.MilestoneStatusChanged,
 		event.TaskCreated, event.TaskUpdated, event.TaskStatusChanged,
 		event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted,
+		event.PullRequestRecorded,
 	}
 }
 
@@ -107,12 +108,72 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		}
 	case event.InitiativeDeleted, event.MilestoneDeleted, event.TaskDeleted:
 		return n.cancel(ctx, kind, e.ResourceID)
+	case event.PullRequestRecorded:
+		return n.linkPullRequest(ctx, e.ResourceID)
 	default:
 		return nil
 	}
-	_, err := n.ensure(ctx, kind, e.ResourceID)
+	_, err := n.engine().Ensure(ctx, kind, e.ResourceID, EnsureOptions{
+		CreateMissing: true,
+		AddToSprint:   true,
+		started:       e.Type == event.MilestoneStatusChanged,
+	})
 	return err
 }
+
+// engine returns the engine over the notifier's current fields, sharing its
+// built provider.
+func (n *Notifier) engine() *Engine {
+	return &Engine{
+		Store: n.Store, Source: n.Source, ProviderName: n.ProviderName, Provider: n.Provider,
+		Config: n.Config, Now: n.Now, Log: n.Log, built: n.built,
+	}
+}
+
+// linkPullRequest shows the milestone's recorded pull request on its card. It
+// never creates a card, and a pull request cleared since is left alone.
+func (n *Notifier) linkPullRequest(ctx context.Context, milestoneID int64) error {
+	name := domain.FormatID(domain.KindMilestone, milestoneID)
+	rec, err := n.Store.GetCard(ctx, domain.KindMilestone, milestoneID, n.ProviderName)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("get card record of %s: %w", name, err)
+	case rec.Key == "":
+		return nil
+	}
+	link, ok, err := n.Source.PullRequestLink(ctx, milestoneID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("build pull request link of %s: %w", name, err)
+	case !ok:
+		return nil
+	}
+	p, err := n.engine().provider()
+	if err != nil {
+		return err
+	}
+	linker, ok := p.(taskmanager.PullRequestLinker)
+	if !ok {
+		return nil
+	}
+	if err := linker.LinkPullRequest(ctx, rec.Key, link); err != nil {
+		return n.engine().fail(ctx, rec, n.Now(), fmt.Errorf("%s%s for %s: %w", linkFailure, rec.Key, name, err))
+	}
+	if strings.HasPrefix(rec.LastError, linkFailure) {
+		rec.LastError = ""
+		if err := n.Store.SaveCard(ctx, rec); err != nil {
+			return fmt.Errorf("save card record of %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// linkFailure starts the LastError of a failed pull request link.
+const linkFailure = "link pull request to card "
 
 // cancel moves the card of a deleted resource to the cancelled status and
 // removes its record. The card itself is never deleted.
@@ -126,169 +187,16 @@ func (n *Notifier) cancel(ctx context.Context, kind domain.Kind, id int64) error
 		return fmt.Errorf("get card record of %s: %w", name, err)
 	}
 	if rec.Key != "" {
-		p, err := n.provider()
+		p, err := n.engine().provider()
 		if err != nil {
 			return err
 		}
 		if err := p.SetStatus(ctx, rec.Key, string(domain.StatusCancelled)); err != nil {
-			return n.fail(ctx, rec, n.Now(), fmt.Errorf("cancel card %s for %s: %w", rec.Key, name, err))
+			return n.engine().fail(ctx, rec, n.Now(), fmt.Errorf("cancel card %s for %s: %w", rec.Key, name, err))
 		}
 	}
 	if err := n.Store.DeleteCard(ctx, kind, id, n.ProviderName); err != nil {
 		return fmt.Errorf("delete card record of %s: %w", name, err)
 	}
 	return nil
-}
-
-// provider returns the provider, building it when it is not built yet.
-func (n *Notifier) provider() (taskmanager.Provider, error) {
-	n.built.mu.Lock()
-	defer n.built.mu.Unlock()
-	if n.built.p != nil {
-		return n.built.p, nil
-	}
-	p, err := n.Provider()
-	if err != nil {
-		return nil, fmt.Errorf("task manager provider %s: %w", n.ProviderName, err)
-	}
-	if p == nil {
-		return nil, fmt.Errorf("task manager provider %s: none was built", n.ProviderName)
-	}
-	n.built.p = p
-	return p, nil
-}
-
-// ensure makes the card of the resource match it and returns the card's key,
-// which is empty when the resource no longer exists.
-func (n *Notifier) ensure(ctx context.Context, kind domain.Kind, id int64) (string, error) {
-	src, err := n.Source.CardRequest(ctx, kind, id)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return "", nil
-	case err != nil:
-		return "", fmt.Errorf("build card request for %s: %w", domain.FormatID(kind, id), err)
-	}
-	req := src.Request
-	if src.Parent != nil {
-		if req.ParentKey, err = n.parentKey(ctx, *src.Parent, req.ID); err != nil {
-			return "", err
-		}
-	}
-	rec, err := n.Store.GetCard(ctx, kind, id, n.ProviderName)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		rec = taskmanager.Record{Kind: kind, EntityID: id, Provider: n.ProviderName}
-	case err != nil:
-		return "", fmt.Errorf("get card record of %s: %w", req.ID, err)
-	}
-	hash := req.Hash()
-	switch rec.Pending(hash) {
-	case taskmanager.PendingNone:
-		return rec.Key, nil
-	case taskmanager.PendingCreate:
-		return n.create(ctx, rec, req, hash)
-	default:
-		return rec.Key, n.update(ctx, rec, req, hash)
-	}
-}
-
-// parentKey finds the key of the parent's card, creating the card first when
-// its kind is listed.
-func (n *Notifier) parentKey(ctx context.Context, parent service.CardParent, childID string) (string, error) {
-	parentID := domain.FormatID(parent.Kind, parent.ID)
-	rec, err := n.Store.GetCard(ctx, parent.Kind, parent.ID, n.ProviderName)
-	switch {
-	case err == nil && rec.Key != "":
-		return rec.Key, nil
-	case err != nil && !errors.Is(err, store.ErrNotFound):
-		return "", fmt.Errorf("get card record of %s: %w", parentID, err)
-	}
-	if !n.Config.HasCardKind(string(parent.Kind)) {
-		return "", fmt.Errorf("card for %s needs the card of its parent %s: add %s to task_manager.card_kinds", childID, parentID, parent.Kind)
-	}
-	key, err := n.ensure(ctx, parent.Kind, parent.ID)
-	if err != nil {
-		return "", fmt.Errorf("parent card %s: %w", parentID, err)
-	}
-	if key == "" {
-		return "", fmt.Errorf("parent card %s: the resource no longer exists", parentID)
-	}
-	return key, nil
-}
-
-func (n *Notifier) create(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string) (string, error) {
-	p, err := n.provider()
-	if err != nil {
-		return "", err
-	}
-	now := n.Now()
-	// A recorded failure means no process is creating the card, so the
-	// claim is not held against the retry.
-	stale := staleClaim
-	if rec.LastError != "" {
-		stale = 0
-	}
-	claimed, err := n.Store.ClaimCard(ctx, rec.Kind, rec.EntityID, n.ProviderName, now, stale)
-	switch {
-	case err != nil:
-		return "", fmt.Errorf("claim card for %s: %w", req.ID, err)
-	case !claimed:
-		return "", fmt.Errorf("card for %s is being created by another process", req.ID)
-	}
-	card, err := p.Create(ctx, req)
-	if err != nil {
-		err = fmt.Errorf("create card for %s: %w", req.ID, err)
-		return "", n.fail(ctx, taskmanager.Record{Kind: rec.Kind, EntityID: rec.EntityID, Provider: n.ProviderName}, now, err)
-	}
-	rec = taskmanager.Record{
-		Kind: rec.Kind, EntityID: rec.EntityID, Provider: n.ProviderName,
-		Key: card.Key, URL: card.URL, AttemptedAt: now,
-	}
-	if err := n.Store.SaveCard(ctx, rec); err != nil {
-		return card.Key, fmt.Errorf("save card record of %s (card %s was created): %w", req.ID, card.Key, err)
-	}
-	if err := n.finish(ctx, p, rec, req, hash); err != nil {
-		return card.Key, err
-	}
-	return card.Key, nil
-}
-
-func (n *Notifier) update(ctx context.Context, rec taskmanager.Record, req taskmanager.CardRequest, hash string) error {
-	p, err := n.provider()
-	if err != nil {
-		return err
-	}
-	now := n.Now()
-	if err := p.Update(ctx, rec.Key, req); err != nil {
-		return n.fail(ctx, rec, now, fmt.Errorf("update card %s for %s: %w", rec.Key, req.ID, err))
-	}
-	return n.finish(ctx, p, rec, req, hash)
-}
-
-// finish moves the card to the request's status and records the content as
-// synced. A failed move leaves the hash alone, so the next event retries.
-func (n *Notifier) finish(ctx context.Context, p taskmanager.Provider, rec taskmanager.Record, req taskmanager.CardRequest, hash string) error {
-	if req.Status != "" {
-		if err := p.SetStatus(ctx, rec.Key, req.Status); err != nil {
-			return n.fail(ctx, rec, n.Now(), fmt.Errorf("set status of card %s for %s: %w", rec.Key, req.ID, err))
-		}
-	}
-	rec.ContentHash = hash
-	rec.SyncedAt = n.Now()
-	rec.LastError = ""
-	if err := n.Store.SaveCard(ctx, rec); err != nil {
-		return fmt.Errorf("save card record of %s: %w", req.ID, err)
-	}
-	return nil
-}
-
-// fail records cause on the card record and returns it, joined with any
-// failure to record it.
-func (n *Notifier) fail(ctx context.Context, rec taskmanager.Record, at time.Time, cause error) error {
-	rec.LastError = cause.Error()
-	rec.AttemptedAt = at
-	if err := n.Store.SaveCard(ctx, rec); err != nil {
-		return errors.Join(cause, fmt.Errorf("save card record: %w", err))
-	}
-	return cause
 }

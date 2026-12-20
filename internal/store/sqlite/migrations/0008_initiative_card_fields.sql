@@ -1,0 +1,2 @@
+ALTER TABLE initiatives ADD COLUMN parent_card TEXT NOT NULL DEFAULT '';
+ALTER TABLE initiatives ADD COLUMN sprint TEXT NOT NULL DEFAULT '';

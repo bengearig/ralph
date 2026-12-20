@@ -25,6 +25,7 @@ type Service struct {
 	now            func() time.Time
 	cardProvider   string
 	cardKinds      map[domain.Kind]bool
+	storeID        string
 	// inTx is set on a Service bound to a transaction.
 	inTx bool
 }
@@ -53,6 +54,9 @@ type Options struct {
 	CardProvider string
 	// CardKinds lists the kinds that get a card.
 	CardKinds []string
+	// StoreID is task_manager.store_id, already normalised; empty falls back
+	// to the identifier kept in the store.
+	StoreID string
 }
 
 // New returns a Service for opts.ProjectID. It returns an error wrapping
@@ -84,6 +88,7 @@ func New(st store.Store, opts Options) (*Service, error) {
 		now:            now,
 		cardProvider:   opts.CardProvider,
 		cardKinds:      cardKinds,
+		storeID:        opts.StoreID,
 	}, nil
 }
 

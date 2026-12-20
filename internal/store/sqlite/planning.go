@@ -11,13 +11,13 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
-const initiativeColumns = `id, stable_id, project_id, slug, title, brief, archived_at, created_at, updated_at`
+const initiativeColumns = `id, stable_id, project_id, slug, title, brief, parent_card, sprint, archived_at, created_at, updated_at`
 
 func scanInitiative(row scanner) (domain.Initiative, error) {
 	var i domain.Initiative
 	var archived sql.NullString
 	var created, updated string
-	if err := row.Scan(&i.ID, &i.StableID, &i.ProjectID, &i.Slug, &i.Title, &i.Brief, &archived, &created, &updated); err != nil {
+	if err := row.Scan(&i.ID, &i.StableID, &i.ProjectID, &i.Slug, &i.Title, &i.Brief, &i.ParentCard, &i.Sprint, &archived, &created, &updated); err != nil {
 		return domain.Initiative{}, err
 	}
 	var err error
@@ -55,9 +55,9 @@ func (s *Store) CreateInitiative(ctx context.Context, i *domain.Initiative) erro
 	what := fmt.Sprintf("creating initiative %q", i.Slug)
 	now := s.now().UTC()
 	res, err := s.q.ExecContext(ctx,
-		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, archived_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		sid, i.ProjectID, i.Slug, i.Title, i.Brief, nullableTime(i.ArchivedAt), formatTime(now), formatTime(now))
+		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, parent_card, sprint, archived_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, nullableTime(i.ArchivedAt), formatTime(now), formatTime(now))
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -103,7 +103,7 @@ func (s *Store) ListInitiatives(ctx context.Context, f store.InitiativeFilter) (
 	return out, nil
 }
 
-// UpdateInitiative writes the slug, title and brief and sets UpdatedAt.
+// UpdateInitiative writes the slug, title, brief, parent card and sprint and sets UpdatedAt.
 func (s *Store) UpdateInitiative(ctx context.Context, i *domain.Initiative) error {
 	if err := i.Validate(); err != nil {
 		return err
@@ -111,8 +111,8 @@ func (s *Store) UpdateInitiative(ctx context.Context, i *domain.Initiative) erro
 	what := fmt.Sprintf("updating initiative %d", i.ID)
 	now := s.now().UTC()
 	res, err := s.q.ExecContext(ctx,
-		`UPDATE initiatives SET slug = ?, title = ?, brief = ?, updated_at = ? WHERE id = ?`,
-		i.Slug, i.Title, i.Brief, formatTime(now), i.ID)
+		`UPDATE initiatives SET slug = ?, title = ?, brief = ?, parent_card = ?, sprint = ?, updated_at = ? WHERE id = ?`,
+		i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, formatTime(now), i.ID)
 	if err != nil {
 		return mapError(err, what, false)
 	}

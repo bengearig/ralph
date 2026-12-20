@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -154,5 +155,165 @@ func TestCardRequestHashChangesWithStatus(t *testing.T) {
 	mustSet(t, svc, id, domain.StatusTodo, "")
 	if after := hash(); after == before {
 		t.Error("hash did not change with the status")
+	}
+}
+
+func TestCardRequestInitiativeParent(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := taskSvc(t, 3)
+	with, err := svc.CreateInitiative(t.Context(), InitiativeInput{Title: "With", ParentCard: "PROJ-7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := svc.CreateInitiative(t.Context(), InitiativeInput{Title: "Without"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ id, want string }{{with.ID, "PROJ-7"}, {without.ID, ""}} {
+		got, err := svc.CardRequest(t.Context(), domain.KindInitiative, parseID(t, tt.id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Request.ParentKey != tt.want {
+			t.Errorf("%s ParentKey = %q, want %q", tt.id, got.Request.ParentKey, tt.want)
+		}
+	}
+}
+
+func storeIDSvc(t *testing.T, opts Options) (*Service, store.Store) {
+	t.Helper()
+	st := openTestStore(t)
+	implicit, err := store.EnsureImplicitProject(t.Context(), st, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.ProjectID = implicit.Project.ID
+	svc, err := New(st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc, st
+}
+
+func TestStoreID(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	t.Run("setting wins", func(t *testing.T) {
+		t.Parallel()
+		svc, st := storeIDSvc(t, Options{StoreID: "ab"})
+		if _, err := st.SetMetaIfAbsent(ctx, store.StoreIDMetaKey, "k7f"); err != nil {
+			t.Fatal(err)
+		}
+		for _, create := range []bool{false, true} {
+			if id, src, err := svc.StoreID(ctx, create); err != nil || id != "ab" || src != "config" {
+				t.Errorf("StoreID(%v) = %q, %q, %v", create, id, src, err)
+			}
+		}
+	})
+	t.Run("stored value", func(t *testing.T) {
+		t.Parallel()
+		svc, st := storeIDSvc(t, Options{})
+		if _, err := st.SetMetaIfAbsent(ctx, store.StoreIDMetaKey, "k7f"); err != nil {
+			t.Fatal(err)
+		}
+		if id, src, err := svc.StoreID(ctx, false); err != nil || id != "k7f" || src != "store" {
+			t.Errorf("StoreID = %q, %q, %v", id, src, err)
+		}
+	})
+	t.Run("none without create", func(t *testing.T) {
+		t.Parallel()
+		svc, st := storeIDSvc(t, Options{})
+		if id, src, err := svc.StoreID(ctx, false); err != nil || id != "" || src != "none" {
+			t.Errorf("StoreID = %q, %q, %v", id, src, err)
+		}
+		if _, err := st.GetMeta(ctx, store.StoreIDMetaKey); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("GetMeta err = %v, want ErrNotFound", err)
+		}
+	})
+	t.Run("create keeps", func(t *testing.T) {
+		t.Parallel()
+		svc, st := storeIDSvc(t, Options{})
+		id, src, err := svc.StoreID(ctx, true)
+		if err != nil || id == "" || src != "store" {
+			t.Fatalf("StoreID = %q, %q, %v", id, src, err)
+		}
+		if kept, err := st.GetMeta(ctx, store.StoreIDMetaKey); err != nil || kept != id {
+			t.Errorf("kept = %q, %v; want %q", kept, err, id)
+		}
+		if again, src, err := svc.StoreID(ctx, false); err != nil || again != id || src != "store" {
+			t.Errorf("second call = %q, %q, %v; want %q", again, src, err, id)
+		}
+	})
+	t.Run("concurrent calls agree", func(t *testing.T) {
+		t.Parallel()
+		svc, _ := storeIDSvc(t, Options{})
+		const n = 8
+		ids := make([]string, n)
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() { ids[i], _, errs[i] = svc.StoreID(ctx, true) })
+		}
+		wg.Wait()
+		for i := range n {
+			if errs[i] != nil || ids[i] == "" || ids[i] != ids[0] {
+				t.Errorf("call %d = %q, %v; first %q", i, ids[i], errs[i], ids[0])
+			}
+		}
+	})
+}
+
+func TestCardRequestCarriesStoreID(t *testing.T) {
+	t.Parallel()
+	for name, provider := range map[string]string{"provider": "jira", "no provider": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, st := storeIDSvc(t, Options{CardProvider: provider})
+			in := newInitiative(t, svc, "Init")
+			got, err := svc.CardRequest(t.Context(), domain.KindInitiative, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, metaErr := st.GetMeta(t.Context(), store.StoreIDMetaKey)
+			if provider == "" {
+				if got.Request.StoreID != "" || !errors.Is(metaErr, store.ErrNotFound) {
+					t.Errorf("StoreID = %q, meta err = %v; want none generated", got.Request.StoreID, metaErr)
+				}
+				return
+			}
+			kept, _ := st.GetMeta(t.Context(), store.StoreIDMetaKey)
+			if got.Request.StoreID == "" || got.Request.StoreID != kept {
+				t.Errorf("StoreID = %q, kept %q", got.Request.StoreID, kept)
+			}
+		})
+	}
+}
+
+func TestCardRequestSprintOnlyForMilestones(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := taskSvc(t, 3)
+	v, err := svc.CreateInitiative(t.Context(), InitiativeInput{Title: "Init", Sprint: "Sprint 42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := parseID(t, v.ID)
+	ms := milestoneID(t, newMilestone(t, svc, MilestoneInput{InitiativeID: in, Title: "M"}))
+	task := readyTask(t, svc, ms, "A")
+	for _, tt := range []struct {
+		kind domain.Kind
+		id   int64
+		want string
+	}{
+		{domain.KindInitiative, in, ""},
+		{domain.KindMilestone, ms, "Sprint 42"},
+		{domain.KindTask, task, ""},
+	} {
+		got, err := svc.CardRequest(t.Context(), tt.kind, tt.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Request.Sprint != tt.want {
+			t.Errorf("%s Sprint = %q, want %q", tt.kind, got.Request.Sprint, tt.want)
+		}
 	}
 }

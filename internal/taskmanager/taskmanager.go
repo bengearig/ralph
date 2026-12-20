@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -22,6 +23,17 @@ type Card struct {
 	URL string `json:"url"`
 }
 
+// AssigneeConflictError reports that a card is held by someone other than the
+// user ralph acts as. Assignee is the holder's display name, or the account ID
+// when there is none.
+type AssigneeConflictError struct {
+	Key, Assignee string
+}
+
+func (e *AssigneeConflictError) Error() string {
+	return fmt.Sprintf("card %s is already assigned to %s", e.Key, e.Assignee)
+}
+
 // CardRequest describes the card an entity maps to.
 type CardRequest struct {
 	Kind domain.Kind
@@ -31,9 +43,18 @@ type CardRequest struct {
 	Description string
 	// ParentKey is the key of the parent's card.
 	ParentKey string
+	// PreviousParentKey is the parent last sent to the tracker. The hash
+	// ignores it.
+	PreviousParentKey string
 	// Status is the ralph status of a task or milestone; empty for an
 	// initiative.
 	Status string
+	// StoreID is the identifier of the store that owns the card; empty for
+	// none.
+	StoreID string
+	// Sprint is the initiative's sprint name, set only for a milestone's
+	// card; empty for none. The hash ignores it.
+	Sprint string
 }
 
 // Hash returns the SHA-256 hex digest of the request's JSON encoding, so every
@@ -46,12 +67,71 @@ func (r CardRequest) Hash() string {
 		Description string      `json:"description"`
 		ParentKey   string      `json:"parent_key"`
 		Status      string      `json:"status"`
-	}{r.Kind, r.ID, r.Title, r.Description, r.ParentKey, r.Status})
+		StoreID     string      `json:"store_id"`
+	}{r.Kind, r.ID, r.Title, r.Description, r.ParentKey, r.Status, r.StoreID})
 	if err != nil {
 		panic("taskmanager: hashing a card request: " + err.Error())
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// The moments a milestone's card can be added to a sprint.
+const (
+	SprintMomentCreated = "created"
+	SprintMomentStarted = "started"
+)
+
+// SprintRequest says which kind of card and which moment asked for a sprint
+// add. Sprint is the initiative's sprint name, empty for none.
+type SprintRequest struct {
+	Kind   domain.Kind
+	Moment string
+	Sprint string
+}
+
+// SprintAdder is implemented by providers that can add a card to a sprint.
+// Callers skip providers that do not. A non-empty note means the card was
+// added with a caveat; an error means it was not added.
+type SprintAdder interface {
+	AddToSprint(ctx context.Context, key string, r SprintRequest) (note string, err error)
+}
+
+// Preflighter is implemented by providers that can check their configuration
+// against the real service before a sync creates anything. Callers skip
+// providers that do not.
+type Preflighter interface {
+	Preflight(ctx context.Context) error
+}
+
+// PullRequestLink is a pull request shown on a card. ID is stable for the
+// pull request, so a repeated link updates the one already there.
+type PullRequestLink struct {
+	ID, Title, URL string
+}
+
+// PullRequestLinker is implemented by providers that can link a pull request
+// to a card. Callers skip providers that do not.
+type PullRequestLinker interface {
+	LinkPullRequest(ctx context.Context, key string, l PullRequestLink) error
+}
+
+// CardCandidate is an open card found in the tracker.
+type CardCandidate struct {
+	Key, URL, Summary, Status string
+	Created                   time.Time
+}
+
+// CardSearch narrows a search for open cards. The zero CreatedAfter means no
+// date limit.
+type CardSearch struct {
+	CreatedAfter time.Time
+}
+
+// CardFinder is implemented by providers that can find the open ralph cards
+// in the tracker. Callers skip providers that do not.
+type CardFinder interface {
+	FindOpenCards(ctx context.Context, s CardSearch) ([]CardCandidate, error)
 }
 
 // Provider creates and updates cards in a task tracker.

@@ -16,7 +16,8 @@ type CardParent struct {
 }
 
 // CardSource is a resource's card request and the resource its card hangs
-// from; the request's ParentKey is left for the caller to fill.
+// from; the request's ParentKey is left for the caller to fill, except for an
+// initiative's, which is its parent_card.
 type CardSource struct {
 	Request taskmanager.CardRequest
 	Parent  *CardParent
@@ -26,6 +27,18 @@ type CardSource struct {
 // returns store.ErrNotFound when the resource no longer exists or belongs to
 // another project, and domain.ErrInvalid for a kind that has no card.
 func (s *Service) CardRequest(ctx context.Context, kind domain.Kind, id int64) (CardSource, error) {
+	src, err := s.cardRequest(ctx, kind, id)
+	if err != nil || s.cardProvider == "" {
+		return src, err
+	}
+	src.Request.StoreID, _, err = s.StoreID(ctx, true)
+	if err != nil {
+		return CardSource{}, err
+	}
+	return src, nil
+}
+
+func (s *Service) cardRequest(ctx context.Context, kind domain.Kind, id int64) (CardSource, error) {
 	req := taskmanager.CardRequest{Kind: kind, ID: domain.FormatID(kind, id)}
 	switch kind {
 	case domain.KindInitiative:
@@ -33,10 +46,10 @@ func (s *Service) CardRequest(ctx context.Context, kind domain.Kind, id int64) (
 		if err != nil {
 			return CardSource{}, err
 		}
-		req.Title, req.Description = i.Title, i.Brief
+		req.Title, req.Description, req.ParentKey = i.Title, i.Brief, i.ParentCard
 		return CardSource{Request: req}, nil
 	case domain.KindMilestone:
-		m, _, err := s.ownMilestone(ctx, id)
+		m, owner, err := s.ownMilestone(ctx, id)
 		if err != nil {
 			return CardSource{}, err
 		}
@@ -45,6 +58,7 @@ func (s *Service) CardRequest(ctx context.Context, kind domain.Kind, id int64) (
 			return CardSource{}, err
 		}
 		req.Title, req.Description, req.Status = m.Title, m.Description, status
+		req.Sprint = owner.Sprint
 		return CardSource{Request: req, Parent: &CardParent{Kind: domain.KindInitiative, ID: m.InitiativeID}}, nil
 	case domain.KindTask:
 		t, _, _, err := s.ownTask(ctx, id)

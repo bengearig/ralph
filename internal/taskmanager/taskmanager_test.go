@@ -32,7 +32,7 @@ func TestHashIsStableAndSensitive(t *testing.T) {
 	if first != second {
 		t.Error("the same request hashed differently")
 	}
-	const golden = "48884fb125a76c24af3bda2abaa2a25e6c189ccfabe7e2f7db0292c9dfcdf2cf"
+	const golden = "f0a62421b21b5747028a35e071b647803a8d50857ab9d5eedb8874256de21660"
 	if got := base.Hash(); got != golden {
 		t.Errorf("golden digest = %s, want %s", got, golden)
 	}
@@ -120,4 +120,53 @@ func TestRegisterDuplicatePanics(t *testing.T) {
 		}
 	}()
 	reg.register("registry-dup", f)
+}
+
+func TestHashIncludesStoreID(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindTask, ID: "T-12", Title: "Title", Description: "Body", ParentKey: "PROJ-1", Status: "TODO"}
+	stamped := base
+	stamped.StoreID = "ab"
+	if base.Hash() == stamped.Hash() {
+		t.Error("StoreID did not change the hash")
+	}
+	const golden = "c951e3103f200d4658789ace27edb047b3d392eead38477d19d6d6352fdc9dde"
+	if got := stamped.Hash(); got != golden {
+		t.Errorf("golden digest = %s, want %s", got, golden)
+	}
+	other := stamped
+	other.StoreID = "cd"
+	if other.Hash() == stamped.Hash() {
+		t.Error("a different StoreID did not change the hash")
+	}
+}
+
+func TestHashIgnoresPreviousParentKey(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindInitiative, ID: "I-1", Title: "Title", ParentKey: "PROJ-1"}
+	other := base
+	other.PreviousParentKey = "PROJ-9"
+	if base.Hash() != other.Hash() {
+		t.Error("PreviousParentKey changed the hash")
+	}
+}
+
+func TestHashIncludesParentKey(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindInitiative, ID: "I-1", Title: "Title", ParentKey: "PROJ-1"}
+	other := base
+	other.ParentKey = "PROJ-2"
+	if base.Hash() == other.Hash() {
+		t.Error("ParentKey did not change the hash")
+	}
+}
+
+func TestHashIgnoresSprint(t *testing.T) {
+	t.Parallel()
+	base := CardRequest{Kind: domain.KindMilestone, ID: "M-1", Title: "Title", ParentKey: "PROJ-1", Status: "TODO"}
+	other := base
+	other.Sprint = "Sprint 42"
+	if base.Hash() != other.Hash() {
+		t.Error("Sprint changed the hash")
+	}
 }

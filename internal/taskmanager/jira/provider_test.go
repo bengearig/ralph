@@ -104,7 +104,7 @@ func TestCreateMapsEachKind(t *testing.T) {
 			srv := newJiraServer(t)
 			cfg := testConfig(srv.URL + "/")
 			cfg.Labels = []string{" ralph ", "ralph", "x"}
-			p := NewProvider(cfg, 0, goodEnv(), nil)
+			p := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
 			card, err := p.Create(context.Background(), req(tt.kind, tt.parent))
 			if err != nil {
 				t.Fatal(err)
@@ -140,7 +140,7 @@ func TestCreateWithoutParentKeyFailsWithoutRequest(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
 			srv := newJiraServer(t)
-			p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+			p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 			_, err := p.Create(context.Background(), req(kind, ""))
 			if err == nil || err.Error() != "jira: T-3 needs its parent card; create the parent first" {
 				t.Fatalf("err = %v", err)
@@ -155,7 +155,7 @@ func TestCreateWithoutParentKeyFailsWithoutRequest(t *testing.T) {
 func TestSummaryTruncation(t *testing.T) {
 	t.Parallel()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	r := req(domain.KindInitiative, "")
 	r.Title = strings.Repeat("é世", 150)
 	if _, err := p.Create(context.Background(), r); err != nil {
@@ -176,7 +176,7 @@ func TestDescriptionTruncationAndFooter(t *testing.T) {
 	run := func(t *testing.T, desc string) captured {
 		t.Helper()
 		srv := newJiraServer(t)
-		p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+		p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 		r := req(domain.KindInitiative, "")
 		r.Description = desc
 		if _, err := p.Create(context.Background(), r); err != nil {
@@ -226,7 +226,7 @@ func TestDescriptionTruncationAndFooter(t *testing.T) {
 func TestUpdateSendsSummaryAndDescription(t *testing.T) {
 	t.Parallel()
 	srv := newJiraServer(t)
-	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
 	if err := p.Update(context.Background(), "PROJ-7", req(domain.KindTask, "PROJ-1")); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestValidateReportsAllProblems(t *testing.T) {
 	t.Run("bad", func(t *testing.T) {
 		t.Parallel()
 		cfg := config.JiraConfig{BaseURL: "ftp://x", Labels: []string{"has space"}, EmailEnv: "JIRA_EMAIL", TokenEnv: "JIRA_TOKEN"}
-		err := NewProvider(cfg, 0, envMap(map[string]string{"JIRA_EMAIL": "a@b"}), nil).Validate()
+		err := NewProvider(cfg, 0, envMap(map[string]string{"JIRA_EMAIL": "a@b"}), testHTTPClient(t)).Validate()
 		if err == nil {
 			t.Fatal("no error")
 		}
@@ -261,7 +261,7 @@ func TestValidateReportsAllProblems(t *testing.T) {
 	t.Run("good", func(t *testing.T) {
 		t.Parallel()
 		srv := newJiraServer(t)
-		if err := NewProvider(testConfig(srv.URL), 0, goodEnv(), nil).Validate(); err != nil {
+		if err := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t)).Validate(); err != nil {
 			t.Fatal(err)
 		}
 		if n := len(srv.requests()); n != 0 {
@@ -297,7 +297,7 @@ func TestClientBuildFailureIsRetried(t *testing.T) {
 		v, ok := env[k]
 		return v, ok
 	}
-	p := NewProvider(testConfig(srv.URL), 0, lookup, nil)
+	p := NewProvider(testConfig(srv.URL), 0, lookup, testHTTPClient(t))
 	r := req(domain.KindInitiative, "")
 	if _, err := p.Create(context.Background(), r); err == nil || !strings.Contains(err.Error(), "environment variable JIRA_TOKEN (task_manager.jira.token_env) is not set") {
 		t.Fatalf("err = %v", err)
@@ -307,5 +307,158 @@ func TestClientBuildFailureIsRetried(t *testing.T) {
 	mu.Unlock()
 	if _, err := p.Create(context.Background(), r); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func updateParent(t *testing.T, kind domain.Kind, parent, previous string) (map[string]any, bool) {
+	t.Helper()
+	srv := newJiraServer(t)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
+	r := req(kind, parent)
+	r.PreviousParentKey = previous
+	if err := p.Update(context.Background(), "PROJ-7", r); err != nil {
+		t.Fatal(err)
+	}
+	f := fieldsOf(t, srv.only(t))
+	v, ok := f["parent"]
+	m, _ := v.(map[string]any)
+	if ok && v != nil && m == nil {
+		t.Fatalf("parent = %v", v)
+	}
+	return m, ok
+}
+
+func TestUpdateSetsParent(t *testing.T) {
+	t.Parallel()
+	m, ok := updateParent(t, domain.KindInitiative, "PROJ-2", "PROJ-1")
+	if !ok || m["key"] != "PROJ-2" {
+		t.Errorf("parent = %v (present %v), want key PROJ-2", m, ok)
+	}
+	m, ok = updateParent(t, domain.KindInitiative, "PROJ-2", "")
+	if !ok || m["key"] != "PROJ-2" {
+		t.Errorf("first parent = %v (present %v), want key PROJ-2", m, ok)
+	}
+}
+
+func TestUpdateClearsParent(t *testing.T) {
+	t.Parallel()
+	m, ok := updateParent(t, domain.KindInitiative, "", "PROJ-1")
+	if !ok || m != nil {
+		t.Errorf("parent = %v (present %v), want an explicit null", m, ok)
+	}
+}
+
+func TestUpdateWithoutParentChangeSendsNoParent(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		kind             domain.Kind
+		parent, previous string
+	}{
+		"initiative unchanged": {domain.KindInitiative, "PROJ-1", "PROJ-1"},
+		"initiative none":      {domain.KindInitiative, "", ""},
+		"task":                 {domain.KindTask, "PROJ-1", "PROJ-1"},
+		"task new parent":      {domain.KindTask, "PROJ-2", "PROJ-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if m, ok := updateParent(t, tt.kind, tt.parent, tt.previous); ok {
+				t.Errorf("parent = %v, want none", m)
+			}
+		})
+	}
+}
+
+func storeReq(kind domain.Kind, parent string) taskmanager.CardRequest {
+	r := req(kind, parent)
+	r.StoreID = "ab"
+	return r
+}
+
+func TestSummaryHasStorePrefixWithinLimit(t *testing.T) {
+	t.Parallel()
+	srv := newJiraServer(t)
+	p := NewProvider(testConfig(srv.URL), 0, goodEnv(), testHTTPClient(t))
+	if _, err := p.Create(context.Background(), storeReq(domain.KindInitiative, "")); err != nil {
+		t.Fatal(err)
+	}
+	r := storeReq(domain.KindInitiative, "")
+	r.Title = strings.Repeat("é世", 150)
+	if _, err := p.Create(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.requests()
+	if len(reqs) != 2 {
+		t.Fatalf("server saw %d requests, want 2", len(reqs))
+	}
+	if got := fieldsOf(t, reqs[0])["summary"]; got != "[ab] T-3: Title" {
+		t.Errorf("summary = %v", got)
+	}
+	s := fieldsOf(t, reqs[1])["summary"].(string)
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) != 255 || !strings.HasSuffix(s, "…") || !strings.HasPrefix(s, "[ab] T-3: é世") {
+		t.Errorf("summary has %d runes, valid=%v: %q", utf8.RuneCountInString(s), utf8.ValidString(s), s)
+	}
+}
+
+func TestCreateSendsStoreLabelWithConfiguredLabels(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		configured []string
+		want       string
+	}{
+		"added":       {[]string{"ralph", "x"}, `["ralph","x","ralph-store-ab"]`},
+		"no repeat":   {[]string{"ralph-store-ab", "ralph"}, `["ralph-store-ab","ralph"]`},
+		"no labels":   {nil, `["ralph-store-ab"]`},
+		"unstamped":   {[]string{"ralph"}, `["ralph"]`},
+		"store label": {[]string{"ralph-store-ab", "ralph-store-ab"}, `["ralph-store-ab"]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := newJiraServer(t)
+			cfg := testConfig(srv.URL)
+			cfg.Labels = tt.configured
+			p := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
+			r := storeReq(domain.KindInitiative, "")
+			if name == "unstamped" {
+				r.StoreID = ""
+			}
+			if _, err := p.Create(context.Background(), r); err != nil {
+				t.Fatal(err)
+			}
+			labels, _ := json.Marshal(fieldsOf(t, srv.only(t))["labels"])
+			if string(labels) != tt.want {
+				t.Errorf("labels = %s, want %s", labels, tt.want)
+			}
+		})
+	}
+}
+
+func TestUpdateAddsStoreLabelOnly(t *testing.T) {
+	t.Parallel()
+	srv := newJiraServer(t)
+	cfg := testConfig(srv.URL)
+	cfg.Labels = []string{"ralph"}
+	p := NewProvider(cfg, 0, goodEnv(), testHTTPClient(t))
+	if err := p.Update(context.Background(), "PROJ-7", storeReq(domain.KindTask, "PROJ-1")); err != nil {
+		t.Fatal(err)
+	}
+	c := srv.only(t)
+	if _, has := fieldsOf(t, c)["labels"]; has {
+		t.Errorf("fields = %v, want no full label list", fieldsOf(t, c))
+	}
+	update, _ := json.Marshal(c.body["update"])
+	if string(update) != `{"labels":[{"add":"ralph-store-ab"}]}` {
+		t.Errorf("update = %s", update)
+	}
+	if fieldsOf(t, c)["summary"] != "[ab] T-3: Title" {
+		t.Errorf("summary = %v", fieldsOf(t, c)["summary"])
+	}
+
+	srv2 := newJiraServer(t)
+	p = NewProvider(testConfig(srv2.URL), 0, goodEnv(), testHTTPClient(t))
+	if err := p.Update(context.Background(), "PROJ-7", req(domain.KindTask, "PROJ-1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := srv2.only(t).body["update"]; has {
+		t.Error("an unstamped update sent an update operation")
 	}
 }

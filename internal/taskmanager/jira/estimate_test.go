@@ -146,7 +146,7 @@ func TestMoveIssuePrepareRunsOnceBeforeFirstStep(t *testing.T) {
 func TestMoveIssueSkipsPrepareWhenNoStep(t *testing.T) {
 	t.Parallel()
 	e := newEstimateIssue(t, "In Progress", "Task", map[string]any{})
-	p := NewProvider(estimateConfig(e.srv.URL, config.JiraOriginalEstimate{Task: "5m"}), 0, goodEnv(), nil)
+	p := NewProvider(estimateConfig(e.srv.URL, config.JiraOriginalEstimate{Task: "5m"}), 0, goodEnv(), testHTTPClient(t))
 	called := false
 	if err := e.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}, func(context.Context) error {
 		called = true
@@ -197,7 +197,7 @@ func TestSetStatusSetsEstimateForCardKind(t *testing.T) {
 		t.Run(tc.issueType, func(t *testing.T) {
 			t.Parallel()
 			e := newEstimateIssue(t, "To Do", tc.issueType, map[string]any{})
-			p := NewProvider(estimateConfig(e.srv.URL, est), 0, goodEnv(), nil)
+			p := NewProvider(estimateConfig(e.srv.URL, est), 0, goodEnv(), testHTTPClient(t))
 			if err := p.SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 				t.Fatal(err)
 			}
@@ -219,7 +219,7 @@ func TestSetStatusSetsEstimateForCardKind(t *testing.T) {
 func TestSetStatusWithoutEstimatesMakesNoEstimateRequests(t *testing.T) {
 	t.Parallel()
 	e := newEstimateIssue(t, "To Do", "Sub-task", map[string]any{})
-	p := NewProvider(estimateConfig(e.srv.URL, config.JiraOriginalEstimate{}), 0, goodEnv(), nil)
+	p := NewProvider(estimateConfig(e.srv.URL, config.JiraOriginalEstimate{}), 0, goodEnv(), testHTTPClient(t))
 	if err := p.SetStatus(context.Background(), "PROJ-1", "IN_PROGRESS"); err != nil {
 		t.Fatal(err)
 	}

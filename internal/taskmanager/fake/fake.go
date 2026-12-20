@@ -15,6 +15,9 @@ const (
 	OpCreate    = "create"
 	OpUpdate    = "update"
 	OpSetStatus = "set_status"
+	OpLink      = "link_pull_request"
+	OpPreflight = "preflight"
+	OpSearch    = "search"
 )
 
 // Call is one recorded call.
@@ -25,15 +28,41 @@ type Call struct {
 	Status  string
 }
 
-// Provider is a recording taskmanager.Provider.
-type Provider struct {
-	mu    sync.Mutex
-	calls []Call
-	next  int
-	fails map[string]error
+// SprintCall is one recorded AddToSprint call.
+type SprintCall struct {
+	Key     string
+	Request taskmanager.SprintRequest
 }
 
-var _ taskmanager.Provider = (*Provider)(nil)
+// LinkCall is one recorded LinkPullRequest call.
+type LinkCall struct {
+	Key  string
+	Link taskmanager.PullRequestLink
+}
+
+// Provider is a recording taskmanager.Provider, taskmanager.SprintAdder,
+// taskmanager.PullRequestLinker, taskmanager.Preflighter and
+// taskmanager.CardFinder.
+type Provider struct {
+	mu         sync.Mutex
+	calls      []Call
+	sprints    []SprintCall
+	links      []LinkCall
+	sprintNote string
+	sprintErr  error
+	found      []taskmanager.CardCandidate
+	searches   []taskmanager.CardSearch
+	next       int
+	fails      map[string]error
+}
+
+var (
+	_ taskmanager.Provider          = (*Provider)(nil)
+	_ taskmanager.SprintAdder       = (*Provider)(nil)
+	_ taskmanager.PullRequestLinker = (*Provider)(nil)
+	_ taskmanager.Preflighter       = (*Provider)(nil)
+	_ taskmanager.CardFinder        = (*Provider)(nil)
+)
 
 // New returns an empty fake provider.
 func New() *Provider { return &Provider{fails: map[string]error{}} }
@@ -91,4 +120,81 @@ func (p *Provider) SetStatus(_ context.Context, key, status string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.record(Call{Op: OpSetStatus, Key: key, Status: status})
+}
+
+// SetSprintResult sets what AddToSprint returns.
+func (p *Provider) SetSprintResult(note string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sprintNote, p.sprintErr = note, err
+}
+
+// SprintCalls returns the recorded AddToSprint calls in order.
+func (p *Provider) SprintCalls() []SprintCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]SprintCall(nil), p.sprints...)
+}
+
+// AddToSprint records the call and returns the result set with
+// SetSprintResult.
+func (p *Provider) AddToSprint(_ context.Context, key string, r taskmanager.SprintRequest) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sprints = append(p.sprints, SprintCall{Key: key, Request: r})
+	return p.sprintNote, p.sprintErr
+}
+
+// LinkPullRequest records the call, or fails once when armed with
+// FailNext(OpLink, err). A failed call is recorded too.
+func (p *Provider) LinkPullRequest(_ context.Context, key string, l taskmanager.PullRequestLink) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.links = append(p.links, LinkCall{Key: key, Link: l})
+	err := p.fails[OpLink]
+	delete(p.fails, OpLink)
+	return err
+}
+
+// LinkCalls returns the recorded LinkPullRequest calls in order.
+func (p *Provider) LinkCalls() []LinkCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]LinkCall(nil), p.links...)
+}
+
+// Preflight succeeds, or fails once when armed with FailNext(OpPreflight, err).
+func (p *Provider) Preflight(context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	err := p.fails[OpPreflight]
+	delete(p.fails, OpPreflight)
+	return err
+}
+
+// SetOpenCards sets the candidates FindOpenCards returns.
+func (p *Provider) SetOpenCards(c []taskmanager.CardCandidate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.found = append([]taskmanager.CardCandidate(nil), c...)
+}
+
+// Searches returns the recorded FindOpenCards searches in order.
+func (p *Provider) Searches() []taskmanager.CardSearch {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]taskmanager.CardSearch(nil), p.searches...)
+}
+
+// FindOpenCards records the search and returns the candidates set with
+// SetOpenCards.
+func (p *Provider) FindOpenCards(_ context.Context, s taskmanager.CardSearch) ([]taskmanager.CardCandidate, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.searches = append(p.searches, s)
+	if err := p.fails[OpSearch]; err != nil {
+		delete(p.fails, OpSearch)
+		return nil, err
+	}
+	return append([]taskmanager.CardCandidate(nil), p.found...), nil
 }

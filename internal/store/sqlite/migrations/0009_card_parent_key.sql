@@ -1,0 +1,1 @@
+ALTER TABLE cards ADD COLUMN parent_key TEXT NOT NULL DEFAULT '';

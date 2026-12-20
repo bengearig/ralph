@@ -17,10 +17,17 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 const (
 	issuePath       = "/rest/api/3/issue"
+	myselfPath      = "/rest/api/3/myself"
+	projectPath     = "/rest/api/3/project"
+	searchPath      = "/rest/api/3/search/jql"
+	searchPageSize  = 100
+	maxSearchPages  = 1000
+	jiraTimeLayout  = "2006-01-02T15:04:05.000-0700"
 	maxResponseBody = 1 << 20
 	maxBodySnippet  = 200
 )
@@ -71,8 +78,217 @@ type IssueFields struct {
 	Summary     string
 	Description json.RawMessage
 	Labels      []string
-	ParentKey   string
+	// AddLabels applies only to UpdateIssue, which adds them to the card's
+	// labels.
+	AddLabels []string
+	ParentKey string
+	// ParentChange applies only to UpdateIssue.
+	ParentChange ParentChange
 }
+
+// IssueType is an issue type of a project. Level is nil when Jira reports no
+// hierarchy level.
+type IssueType struct {
+	Name  string
+	Level *int
+}
+
+// ProjectIssueTypes lists the issue types of the project with their hierarchy
+// levels.
+func (c *Client) ProjectIssueTypes(ctx context.Context, projectKey string) ([]IssueType, error) {
+	path := projectPath + "/" + url.PathEscape(projectKey)
+	data, err := c.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		IssueTypes []struct {
+			Name           string `json:"name"`
+			HierarchyLevel *int   `json:"hierarchyLevel"`
+		} `json:"issueTypes"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("jira: GET %s: response is not valid JSON: %w", path, err)
+	}
+	out := make([]IssueType, 0, len(resp.IssueTypes))
+	for _, t := range resp.IssueTypes {
+		out = append(out, IssueType{Name: t.Name, Level: t.HierarchyLevel})
+	}
+	return out, nil
+}
+
+// User is a Jira user.
+type User struct {
+	AccountID   string
+	DisplayName string
+}
+
+type userJSON struct {
+	AccountID   string `json:"accountId"`
+	DisplayName string `json:"displayName"`
+}
+
+// CurrentUser returns the user the API token belongs to.
+func (c *Client) CurrentUser(ctx context.Context) (User, error) {
+	data, err := c.do(ctx, http.MethodGet, myselfPath, nil)
+	if err != nil {
+		return User{}, err
+	}
+	var u userJSON
+	if err := json.Unmarshal(data, &u); err != nil {
+		return User{}, fmt.Errorf("jira: GET %s: response is not valid JSON: %w", myselfPath, err)
+	}
+	if u.AccountID == "" {
+		return User{}, fmt.Errorf("jira: GET %s: response has no accountId", myselfPath)
+	}
+	return User(u), nil
+}
+
+// Assignee returns a card's assignee, or nil when it has none.
+func (c *Client) Assignee(ctx context.Context, key string) (*User, error) {
+	path := issuePath + "/" + url.PathEscape(key)
+	data, err := c.do(ctx, http.MethodGet, path+"?fields=assignee", nil)
+	if err != nil {
+		return nil, err
+	}
+	var issue struct {
+		Fields struct {
+			Assignee *userJSON `json:"assignee"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(data, &issue); err != nil {
+		return nil, fmt.Errorf("jira: GET %s: response is not valid JSON: %w", path, err)
+	}
+	a := issue.Fields.Assignee
+	if a == nil {
+		return nil, nil
+	}
+	return (*User)(a), nil
+}
+
+// AssignIssue assigns a card to the user with the given account ID.
+func (c *Client) AssignIssue(ctx context.Context, key, accountID string) error {
+	if accountID == "" {
+		return fmt.Errorf("jira: assign %s: account ID is empty", key)
+	}
+	body, err := json.Marshal(struct {
+		AccountID string `json:"accountId"`
+	}{accountID})
+	if err != nil {
+		return fmt.Errorf("jira: encode assign request: %w", err)
+	}
+	_, err = c.do(ctx, http.MethodPut, issuePath+"/"+url.PathEscape(key)+"/assignee", body)
+	return err
+}
+
+// AddRemoteLink attaches a pull request to a card as a remote link. Jira
+// updates the existing link when one with the same globalId is already there.
+func (c *Client) AddRemoteLink(ctx context.Context, key string, l taskmanager.PullRequestLink) error {
+	type object struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	}
+	body, err := json.Marshal(struct {
+		GlobalID     string  `json:"globalId"`
+		Relationship string  `json:"relationship"`
+		Application  nameRef `json:"application"`
+		Object       object  `json:"object"`
+	}{l.ID, "pull request", nameRef{Name: "ralph"}, object{URL: l.URL, Title: l.Title}})
+	if err != nil {
+		return fmt.Errorf("jira: encode remote link request: %w", err)
+	}
+	_, err = c.do(ctx, http.MethodPost, issuePath+"/"+url.PathEscape(key)+"/remotelink", body)
+	return err
+}
+
+// FoundIssue is a card returned by SearchOpenCards. Created is zero when Jira's
+// timestamp could not be parsed.
+type FoundIssue struct {
+	Key     string
+	Summary string
+	Status  string
+	Created time.Time
+}
+
+func jqlQuote(v string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+}
+
+// SearchOpenCards lists the cards in project that carry every label and whose
+// status category is not Done, oldest first. A non-zero createdAfter keeps only
+// cards created on or after that date.
+func (c *Client) SearchOpenCards(ctx context.Context, project string, labels []string, createdAfter time.Time) ([]FoundIssue, error) {
+	if strings.TrimSpace(project) == "" {
+		return nil, errors.New("jira: search: project is empty")
+	}
+	if len(labels) == 0 {
+		return nil, errors.New("jira: search: no labels given")
+	}
+	clauses := []string{"project = " + jqlQuote(project), "statusCategory != Done"}
+	for _, l := range labels {
+		clauses = append(clauses, "labels = "+jqlQuote(l))
+	}
+	if !createdAfter.IsZero() {
+		clauses = append(clauses, "created >= "+jqlQuote(createdAfter.Format("2006-01-02")))
+	}
+	jql := strings.Join(clauses, " AND ") + " ORDER BY created ASC"
+
+	type searchRequest struct {
+		JQL           string   `json:"jql"`
+		Fields        []string `json:"fields"`
+		MaxResults    int      `json:"maxResults"`
+		NextPageToken string   `json:"nextPageToken,omitempty"`
+	}
+	var found []FoundIssue
+	token := ""
+	for page := 0; ; page++ {
+		if page >= maxSearchPages {
+			return nil, fmt.Errorf("jira: POST %s: more than %d result pages", searchPath, maxSearchPages)
+		}
+		body, err := json.Marshal(searchRequest{JQL: jql, Fields: []string{"key", "summary", "status", "created"}, MaxResults: searchPageSize, NextPageToken: token})
+		if err != nil {
+			return nil, fmt.Errorf("jira: encode search request: %w", err)
+		}
+		data, err := c.do(ctx, http.MethodPost, searchPath, body)
+		if err != nil {
+			return nil, err
+		}
+		var resp struct {
+			Issues []struct {
+				Key    string `json:"key"`
+				Fields struct {
+					Summary string  `json:"summary"`
+					Status  nameRef `json:"status"`
+					Created string  `json:"created"`
+				} `json:"fields"`
+			} `json:"issues"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return nil, fmt.Errorf("jira: POST %s: response is not valid JSON: %w", searchPath, err)
+		}
+		for _, i := range resp.Issues {
+			created, _ := time.Parse(jiraTimeLayout, i.Fields.Created)
+			found = append(found, FoundIssue{Key: i.Key, Summary: i.Fields.Summary, Status: i.Fields.Status.Name, Created: created})
+		}
+		if resp.NextPageToken == "" {
+			return found, nil
+		}
+		if resp.NextPageToken == token {
+			return nil, fmt.Errorf("jira: POST %s: next page token repeated", searchPath)
+		}
+		token = resp.NextPageToken
+	}
+}
+
+// ParentChange says what UpdateIssue does with a card's parent.
+type ParentChange int
+
+const (
+	ParentLeave ParentChange = iota
+	ParentSet
+	ParentClear
+)
 
 type keyRef struct {
 	Key string `json:"key"`
@@ -131,22 +347,47 @@ func (c *Client) CreateIssue(ctx context.Context, f IssueFields) (string, error)
 }
 
 // UpdateIssue overwrites a card's summary and description. An empty
-// description clears the card's description. Labels and the parent are never
-// changed.
+// description clears the card's description. Labels are only added to, from
+// f.AddLabels, so labels people added stay. The parent is sent only when
+// f.ParentChange asks to set or clear it.
 func (c *Client) UpdateIssue(ctx context.Context, key string, f IssueFields) error {
 	desc := f.description()
 	if desc == nil {
 		desc = json.RawMessage("null")
 	}
-	body, err := json.Marshal(struct {
-		Fields struct {
-			Summary     string          `json:"summary"`
-			Description json.RawMessage `json:"description"`
-		} `json:"fields"`
-	}{Fields: struct {
+	type updateFields struct {
 		Summary     string          `json:"summary"`
 		Description json.RawMessage `json:"description"`
-	}{f.Summary, desc}})
+		Parent      json.RawMessage `json:"parent,omitempty"`
+	}
+	uf := updateFields{Summary: f.Summary, Description: desc}
+	switch f.ParentChange {
+	case ParentSet:
+		p, err := json.Marshal(keyRef{Key: f.ParentKey})
+		if err != nil {
+			return fmt.Errorf("jira: encode update request: %w", err)
+		}
+		uf.Parent = p
+	case ParentClear:
+		uf.Parent = json.RawMessage("null")
+	}
+	type labelOp struct {
+		Add string `json:"add"`
+	}
+	type updateOps struct {
+		Labels []labelOp `json:"labels"`
+	}
+	var update *updateOps
+	if len(f.AddLabels) > 0 {
+		update = &updateOps{}
+		for _, l := range f.AddLabels {
+			update.Labels = append(update.Labels, labelOp{Add: l})
+		}
+	}
+	body, err := json.Marshal(struct {
+		Fields updateFields `json:"fields"`
+		Update *updateOps   `json:"update,omitempty"`
+	}{uf, update})
 	if err != nil {
 		return fmt.Errorf("jira: encode update request: %w", err)
 	}
@@ -354,10 +595,17 @@ func (e *APIError) Error() string {
 
 func (e *APIError) hint() string {
 	switch e.Status {
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		if e.Status != http.StatusNotFound && strings.HasSuffix(e.path, "/assignee") {
+			return "check the email and API token, and that the token's user has the Assign Issues permission in the project"
+		}
+		if h := e.agileHint(); h != "" {
+			return h
+		}
+		if e.Status == http.StatusNotFound {
+			return "check task_manager.jira.base_url and project_key"
+		}
 		return "check the email and API token, and that the token's user can create issues in the project"
-	case http.StatusNotFound:
-		return "check task_manager.jira.base_url and project_key"
 	case http.StatusBadRequest:
 		text := strings.ToLower(strings.Join(e.Messages, " "))
 		if strings.Contains(text, "parent") {
@@ -375,6 +623,15 @@ func (e *APIError) hint() string {
 		return "rate limited"
 	}
 	return ""
+}
+
+// agileHint names the sprint setting and permission for a failure on an agile
+// path.
+func (e *APIError) agileHint() string {
+	if !strings.HasPrefix(e.path, agilePrefix) {
+		return ""
+	}
+	return "check task_manager.jira.sprint.board, that the board belongs to a Jira Software project the token's user can see, and that the user has permission to schedule issues"
 }
 
 func newAPIError(method, path string, resp *http.Response, body []byte) *APIError {

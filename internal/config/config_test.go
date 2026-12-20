@@ -293,6 +293,7 @@ func TestTaskManagerDefaults(t *testing.T) {
 		IssueTypes: JiraIssueTypes{Initiative: "Epic", Milestone: "Task", Task: "Sub-task"},
 		Labels:     []string{},
 		StatusMap:  map[string][]string{"TODO": {"To Do"}, "IN_PROGRESS": {"In Progress"}, "DONE": {"Done"}},
+		Sprint:     JiraSprint{When: SprintWhenCreated},
 	}}
 	if !reflect.DeepEqual(l.Config.TaskManager, want) {
 		t.Errorf("defaults = %+v, want %+v", l.Config.TaskManager, want)
@@ -611,5 +612,73 @@ func TestOriginalEstimateValidation(t *testing.T) {
 	}
 	if _, err := loadEstimate(t, "none", "    original_estimate:\n      task: x\n"); err != nil {
 		t.Errorf("provider none: estimates were validated: %v", err)
+	}
+}
+
+func TestStoreIDNormalisedAndValidated(t *testing.T) {
+	t.Parallel()
+	l, err := loadCardKinds(t, "task_manager:\n  provider: none\n  store_id: \"  AB \"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Config.TaskManager.StoreID; got != "ab" {
+		t.Errorf("store_id = %q, want ab", got)
+	}
+	for _, ok := range []string{`""`, "ab", "abcdef", "a1b2"} {
+		if _, err := loadCardKinds(t, "task_manager:\n  provider: none\n  store_id: "+ok+"\n"); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"a", "abcdefg", "a-b"} {
+		_, err := loadCardKinds(t, "task_manager:\n  provider: none\n  store_id: "+bad+"\n")
+		if err == nil || !strings.Contains(err.Error(), "task_manager.store_id") {
+			t.Errorf("%s: err = %v, want one naming task_manager.store_id", bad, err)
+		}
+	}
+}
+
+func TestAssignOnStartDefaultsFalse(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.TaskManager.Jira.AssignOnStart {
+		t.Error("assign_on_start defaults to true, want false")
+	}
+}
+
+func TestSprintDefaults(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := l.Config.TaskManager.Jira.Sprint, (JiraSprint{Board: 0, When: SprintWhenCreated}); got != want {
+		t.Errorf("sprint = %+v, want %+v", got, want)
+	}
+}
+
+func TestSprintValidation(t *testing.T) {
+	t.Parallel()
+	l, err := loadEstimate(t, "jira", "    sprint:\n      board: 12\n      when: started\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := l.Config.TaskManager.Jira.Sprint, (JiraSprint{Board: 12, When: SprintWhenStarted}); got != want {
+		t.Errorf("sprint = %+v, want %+v", got, want)
+	}
+	for _, tt := range []struct{ name, body, want string }{
+		{"negative board", "    sprint:\n      board: -1\n", "task_manager.jira.sprint.board: -1 is not valid"},
+		{"unknown when with board off", "    sprint:\n      board: 0\n      when: later\n", `task_manager.jira.sprint.when: "later" is not valid`},
+		{"empty when", "    sprint:\n      when: \"\"\n", "task_manager.jira.sprint.when:"},
+	} {
+		_, err := loadEstimate(t, "jira", tt.body)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want one containing %q", tt.name, err, tt.want)
+		}
+	}
+	if _, err := loadEstimate(t, "none", "    sprint:\n      board: -1\n"); err != nil {
+		t.Errorf("provider none: the sprint was validated: %v", err)
 	}
 }

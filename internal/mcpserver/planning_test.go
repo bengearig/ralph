@@ -138,6 +138,31 @@ func TestToolListAndAnnotations(t *testing.T) {
 	}
 }
 
+func TestInitiativeToolsParentCardAndSprint(t *testing.T) {
+	t.Parallel()
+	cs := connect(t, newTestService(t), "dev", Options{})
+	c := decodeTool[createdInitiative](t, callTool(t, cs, "initiative_create", map[string]any{"title": "Alpha", "parent_card": "PROJ-123", "sprint": "Sprint 42"}))
+	if c.ParentCard != "PROJ-123" || c.Sprint != "Sprint 42" {
+		t.Fatalf("created = %+v", c)
+	}
+
+	u := decodeTool[service.InitiativeView](t, callTool(t, cs, "initiative_update", map[string]any{"id": "I-1", "sprint": "Sprint 43"}))
+	if u.ParentCard != "PROJ-123" || u.Sprint != "Sprint 43" {
+		t.Errorf("update with only the sprint = %+v", u)
+	}
+	u = decodeTool[service.InitiativeView](t, callTool(t, cs, "initiative_update", map[string]any{"id": "I-1", "title": "Beta"}))
+	if u.ParentCard != "PROJ-123" || u.Sprint != "Sprint 43" {
+		t.Errorf("update leaving both out = %+v", u)
+	}
+	u = decodeTool[service.InitiativeView](t, callTool(t, cs, "initiative_update", map[string]any{"id": "I-1", "parent_card": "", "sprint": ""}))
+	if u.ParentCard != "" || u.Sprint != "" {
+		t.Errorf("update with empty strings = %+v", u)
+	}
+	if g := decodeTool[service.InitiativeView](t, callTool(t, cs, "initiative_get", map[string]any{"id": "I-1"})); g.ParentCard != "" || g.Sprint != "" {
+		t.Errorf("get after clearing = %+v", g)
+	}
+}
+
 func TestInitiativeToolsLifecycle(t *testing.T) {
 	t.Parallel()
 	for _, confirm := range []bool{true, false} {

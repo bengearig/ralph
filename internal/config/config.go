@@ -135,7 +135,10 @@ type TaskManagerConfig struct {
 	Provider  string        `koanf:"provider" json:"provider"`
 	Timeout   time.Duration `koanf:"timeout" json:"timeout"`
 	CardKinds []string      `koanf:"card_kinds" json:"card_kinds"`
-	Jira      JiraConfig    `koanf:"jira" json:"jira"`
+	// StoreID stamps this clone's cards; empty uses the identifier kept in
+	// the store. Validate normalises it.
+	StoreID string     `koanf:"store_id" json:"store_id"`
+	Jira    JiraConfig `koanf:"jira" json:"jira"`
 }
 
 // JiraConfig locates the Jira Cloud project and names the credential
@@ -156,6 +159,25 @@ type JiraConfig struct {
 	// OriginalEstimate is the placeholder given to a card with no estimate
 	// before it moves, per kind. Empty sets nothing.
 	OriginalEstimate JiraOriginalEstimate `koanf:"original_estimate" json:"original_estimate"`
+
+	Sprint JiraSprint `koanf:"sprint" json:"sprint"`
+
+	// AssignOnStart assigns a card to the API token's user when its card
+	// moves to in progress.
+	AssignOnStart bool `koanf:"assign_on_start" json:"assign_on_start"`
+}
+
+// Moments a milestone card can be added to a sprint.
+const (
+	SprintWhenCreated = "created"
+	SprintWhenStarted = "started"
+)
+
+// JiraSprint turns on adding a milestone's card to a sprint of a Jira Software
+// board. Board 0 means off.
+type JiraSprint struct {
+	Board int    `koanf:"board" json:"board"`
+	When  string `koanf:"when" json:"when"`
 }
 
 // JiraOriginalEstimate holds a Jira duration for each kind of card.
@@ -164,6 +186,8 @@ type JiraOriginalEstimate struct {
 	Milestone  string `koanf:"milestone" json:"milestone"`
 	Task       string `koanf:"task" json:"task"`
 }
+
+var storeIDRE = regexp.MustCompile(`^[a-z0-9]{2,6}$`)
 
 var jiraDurationRE = regexp.MustCompile(`^[0-9]+[wdhm]( [0-9]+[wdhm])*$`)
 
@@ -203,6 +227,12 @@ func (j JiraConfig) validate() []error {
 		if e.value != "" && !jiraDurationRE.MatchString(e.value) {
 			bad("task_manager.jira.original_estimate.%s: %q is not a Jira duration such as 5m, 2h, or 1d 4h", e.kind, e.value)
 		}
+	}
+	if j.Sprint.Board < 0 {
+		bad("task_manager.jira.sprint.board: %d is not valid; it must be a board ID, or 0 for off", j.Sprint.Board)
+	}
+	if j.Sprint.When != SprintWhenCreated && j.Sprint.When != SprintWhenStarted {
+		bad("task_manager.jira.sprint.when: %q is not valid; it must be %s or %s", j.Sprint.When, SprintWhenCreated, SprintWhenStarted)
 	}
 	return append(errs, j.validateStatusMap()...)
 }
@@ -490,6 +520,10 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("task_manager.timeout: %s is not valid; it must be positive", c.TaskManager.Timeout))
 	}
 	errs = append(errs, c.TaskManager.validateCardKinds()...)
+	c.TaskManager.StoreID = strings.ToLower(strings.TrimSpace(c.TaskManager.StoreID))
+	if id := c.TaskManager.StoreID; id != "" && !storeIDRE.MatchString(id) {
+		errs = append(errs, fmt.Errorf("task_manager.store_id: %q is not valid; it must be 2 to 6 lowercase letters or digits", id))
+	}
 	if c.TaskManager.Provider == TaskManagerJira {
 		errs = append(errs, c.TaskManager.Jira.validate()...)
 	}

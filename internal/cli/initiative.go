@@ -35,7 +35,7 @@ func (b *builder) initiativeCommand() *cobra.Command {
 }
 
 func (b *builder) initiativeCreateCommand() *cobra.Command {
-	var slug, brief, briefFile string
+	var slug, brief, briefFile, parentCard, sprint string
 	cmd := &cobra.Command{
 		Use:   "create <title>",
 		Short: "Record newly received instructions as an initiative",
@@ -46,7 +46,7 @@ func (b *builder) initiativeCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: args[0], Slug: slug, Brief: text})
+				v, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: args[0], Slug: slug, Brief: text, ParentCard: parentCard, Sprint: sprint})
 				if err != nil {
 					return err
 				}
@@ -58,6 +58,8 @@ func (b *builder) initiativeCreateCommand() *cobra.Command {
 	f.StringVar(&slug, "slug", "", "slug (default: derived from title)")
 	f.StringVar(&brief, "brief", "", "the instructions as received")
 	f.StringVar(&briefFile, "brief-file", "", "read the brief from a file, or - for stdin")
+	f.StringVar(&parentCard, "parent-card", "", "key of an existing card the initiative's card goes under, such as PROJ-123")
+	f.StringVar(&sprint, "sprint", "", "name of the sprint its milestone cards go to")
 	return cmd
 }
 
@@ -170,6 +172,9 @@ func renderInitiative(w io.Writer, d initiativeDetail) error {
 		keyValue{"Tasks", orNone(formatCounts(d.Status.TaskCounts))})); err != nil {
 		return err
 	}
+	if err := writeCardFields(w, d.InitiativeView); err != nil {
+		return err
+	}
 	if err := writeCardLine(w, d.Card); err != nil {
 		return err
 	}
@@ -208,10 +213,10 @@ func initiativeState(d initiativeDetail) watch.State {
 }
 
 func (b *builder) initiativeUpdateCommand() *cobra.Command {
-	var title, brief, briefFile string
+	var title, brief, briefFile, parentCard, sprint string
 	cmd := &cobra.Command{
 		Use:   "update <id>",
-		Short: "Edit an initiative's title or brief",
+		Short: "Edit an initiative's title, brief, parent card or sprint",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseID(domain.KindInitiative, args[0])
@@ -229,8 +234,14 @@ func (b *builder) initiativeUpdateCommand() *cobra.Command {
 			if set {
 				patch.Brief = &text
 			}
-			if patch.Title == nil && patch.Brief == nil {
-				return fmt.Errorf("%w: pass --title, --brief or --brief-file", domain.ErrInvalid)
+			if cmd.Flags().Changed("parent-card") {
+				patch.ParentCard = &parentCard
+			}
+			if cmd.Flags().Changed("sprint") {
+				patch.Sprint = &sprint
+			}
+			if patch.Title == nil && patch.Brief == nil && patch.ParentCard == nil && patch.Sprint == nil {
+				return fmt.Errorf("%w: pass --title, --brief, --brief-file, --parent-card or --sprint", domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				v, err := a.svc.UpdateInitiative(ctx, id, patch)
@@ -245,6 +256,8 @@ func (b *builder) initiativeUpdateCommand() *cobra.Command {
 	f.StringVar(&title, "title", "", "new title")
 	f.StringVar(&brief, "brief", "", "new brief")
 	f.StringVar(&briefFile, "brief-file", "", "read the new brief from a file, or - for stdin")
+	f.StringVar(&parentCard, "parent-card", "", "new parent card key; an empty value removes it")
+	f.StringVar(&sprint, "sprint", "", "new sprint name; an empty value removes it")
 	return cmd
 }
 
@@ -378,7 +391,25 @@ func (a *app) writeInitiative(v service.InitiativeView) error {
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}
-	return writeKeyValues(a.rt.Out, initiativePairs(v))
+	if err := writeKeyValues(a.rt.Out, initiativePairs(v)); err != nil {
+		return err
+	}
+	return writeCardFields(a.rt.Out, v)
+}
+
+// writeCardFields prints the parent card and sprint lines of the fields that are set.
+func writeCardFields(w io.Writer, v service.InitiativeView) error {
+	if v.ParentCard != "" {
+		if _, err := fmt.Fprintf(w, "parent card: %s\n", v.ParentCard); err != nil {
+			return err
+		}
+	}
+	if v.Sprint != "" {
+		if _, err := fmt.Fprintf(w, "sprint: %s\n", v.Sprint); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func orNone(s string) string {

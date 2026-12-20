@@ -195,7 +195,7 @@ func TestNeutralRendering(t *testing.T) {
 func TestNamesComeFromConstants(t *testing.T) {
 	t.Parallel()
 	forbidden := []string{
-		"parent_card", "Jira", "sprint", "Sprint",
+		"Jira",
 	}
 	for _, w := range List() {
 		for target, out := range bothTargets(t, w.Name) {
@@ -359,5 +359,29 @@ func TestReconcileWorkflowApprovalPaths(t *testing.T) {
 	}
 	if strings.Contains(bothTargets(t, "reconcile")["neutral"], "$ARGUMENTS") {
 		t.Error("neutral rendering contains $ARGUMENTS")
+	}
+}
+
+func TestReceiveTextMentionsParentCardAndSprint(t *testing.T) {
+	t.Parallel()
+	for target, out := range bothTargets(t, "receive") {
+		flat := strings.Join(strings.Fields(out), " ")
+		lower := strings.ToLower(flat)
+		create, revise, ok := strings.Cut(lower, "## revising an initiative")
+		if !ok {
+			t.Fatalf("%s: no revising section", target)
+		}
+		for name, section := range map[string]string{"receive": create, "revise": revise} {
+			for _, want := range []string{"`parent_card`", "`sprint`", "never guess"} {
+				if !strings.Contains(section, want) {
+					t.Errorf("%s: %s text lacks %q", target, name, want)
+				}
+			}
+		}
+		for _, want := range []string{"under PROJ-123", "in Sprint 42", "leave the parameter out", "`initiative_update`", "an empty string removes it"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s: lacks %q", target, want)
+			}
+		}
 	}
 }

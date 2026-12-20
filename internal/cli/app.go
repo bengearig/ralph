@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,7 @@ type app struct {
 	projectDir string
 	cfg        *config.Config
 	rt         Runtime
+	log        *slog.Logger
 	json       bool
 	watchClock watch.Clock
 	proc       *processor.Processor
@@ -141,6 +143,7 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		SearchLimit:    cfg.Search.Limit,
 		CardProvider:   cardProviderName(cfg),
 		CardKinds:      cfg.TaskManager.CardKinds,
+		StoreID:        cfg.TaskManager.StoreID,
 	})
 	if err != nil {
 		return nil, err
@@ -149,7 +152,7 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if embedder != nil {
 		indexer = idx
 	}
-	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, sender: webhook.NewSender()}
+	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
 	for _, o := range opts {
 		o(a)
 	}
@@ -219,16 +222,13 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	}
 	list := []notifier.Notifier{hooks}
 	if a.cfg.TaskManager.Provider != config.TaskManagerNone {
-		provider := a.cardProvider
-		if provider == nil {
-			provider = a.newCardProvider
-		}
 		cn, err := cards.New(cards.Notifier{
 			Store:        a.st,
 			Source:       a.svc,
 			ProviderName: a.cfg.TaskManager.Provider,
-			Provider:     provider,
+			Provider:     a.cardProviderFunc(),
 			Config:       a.cfg.TaskManager,
+			Log:          a.log,
 		})
 		if err != nil {
 			return nil, err
@@ -236,6 +236,15 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 		list = append(list, cn)
 	}
 	return append(list, a.notifiers...), nil
+}
+
+// cardProviderFunc is the function that builds the task manager provider, the
+// one tests replace.
+func (a *app) cardProviderFunc() func() (taskmanager.Provider, error) {
+	if a.cardProvider != nil {
+		return a.cardProvider
+	}
+	return a.newCardProvider
 }
 
 // newCardProvider builds and validates the configured task manager provider.

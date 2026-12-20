@@ -298,3 +298,71 @@ func TestInitiativeShowText(t *testing.T) {
 		}
 	}
 }
+
+func TestInitiativeCreateAndUpdateFlags(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	var v service.InitiativeView
+	e.mustJSON(&v, "initiative", "create", "Alpha", "--parent-card", "PROJ-123", "--sprint", "Sprint 42")
+	if v.ParentCard != "PROJ-123" || v.Sprint != "Sprint 42" {
+		t.Fatalf("created = %q, %q", v.ParentCard, v.Sprint)
+	}
+
+	e.mustJSON(&v, "initiative", "update", "I-1", "--sprint", "Sprint 43")
+	if v.ParentCard != "PROJ-123" || v.Sprint != "Sprint 43" {
+		t.Errorf("update of the sprint only = %q, %q", v.ParentCard, v.Sprint)
+	}
+	e.mustJSON(&v, "initiative", "update", "I-1", "--title", "Beta")
+	if v.ParentCard != "PROJ-123" || v.Sprint != "Sprint 43" {
+		t.Errorf("update leaving both alone = %q, %q", v.ParentCard, v.Sprint)
+	}
+	e.mustJSON(&v, "initiative", "update", "I-1", "--parent-card", "", "--sprint", "")
+	if v.ParentCard != "" || v.Sprint != "" {
+		t.Errorf("update with empty values = %q, %q, want cleared", v.ParentCard, v.Sprint)
+	}
+
+	out := e.mustRun("initiative", "update", "I-1", "--parent-card", "A_B-9")
+	if !strings.Contains(out, "parent card: A_B-9") {
+		t.Errorf("update output %q lacks the parent card", out)
+	}
+	if _, err := e.run("initiative", "update", "I-1", "--parent-card", "proj-1"); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("bad parent card: err = %v, want ErrInvalid", err)
+	}
+	if _, err := e.run("initiative", "update", "I-1"); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("update with no flags: err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestInitiativeShowPrintsParentCardAndSprint(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.mustRun("initiative", "create", "Plain")
+	e.mustRun("initiative", "create", "Set", "--parent-card", "PROJ-123", "--sprint", "Sprint 42")
+
+	plain := e.mustRun("initiative", "show", "I-1")
+	if strings.Contains(plain, "parent card:") || strings.Contains(plain, "sprint:") {
+		t.Errorf("show of an initiative without them prints %q", plain)
+	}
+	set := e.mustRun("initiative", "show", "I-2")
+	for _, want := range []string{"parent card: PROJ-123", "sprint: Sprint 42"} {
+		if !strings.Contains(set, want) {
+			t.Errorf("show output %q lacks %q", set, want)
+		}
+	}
+
+	var d struct {
+		ParentCard string `json:"parent_card"`
+		Sprint     string `json:"sprint"`
+	}
+	e.mustJSON(&d, "initiative", "show", "I-2")
+	if d.ParentCard != "PROJ-123" || d.Sprint != "Sprint 42" {
+		t.Errorf("json = %+v", d)
+	}
+	var top map[string]json.RawMessage
+	e.mustJSON(&top, "initiative", "show", "I-1")
+	for _, key := range []string{"parent_card", "sprint"} {
+		if _, ok := top[key]; ok {
+			t.Errorf("json of an initiative without them has %q", key)
+		}
+	}
+}

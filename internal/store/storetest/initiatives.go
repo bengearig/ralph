@@ -133,6 +133,32 @@ var initiativeCases = []Case{
 		},
 	},
 	{
+		Name:   "parent-card-and-sprint-round-trip",
+		Covers: []string{"CreateInitiative", "GetInitiative", "UpdateInitiative", "ListInitiatives"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			i := initiativeValue(p.ID)
+			i.ParentCard, i.Sprint = "PROJ-123", "Sprint 42"
+			noErr(t, "CreateInitiative", st.CreateInitiative(t.Context(), &i))
+			got, err := st.GetInitiative(t.Context(), i.ID)
+			noErr(t, "GetInitiative", err)
+			sameValue(t, "created initiative", got, i)
+
+			bare := newInitiative(t, st, p.ID)
+			if bare.ParentCard != "" || bare.Sprint != "" {
+				t.Fatalf("defaults = %q, %q, want empty", bare.ParentCard, bare.Sprint)
+			}
+
+			edit := i
+			edit.ParentCard, edit.Sprint = "A_B-9", ""
+			noErr(t, "UpdateInitiative", st.UpdateInitiative(t.Context(), &edit))
+			list := listInitiatives(t, st, store.InitiativeFilter{ProjectID: p.ID})
+			if len(list) != 2 || list[0].ParentCard != "A_B-9" || list[0].Sprint != "" || list[1].ParentCard != "" {
+				t.Errorf("listed = %+v", list)
+			}
+		},
+	},
+	{
 		Name:   "update-validation-failure-writes-nothing",
 		Covers: []string{"UpdateInitiative", "GetInitiative"},
 		Run: func(t *testing.T, st store.Store) {

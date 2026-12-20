@@ -172,7 +172,7 @@ func TestSetStatusUsesMapAndCancelled(t *testing.T) {
 		return c
 	}
 	set := func(w *workflow, canceled, status string) error {
-		return NewProvider(cfg(w.srv.URL, canceled), 0, goodEnv(), nil).SetStatus(context.Background(), "PROJ-1", status)
+		return NewProvider(cfg(w.srv.URL, canceled), 0, goodEnv(), testHTTPClient(t)).SetStatus(context.Background(), "PROJ-1", status)
 	}
 
 	w := standardFlow(t, "To Be Sized")

@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
@@ -13,11 +16,38 @@ import (
 // from the title.
 type InitiativeInput struct {
 	Title, Slug, Brief string
+	ParentCard, Sprint string
 }
 
 // InitiativePatch changes the fields that are set; the slug never changes.
 type InitiativePatch struct {
-	Title, Brief *string
+	Title, Brief       *string
+	ParentCard, Sprint *string
+}
+
+var parentCardPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
+
+const maxSprintLength = 255
+
+// cleanParentCard trims the key and checks its shape only.
+func cleanParentCard(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v != "" && !parentCardPattern.MatchString(v) {
+		return "", fmt.Errorf("%w: parent card %q is not a card key such as PROJ-123", domain.ErrInvalid, v)
+	}
+	return v, nil
+}
+
+// cleanSprint trims the name and rejects line breaks and long names.
+func cleanSprint(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if strings.ContainsAny(v, "\r\n") {
+		return "", fmt.Errorf("%w: sprint must not contain line breaks", domain.ErrInvalid)
+	}
+	if utf8.RuneCountInString(v) > maxSprintLength {
+		return "", fmt.Errorf("%w: sprint must be at most %d characters", domain.ErrInvalid, maxSprintLength)
+	}
+	return v, nil
 }
 
 // CreateInitiative creates an initiative in the service's project. It returns
@@ -26,12 +56,22 @@ func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (Ini
 	if err := domain.RequireText("title", in.Title); err != nil {
 		return InitiativeView{}, err
 	}
+	parentCard, err := cleanParentCard(in.ParentCard)
+	if err != nil {
+		return InitiativeView{}, err
+	}
+	sprint, err := cleanSprint(in.Sprint)
+	if err != nil {
+		return InitiativeView{}, err
+	}
 	var view InitiativeView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err = s.InTx(ctx, func(tx *Service) error {
 		i := domain.Initiative{
-			ProjectID: tx.projectID,
-			Title:     strings.TrimSpace(in.Title),
-			Brief:     strings.TrimSpace(in.Brief),
+			ProjectID:  tx.projectID,
+			Title:      strings.TrimSpace(in.Title),
+			Brief:      strings.TrimSpace(in.Brief),
+			ParentCard: parentCard,
+			Sprint:     sprint,
 		}
 		err := createWithSlug(in.Slug, i.Title, "initiative", func(slug string) error {
 			i.Slug = slug
@@ -83,9 +123,10 @@ func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]Init
 	return views, nil
 }
 
-// UpdateInitiative applies the patch. It returns ErrArchived when the
-// initiative is archived and an error wrapping domain.ErrInvalid when a set
-// title is blank.
+// UpdateInitiative applies the patch; a set empty parent card or sprint clears
+// it. It returns ErrArchived when the initiative is archived and an error
+// wrapping domain.ErrInvalid when a set title is blank or a parent card or
+// sprint is malformed. A patch that changes nothing records no event.
 func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePatch) (InitiativeView, error) {
 	var view InitiativeView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -96,7 +137,7 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 		if err := tx.requireWritable(ctx, domain.KindInitiative, id); err != nil {
 			return err
 		}
-		previous := i.Title
+		before := i
 		if p.Title != nil {
 			if err := domain.RequireText("title", *p.Title); err != nil {
 				return err
@@ -106,6 +147,20 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 		if p.Brief != nil {
 			i.Brief = strings.TrimSpace(*p.Brief)
 		}
+		if p.ParentCard != nil {
+			if i.ParentCard, err = cleanParentCard(*p.ParentCard); err != nil {
+				return err
+			}
+		}
+		if p.Sprint != nil {
+			if i.Sprint, err = cleanSprint(*p.Sprint); err != nil {
+				return err
+			}
+		}
+		if i == before {
+			view = initiativeView(i)
+			return nil
+		}
 		if err := tx.store.UpdateInitiative(ctx, &i); err != nil {
 			return err
 		}
@@ -113,7 +168,7 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 			return err
 		}
 		view = initiativeView(i)
-		return tx.record(ctx, event.InitiativeUpdated, domain.KindInitiative, id, view, renamed(previous, i.Title))
+		return tx.record(ctx, event.InitiativeUpdated, domain.KindInitiative, id, view, renamed(before.Title, i.Title))
 	})
 	return view, err
 }
