@@ -3,6 +3,8 @@ package pr
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,12 +49,13 @@ func mustPanic(t *testing.T, f func()) {
 
 func TestRegistry(t *testing.T) {
 	t.Parallel()
-	Register("registry-b", fakeRegistration(Coordinates{Namespace: "ns", Repository: "repo"}))
-	Register("registry-a", fakeRegistration(Coordinates{}))
+	reg := newRegistry()
+	reg.register("registry-b", fakeRegistration(Coordinates{Namespace: "ns", Repository: "repo"}))
+	reg.register("registry-a", fakeRegistration(Coordinates{}))
 
 	t.Run("open returns the provider with located coordinates", func(t *testing.T) {
 		t.Parallel()
-		p, err := Open(cfgFor("registry-b"), "https://example.test/ns/repo")
+		p, err := reg.open(cfgFor("registry-b"), "https://example.test/ns/repo")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +66,7 @@ func TestRegistry(t *testing.T) {
 
 	t.Run("empty provider lists the registered names", func(t *testing.T) {
 		t.Parallel()
-		_, err := Open(cfgFor(""), "x")
+		_, err := reg.open(cfgFor(""), "x")
 		if err == nil || !strings.HasPrefix(err.Error(), "pr.provider is not set; set it to one of: ") || !strings.Contains(err.Error(), "registry-a, registry-b") {
 			t.Errorf("err = %v", err)
 		}
@@ -71,7 +74,7 @@ func TestRegistry(t *testing.T) {
 
 	t.Run("unknown provider lists the registered names", func(t *testing.T) {
 		t.Parallel()
-		_, err := Open(cfgFor("nope"), "x")
+		_, err := reg.open(cfgFor("nope"), "x")
 		if err == nil || !strings.Contains(err.Error(), `unknown pull request provider "nope" (registered: `) || !strings.Contains(err.Error(), "registry-a, registry-b") {
 			t.Errorf("err = %v", err)
 		}
@@ -79,7 +82,7 @@ func TestRegistry(t *testing.T) {
 
 	t.Run("duplicate name panics", func(t *testing.T) {
 		t.Parallel()
-		mustPanic(t, func() { Register("registry-a", fakeRegistration(Coordinates{})) })
+		mustPanic(t, func() { reg.register("registry-a", fakeRegistration(Coordinates{})) })
 	})
 
 	t.Run("nil function panics", func(t *testing.T) {
@@ -90,12 +93,12 @@ func TestRegistry(t *testing.T) {
 			"new":    {Locate: good.Locate, Link: good.Link},
 			"link":   {Locate: good.Locate, New: good.New},
 		} {
-			mustPanic(t, func() { Register("registry-nil-"+name, r) })
+			mustPanic(t, func() { reg.register("registry-nil-"+name, r) })
 		}
-		if Names() == nil {
+		if reg.names() == nil {
 			t.Fatal("no names")
 		}
-		for _, n := range Names() {
+		for _, n := range reg.names() {
 			if strings.HasPrefix(n, "registry-nil-") {
 				t.Errorf("%s was registered", n)
 			}
@@ -106,7 +109,7 @@ func TestRegistry(t *testing.T) {
 		t.Parallel()
 		want := errors.New("cannot locate")
 		var newCalls atomic.Int32
-		Register("registry-locate-fails", Registration{
+		reg.register("registry-locate-fails", Registration{
 			Locate: func(*config.Config, string) (Coordinates, error) { return Coordinates{}, want },
 			New: func(*config.Config, Coordinates) Provider {
 				newCalls.Add(1)
@@ -114,7 +117,7 @@ func TestRegistry(t *testing.T) {
 			},
 			Link: func(string, string, int) string { return "" },
 		})
-		_, err := Open(cfgFor("registry-locate-fails"), "x")
+		_, err := reg.open(cfgFor("registry-locate-fails"), "x")
 		if !errors.Is(err, want) {
 			t.Errorf("err = %v", err)
 		}
@@ -125,7 +128,7 @@ func TestRegistry(t *testing.T) {
 
 	t.Run("names are sorted", func(t *testing.T) {
 		t.Parallel()
-		names := Names()
+		names := reg.names()
 		for i := 1; i < len(names); i++ {
 			if names[i-1] > names[i] {
 				t.Errorf("names not sorted: %v", names)
@@ -136,12 +139,35 @@ func TestRegistry(t *testing.T) {
 
 func TestLink(t *testing.T) {
 	t.Parallel()
-	Register("link-fake", fakeRegistration(Coordinates{}))
-	got, ok := Link("link-fake", "o", "r", 7)
+	reg := newRegistry()
+	reg.register("link-fake", fakeRegistration(Coordinates{}))
+	got, ok := reg.link("link-fake", "o", "r", 7)
 	if !ok || got != "https://example.test/o/r/7" {
 		t.Errorf("Link = %q, %v", got, ok)
 	}
-	if got, ok := Link("link-unregistered", "o", "r", 7); ok || got != "" {
+	if got, ok := reg.link("link-unregistered", "o", "r", 7); ok || got != "" {
 		t.Errorf("Link = %q, %v; want false", got, ok)
+	}
+}
+
+var defaultNames atomic.Int64
+
+func TestDefaultRegistryDelegates(t *testing.T) {
+	t.Parallel()
+	name := fmt.Sprintf("default-delegates-%d", defaultNames.Add(1))
+	Register(name, fakeRegistration(Coordinates{Namespace: "ns", Repository: "repo"}))
+
+	if !slices.Contains(Names(), name) {
+		t.Errorf("Names() lacks %s", name)
+	}
+	p, err := Open(cfgFor(name), "https://example.test/ns/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.(fakeProvider).c; got != (Coordinates{Namespace: "ns", Repository: "repo"}) {
+		t.Errorf("coordinates = %+v", got)
+	}
+	if got, ok := Link(name, "o", "r", 7); !ok || got != "https://example.test/o/r/7" {
+		t.Errorf("Link = %q, %v", got, ok)
 	}
 }

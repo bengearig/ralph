@@ -6,7 +6,9 @@ usage() {
 Usage: scripts/check-test-conventions.sh [ROOT]
 
 Fails when a *_test.go file under ROOT (default .) calls time.Sleep without an
-'// allow-sleep: <reason>' comment on the same line. Skips .git and vendor.
+'// allow-sleep: <reason>' comment on the same line, or declares a top-level
+'func TestXxx(t *testing.T) {' whose next line does not call t.Parallel() and
+whose func line has no '// allow-serial: <reason>' comment. Skips .git and vendor.
 
   -h, --help  show this help
 USAGE
@@ -31,8 +33,21 @@ out=$(
 		sort |
 		while IFS= read -r file; do
 			awk -v file="$file" '
+				function check() {
+					if (pending && index($0, "t.Parallel()") == 0) {
+						printf "%s:%d: test does not call t.Parallel() first; call it, or mark the func line with // allow-serial: <reason>\n", file, pending
+					}
+					pending = 0
+				}
+				{ check() }
+				/^func Test[A-Za-z0-9_]*\(t \*testing\.T\) \{/ && $0 !~ /\/\/ allow-serial: *[^ \t]/ { pending = FNR }
 				index($0, "time.Sleep(") && $0 !~ /\/\/ allow-sleep: *[^ \t]/ {
 					printf "%s:%d: time.Sleep in a test; poll for the condition with a deadline\n", file, FNR
+				}
+				END {
+					if (pending) {
+						printf "%s:%d: test does not call t.Parallel() first; call it, or mark the func line with // allow-serial: <reason>\n", file, pending
+					}
 				}
 			' "$file"
 		done

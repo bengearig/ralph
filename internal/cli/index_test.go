@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/service"
 )
@@ -84,14 +85,31 @@ func TestIndexCommand(t *testing.T) {
 	}
 }
 
+// seedNotes creates n notes through the service in one store session, so the
+// project holds them without a command per note.
+func (e *planEnv) seedNotes(n int) {
+	e.t.Helper()
+	ctx := context.Background()
+	a, err := openApp(ctx, e.rt, globalFlags(e.t, e.rt))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	for i := range n {
+		if _, err := a.svc.CreateDocument(ctx, service.DocumentInput{
+			Kind: domain.DocNote, Title: fmt.Sprintf("Note %d", i), Body: fmt.Sprintf("body %d", i),
+		}); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
 func TestIndexProgress(t *testing.T) {
 	t.Parallel()
 	srv := newEmbedServer(t)
 	e := newOllamaEnv(t, srv.URL)
 	srv.down.Store(true)
-	for i := range 70 {
-		e.mustRun("doc", "create", fmt.Sprintf("Note %d", i), "--kind", "note", "--body", fmt.Sprintf("body %d", i))
-	}
+	e.seedNotes(70)
 	srv.down.Store(false)
 
 	out := e.mustRun("index")

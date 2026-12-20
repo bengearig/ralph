@@ -3,20 +3,26 @@ set -eu
 
 usage() {
 	cat <<'EOF'
-usage: slowest-tests.sh [-n COUNT] [PACKAGE...]
+usage: slowest-tests.sh [--race] [-n COUNT] [PACKAGE...]
 
 Run go test on the packages (default ./...) and print the packages by elapsed
-time, then the COUNT slowest top-level tests (default 15). Exits with the exit
-status of go test. Requires jq.
+time, then the COUNT slowest top-level tests (default 15), then the wall time
+of the go test run as 'Total wall: Ns'. With --race, run go test with the race
+detector. Exits with the exit status of go test. Requires jq.
 EOF
 }
 
 count=15
+race=
 while [ "$#" -gt 0 ]; do
 	case $1 in
 	-h | --help)
 		usage
 		exit 0
+		;;
+	--race)
+		race=-race
+		shift
 		;;
 	-n)
 		[ "$#" -ge 2 ] || {
@@ -58,7 +64,9 @@ tmp=$(mktemp "${TMPDIR:-/tmp}/slowest-tests.XXXXXX") || exit 1
 trap 'rm -f "$tmp"' EXIT
 
 status=0
-go test -count=1 -json "$@" >"$tmp" || status=$?
+start=$(date +%s)
+go test ${race:+"$race"} -count=1 -json "$@" >"$tmp" || status=$?
+end=$(date +%s)
 
 echo "Packages by elapsed time:"
 jq -R -r 'fromjson? | select(.Test == null and .Elapsed != null and (.Action == "pass" or .Action == "fail"))
@@ -77,5 +85,8 @@ jq -R -r 'fromjson? | select(.Test != null and (.Test | contains("/") | not) and
 	while IFS="$(printf '\t')" read -r secs pkg test; do
 		printf '%9.2fs  %s  %s\n' "$secs" "$pkg" "$test"
 	done
+
+echo
+echo "Total wall: $((end - start))s"
 
 exit "$status"

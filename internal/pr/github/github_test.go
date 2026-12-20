@@ -42,6 +42,8 @@ func provider(srv *httptest.Server, c pr.Coordinates) *Provider {
 }
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
+
 	err := New(pr.Coordinates{}, "TOK", time.Second, env(nil)).Validate()
 	if err == nil {
 		t.Fatal("expected error")
@@ -61,6 +63,8 @@ func TestValidate(t *testing.T) {
 }
 
 func TestCreate(t *testing.T) {
+	t.Parallel()
+
 	for _, draft := range []bool{true, false} {
 		srv, got, _ := fakeServer(t, http.StatusCreated, `{"number": 42, "html_url": "https://github.com/acme/widgets/pull/42"}`)
 		pull, err := provider(srv, testCoords()).Create(context.Background(), pr.Request{
@@ -87,6 +91,8 @@ func TestCreate(t *testing.T) {
 }
 
 func TestCreateEscapesPath(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusCreated, `{"number": 1}`)
 	cfg := testCoords()
 	cfg.Namespace, cfg.Repository = "a b", "c/d"
@@ -99,6 +105,8 @@ func TestCreateEscapesPath(t *testing.T) {
 }
 
 func TestCreateLinkFallbackAndMissingNumber(t *testing.T) {
+	t.Parallel()
+
 	srv, _, _ := fakeServer(t, http.StatusCreated, `{"number": 7}`)
 	pull, err := provider(srv, testCoords()).Create(context.Background(), pr.Request{})
 	if err != nil {
@@ -116,6 +124,8 @@ func TestCreateLinkFallbackAndMissingNumber(t *testing.T) {
 }
 
 func TestInvalidConfigMakesNoRequest(t *testing.T) {
+	t.Parallel()
+
 	srv, _, calls := fakeServer(t, http.StatusCreated, `{"number": 1}`)
 	cfg := testCoords()
 	cfg.Namespace = ""
@@ -131,6 +141,8 @@ func TestInvalidConfigMakesNoRequest(t *testing.T) {
 }
 
 func TestErrorsHideToken(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		status int
 		want   string
@@ -158,6 +170,8 @@ func TestErrorsHideToken(t *testing.T) {
 }
 
 func TestLink(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		namespace, repository string
 		number                int
@@ -175,6 +189,8 @@ func TestLink(t *testing.T) {
 }
 
 func TestFindOpen(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusOK, `[{"number": 9, "html_url": "https://github.com/acme/widgets/pull/9"}]`)
 	pull, ok, err := provider(srv, testCoords()).FindOpen(context.Background(), "ralph/x", "main")
 	if err != nil || !ok {
@@ -198,6 +214,8 @@ func TestFindOpen(t *testing.T) {
 }
 
 func TestFindOpenEncodesBranch(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusOK, `[]`)
 	if _, _, err := provider(srv, testCoords()).FindOpen(context.Background(), "a&b=c d#e", "main"); err != nil {
 		t.Fatal(err)
@@ -208,6 +226,8 @@ func TestFindOpenEncodesBranch(t *testing.T) {
 }
 
 func TestFindOpenNoneAndMalformed(t *testing.T) {
+	t.Parallel()
+
 	srv, _, _ := fakeServer(t, http.StatusOK, `[]`)
 	pull, ok, err := provider(srv, testCoords()).FindOpen(context.Background(), "a", "b")
 	if err != nil || ok || pull != (pr.PullRequest{}) {
@@ -222,6 +242,8 @@ func TestFindOpenNoneAndMalformed(t *testing.T) {
 }
 
 func TestFindOpenLinkFallback(t *testing.T) {
+	t.Parallel()
+
 	srv, _, _ := fakeServer(t, http.StatusOK, `[{"number": 5}]`)
 	pull, ok, err := provider(srv, testCoords()).FindOpen(context.Background(), "a", "b")
 	if err != nil || !ok {

@@ -76,7 +76,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ralph.db")
-	st, err := sqlite.Open(t.Context(), path)
+	st, err := sqlite.Open(t.Context(), path, sqlite.WithoutSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

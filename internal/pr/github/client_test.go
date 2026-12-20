@@ -63,6 +63,8 @@ func assertNoSecrets(t *testing.T, err error) {
 }
 
 func TestRequestHeaders(t *testing.T) {
+	t.Parallel()
+
 	for _, withBody := range []bool{false, true} {
 		var got http.Header
 		var path, rawQuery string
@@ -108,6 +110,8 @@ func TestRequestHeaders(t *testing.T) {
 }
 
 func TestDefaultBaseURL(t *testing.T) {
+	t.Parallel()
+
 	c, err := NewClient("acme", "widgets", testTokenEnv, time.Second, env(goodEnv), nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +122,8 @@ func TestDefaultBaseURL(t *testing.T) {
 }
 
 func TestTokenEnvFromConfig(t *testing.T) {
+	t.Parallel()
+
 	if _, err := NewClient("acme", "widgets", "MY_GH", time.Second, env(map[string]string{"MY_GH": testToken}), nil, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +133,8 @@ func TestTokenEnvFromConfig(t *testing.T) {
 }
 
 func TestMissingToken(t *testing.T) {
+	t.Parallel()
+
 	for name, vars := range map[string]map[string]string{
 		"missing": {},
 		"blank":   {"RALPH_GITHUB_TOKEN": "  "},
@@ -145,6 +153,8 @@ func TestMissingToken(t *testing.T) {
 }
 
 func TestStatusMapping(t *testing.T) {
+	t.Parallel()
+
 	reset := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	long := strings.Repeat("x", 500)
 	for _, tc := range []struct {
@@ -198,6 +208,8 @@ func TestStatusMapping(t *testing.T) {
 }
 
 func TestOversizeResponseRejected(t *testing.T) {
+	t.Parallel()
+
 	srv := respond(200, strings.Repeat("a", maxResponseBody+10), nil)
 	defer srv.Close()
 	_, err := newTestClient(t, srv.URL, 5*time.Second).do(context.Background(), "GET", "/x", nil, nil)
@@ -207,6 +219,8 @@ func TestOversizeResponseRejected(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
+	t.Parallel()
+
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -224,6 +238,8 @@ func TestTimeout(t *testing.T) {
 }
 
 func TestSingleAttempt(t *testing.T) {
+	t.Parallel()
+
 	for _, status := range []int{500, 429} {
 		var n atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

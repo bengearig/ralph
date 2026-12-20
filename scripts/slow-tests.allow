@@ -1,0 +1,4 @@
+# Format: <package import path suffix> <TestName> <reason>. Blank lines and lines starting with # are ignored.
+internal/ci TestPackageOneTarget runs scripts/package.sh, which cross-compiles the binary for each target: seconds with a warm cache, minutes on a GitHub Actions runner
+internal/ci TestPackageWindowsZip runs scripts/package.sh, which cross-compiles the binary for each target: seconds with a warm cache, minutes on a GitHub Actions runner
+internal/ci TestPackageChecksumsSortedAndArchivesOnly runs scripts/package.sh, which cross-compiles the binary for each target: seconds with a warm cache, minutes on a GitHub Actions runner

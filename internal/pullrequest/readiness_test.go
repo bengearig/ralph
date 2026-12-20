@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/git"
+	"github.com/bengearig/ralph/internal/gittest"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/service"
 )
@@ -26,7 +27,7 @@ type readinessEnv struct {
 	tasks    []service.TaskView
 }
 
-func gitCmd(t *testing.T, dir string, args ...string) string {
+func gitCmd(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {
@@ -35,12 +36,8 @@ func gitCmd(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func newReadinessEnv(t *testing.T) *readinessEnv {
-	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
-	dir := t.TempDir()
+// readinessTree is main with one commit, on the milestone branch.
+var readinessTree = gittest.NewTemplate(func(t testing.TB, dir string) {
 	gitCmd(t, dir, "init", "--quiet", "--initial-branch=main")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -48,6 +45,14 @@ func newReadinessEnv(t *testing.T) *readinessEnv {
 	gitCmd(t, dir, "add", "README.md")
 	gitCmd(t, dir, "commit", "--quiet", "-m", "initial")
 	gitCmd(t, dir, "switch", "--quiet", "-c", testBranch)
+})
+
+func newReadinessEnv(t *testing.T) *readinessEnv {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := readinessTree.Restore(t)
 	cfg := &config.Config{}
 	cfg.Loop.CommitPerTask = true
 	return &readinessEnv{

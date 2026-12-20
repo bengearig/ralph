@@ -57,48 +57,50 @@ type Registration struct {
 	Link func(namespace, repository string, number int) string
 }
 
-var (
-	mu       sync.RWMutex
-	registry = map[string]Registration{}
-)
+type registry struct {
+	mu        sync.RWMutex
+	providers map[string]Registration
+}
 
-// Register makes a provider available under name. It panics on a duplicate
-// name or a nil function.
-func Register(name string, r Registration) {
+func newRegistry() *registry {
+	return &registry{providers: map[string]Registration{}}
+}
+
+var defaultRegistry = newRegistry()
+
+func (g *registry) register(name string, r Registration) {
 	if r.Locate == nil || r.New == nil || r.Link == nil {
 		panic("pr: registration of " + name + " has a nil function")
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if _, dup := registry[name]; dup {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if _, dup := g.providers[name]; dup {
 		panic("pr: duplicate registration of " + name)
 	}
-	registry[name] = r
+	g.providers[name] = r
 }
 
-// Names returns the registered provider names, sorted.
-func Names() []string {
-	mu.RLock()
-	defer mu.RUnlock()
-	return namesLocked()
+func (g *registry) names() []string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.namesLocked()
 }
 
-func namesLocked() []string {
-	names := make([]string, 0, len(registry))
-	for n := range registry {
+func (g *registry) namesLocked() []string {
+	names := make([]string, 0, len(g.providers))
+	for n := range g.providers {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	return names
 }
 
-// Open builds the configured provider for the repository behind remoteURL.
-func Open(cfg *config.Config, remoteURL string) (Provider, error) {
+func (g *registry) open(cfg *config.Config, remoteURL string) (Provider, error) {
 	name := cfg.PR.Provider
-	mu.RLock()
-	r, ok := registry[name]
-	names := namesLocked()
-	mu.RUnlock()
+	g.mu.RLock()
+	r, ok := g.providers[name]
+	names := g.namesLocked()
+	g.mu.RUnlock()
 	if name == "" {
 		return nil, fmt.Errorf("pr.provider is not set; set it to one of: %s", strings.Join(names, ", "))
 	}
@@ -112,14 +114,30 @@ func Open(cfg *config.Config, remoteURL string) (Provider, error) {
 	return r.New(cfg, c), nil
 }
 
-// Link returns the web URL of a pull request; false if the provider is not
-// registered.
-func Link(provider, namespace, repository string, number int) (string, bool) {
-	mu.RLock()
-	r, ok := registry[provider]
-	mu.RUnlock()
+func (g *registry) link(provider, namespace, repository string, number int) (string, bool) {
+	g.mu.RLock()
+	r, ok := g.providers[provider]
+	g.mu.RUnlock()
 	if !ok {
 		return "", false
 	}
 	return r.Link(namespace, repository, number), true
+}
+
+// Register makes a provider available under name. It panics on a duplicate
+// name or a nil function.
+func Register(name string, r Registration) { defaultRegistry.register(name, r) }
+
+// Names returns the registered provider names, sorted.
+func Names() []string { return defaultRegistry.names() }
+
+// Open builds the configured provider for the repository behind remoteURL.
+func Open(cfg *config.Config, remoteURL string) (Provider, error) {
+	return defaultRegistry.open(cfg, remoteURL)
+}
+
+// Link returns the web URL of a pull request; false if the provider is not
+// registered.
+func Link(provider, namespace, repository string, number int) (string, bool) {
+	return defaultRegistry.link(provider, namespace, repository, number)
 }

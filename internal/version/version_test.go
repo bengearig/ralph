@@ -3,12 +3,14 @@ package version
 import "testing"
 
 func TestGetDefaults(t *testing.T) {
+	t.Parallel()
+
 	if got := Get().Version; got != "dev" {
 		t.Fatalf("Version = %q, want %q", got, "dev")
 	}
 }
 
-func TestGetKeepsStampedCommit(t *testing.T) {
+func TestGetKeepsStampedCommit(t *testing.T) { // allow-serial: changes the package-level Commit
 	old := Commit
 	t.Cleanup(func() { Commit = old })
 	Commit = "abc123"

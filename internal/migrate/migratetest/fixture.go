@@ -37,7 +37,7 @@ var (
 func PoCDatabase(t testing.TB, seed Seed) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "poc.db")
-	db, err := sql.Open("sqlite", "file:"+path)
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=synchronous(OFF)&_pragma=journal_mode(OFF)")
 	if err != nil {
 		t.Fatalf("opening fixture database: %v", err)
 	}

@@ -342,7 +342,7 @@ func TestFetchBranchCancelledContext(t *testing.T) {
 	}
 }
 
-func TestFetchBranchDisablesTerminalPromptOnlyForFetch(t *testing.T) {
+func TestFetchBranchDisablesTerminalPromptOnlyForFetch(t *testing.T) { // allow-serial: sets environment variables with t.Setenv
 	r, _ := pushedRepo(t)
 	realGit, err := exec.LookPath("git")
 	if err != nil {

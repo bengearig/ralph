@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
 type configEnv struct {
@@ -27,12 +28,13 @@ func newConfigEnv(t *testing.T, environ ...string) *configEnv {
 	project := t.TempDir()
 	return &configEnv{
 		rt: Runtime{
-			In:        strings.NewReader(""),
-			Out:       &out,
-			Err:       &errOut,
-			Environ:   append([]string{}, environ...),
-			WorkDir:   project,
-			ConfigDir: func() (string, error) { return cfgDir, nil },
+			In:           strings.NewReader(""),
+			Out:          &out,
+			Err:          &errOut,
+			Environ:      append([]string{}, environ...),
+			WorkDir:      project,
+			ConfigDir:    func() (string, error) { return cfgDir, nil },
+			StoreOptions: []sqlite.Option{sqlite.WithoutSync()},
 		},
 		out:     &out,
 		errOut:  &errOut,

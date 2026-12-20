@@ -243,7 +243,7 @@ func TestCommitHookFailureIsReported(t *testing.T) {
 	}
 }
 
-func TestNotARepo(t *testing.T) {
+func TestNotARepo(t *testing.T) { // allow-serial: sets environment variables with t.Setenv
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -630,7 +630,7 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-func TestOpenOutsideRepository(t *testing.T) {
+func TestOpenOutsideRepository(t *testing.T) { // allow-serial: sets environment variables with t.Setenv
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -641,7 +641,7 @@ func TestOpenOutsideRepository(t *testing.T) {
 	}
 }
 
-func TestOpenGitNotInstalled(t *testing.T) {
+func TestOpenGitNotInstalled(t *testing.T) { // allow-serial: sets environment variables with t.Setenv
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

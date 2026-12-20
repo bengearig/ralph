@@ -16,7 +16,7 @@ import (
 
 func openStore(t *testing.T, path string) *Store {
 	t.Helper()
-	s, err := Open(t.Context(), path)
+	s, err := Open(t.Context(), path, WithoutSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -199,5 +199,60 @@ func TestCloseInsideTransaction(t *testing.T) {
 	err := s.InTx(t.Context(), func(tx store.Store) error { return tx.Close() })
 	if err == nil {
 		t.Fatal("Close inside a transaction succeeded")
+	}
+}
+
+func pragmaValue(t *testing.T, s *Store, name string) string {
+	t.Helper()
+	var v string
+	if err := s.db.QueryRowContext(t.Context(), "PRAGMA "+name).Scan(&v); err != nil {
+		t.Fatalf("PRAGMA %s: %v", name, err)
+	}
+	return v
+}
+
+func TestOpenDefaultsAreDurable(t *testing.T) {
+	t.Parallel()
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for name, want := range map[string]string{"synchronous": "1", "journal_mode": "wal", "foreign_keys": "1"} {
+		if got := pragmaValue(t, s, name); got != want {
+			t.Errorf("PRAGMA %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestOpenWithoutSync(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+	for name, want := range map[string]string{"synchronous": "0", "journal_mode": "wal", "foreign_keys": "1"} {
+		if got := pragmaValue(t, s, name); got != want {
+			t.Errorf("PRAGMA %s = %q, want %q", name, got, want)
+		}
+	}
+	ms, err := loadMigrations(migrationFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version, count int
+	if err := s.db.QueryRowContext(t.Context(), `SELECT MAX(version), COUNT(*) FROM schema_migrations`).Scan(&version, &count); err != nil {
+		t.Fatal(err)
+	}
+	if version != len(ms) || count != len(ms) {
+		t.Errorf("version %d with %d rows, want %d", version, count, len(ms))
+	}
+	p := &domain.Project{Slug: "demo", Name: "Demo"}
+	if err := s.CreateProject(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(t.Context(), p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Slug != "demo" || got.Name != "Demo" {
+		t.Errorf("project = %+v", got)
 	}
 }

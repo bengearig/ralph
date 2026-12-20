@@ -36,13 +36,30 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
-// Open opens the database at path, creating it and its directory when needed,
-// and applies the pending migrations.
-func Open(ctx context.Context, path string) (*Store, error) {
-	return openWith(ctx, path, migrationFS, func() time.Time { return time.Now().UTC() })
+type options struct {
+	synchronous string
 }
 
-func openWith(ctx context.Context, path string, migrations fs.FS, now func() time.Time) (*Store, error) {
+// Option adjusts how Open configures the database.
+type Option func(*options)
+
+// WithoutSync turns off disk syncs (synchronous=OFF). It is for tests and
+// throwaway databases: a crash can corrupt the file.
+func WithoutSync() Option {
+	return func(o *options) { o.synchronous = "OFF" }
+}
+
+// Open opens the database at path, creating it and its directory when needed,
+// and applies the pending migrations.
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
+	return openWith(ctx, path, migrationFS, func() time.Time { return time.Now().UTC() }, opts...)
+}
+
+func openWith(ctx context.Context, path string, migrations fs.FS, now func() time.Time, opts ...Option) (*Store, error) {
+	o := options{synchronous: "NORMAL"}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	if strings.ContainsAny(path, "?#") {
 		return nil, fmt.Errorf("database path %q must not contain '?' or '#'", path)
 	}
@@ -53,7 +70,7 @@ func openWith(ctx context.Context, path string, migrations fs.FS, now func() tim
 		"?_pragma=foreign_keys(1)" +
 		"&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +
-		"&_pragma=synchronous(NORMAL)" +
+		"&_pragma=synchronous(" + o.synchronous + ")" +
 		"&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

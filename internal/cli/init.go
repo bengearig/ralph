@@ -147,7 +147,7 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
 	dbPath := config.StoragePath(dir, loaded.Config)
-	action, err = initDatabase(ctx, dbPath, loaded.Config.ProjectName(dir), dryRun)
+	action, err = initDatabase(ctx, rt, dbPath, loaded.Config.ProjectName(dir), dryRun)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +241,7 @@ func initConfigFile(path string, force, dryRun bool) (string, error) {
 	return action, nil
 }
 
-func initDatabase(ctx context.Context, path, project string, dryRun bool) (string, error) {
+func initDatabase(ctx context.Context, rt Runtime, path, project string, dryRun bool) (string, error) {
 	action := actionUnchanged
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		action = actionCreated
@@ -251,7 +251,7 @@ func initDatabase(ctx context.Context, path, project string, dryRun bool) (strin
 	if dryRun {
 		return action, nil
 	}
-	st, err := sqlite.Open(ctx, path)
+	st, err := sqlite.Open(ctx, path, rt.StoreOptions...)
 	if err != nil {
 		return "", err
 	}

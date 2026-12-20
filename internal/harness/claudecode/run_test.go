@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +23,15 @@ const (
 	initFailed = `{"type":"system","subtype":"init","session_id":"s1","mcp_servers":[{"name":"` + names.MCPServerName + `","status":"failed"}]}`
 )
 
+// writeExecutable holds syscall.ForkLock while the file is open for writing, so
+// no concurrent test forks a child that inherits the descriptor, which would
+// fail a later exec of the file with "text file busy".
+func writeExecutable(path, script string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, []byte(script), 0o755)
+}
+
 // fakeClaude writes an executable script that records its stdin, args, and
 // working directory into dir, then runs body.
 func fakeClaude(t *testing.T, body string) (bin, dir string) {
@@ -33,7 +43,7 @@ func fakeClaude(t *testing.T, body string) (bin, dir string) {
 		"printf '%s\\n' \"$@\" > '" + dir + "/args.txt'\n" +
 		"pwd > '" + dir + "/pwd.txt'\n" +
 		body + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeExecutable(bin, script); err != nil {
 		t.Fatal(err)
 	}
 	return bin, dir
@@ -49,6 +59,8 @@ func readFile(t *testing.T, p string) string {
 }
 
 func TestRunSuccess(t *testing.T) {
+	t.Parallel()
+
 	bin, dir := fakeClaude(t, `
 printf '%s\n' '`+initOK+`'
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Working on it\nsecond line"},{"type":"tool_use","name":"Bash","input":{"command":"go test ./..."}},{"type":"tool_use","name":"`+names.ToolName("task_set_status")+`","input":{"id":"T-1","status":"DONE"}}]}}'
@@ -101,6 +113,8 @@ printf '%s' '{"type":"result","subtype":"success","is_error":false,"result":"all
 }
 
 func TestRunErrorResultAndExitCode(t *testing.T) {
+	t.Parallel()
+
 	bin, _ := fakeClaude(t, `
 printf '%s\n' '`+initOK+`'
 printf '%s\n' '{"type":"result","subtype":"error_max_budget_usd","is_error":true,"result":"budget exceeded","total_cost_usd":1}'
@@ -115,6 +129,8 @@ exit 3`)
 }
 
 func TestRunWithoutResultUsesStderr(t *testing.T) {
+	t.Parallel()
+
 	bin, _ := fakeClaude(t, `printf '%s\n' 'authentication failed' >&2; exit 1`)
 	res, err := New(config.ClaudeCodeConfig{Binary: bin}).Run(context.Background(), harness.Request{WorkDir: t.TempDir()})
 	if err != nil {
@@ -132,7 +148,7 @@ func shortGrace(t *testing.T) {
 	t.Cleanup(func() { stopGrace = old })
 }
 
-func TestRunStopsWhenRalphToolsUnavailable(t *testing.T) {
+func TestRunStopsWhenRalphToolsUnavailable(t *testing.T) { // allow-serial: shortens the package-level stopGrace
 	shortGrace(t)
 	for name, init := range map[string]string{
 		"failed":  initFailed,
@@ -156,6 +172,8 @@ func TestRunStopsWhenRalphToolsUnavailable(t *testing.T) {
 }
 
 func TestRunWithoutMCPStatusContinues(t *testing.T) {
+	t.Parallel()
+
 	bin, _ := fakeClaude(t, `printf '%s\n' '{"type":"system","subtype":"init"}'
 printf '%s\n' '{"type":"result","subtype":"success"}'`)
 	var events []harness.Event
@@ -170,7 +188,7 @@ printf '%s\n' '{"type":"result","subtype":"success"}'`)
 	}
 }
 
-func TestRunCancellation(t *testing.T) {
+func TestRunCancellation(t *testing.T) { // allow-serial: shortens the package-level stopGrace
 	shortGrace(t)
 
 	for name, body := range map[string]string{
@@ -194,6 +212,8 @@ func TestRunCancellation(t *testing.T) {
 }
 
 func TestRunReturnsWhenLeftoverProcessHoldsStdout(t *testing.T) {
+	t.Parallel()
+
 	bin, _ := fakeClaude(t, `sleep 30 &
 printf '%s\n' '`+initOK+`'
 printf '%s\n' '{"type":"result","subtype":"success"}'`)
@@ -208,6 +228,8 @@ printf '%s\n' '{"type":"result","subtype":"success"}'`)
 }
 
 func TestRunMissingBinary(t *testing.T) {
+	t.Parallel()
+
 	_, err := New(config.ClaudeCodeConfig{Binary: filepath.Join(t.TempDir(), "nope")}).Run(context.Background(), harness.Request{WorkDir: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "starting") {
 		t.Errorf("err = %v", err)
@@ -215,10 +237,12 @@ func TestRunMissingBinary(t *testing.T) {
 }
 
 func TestRunUnreadLargePromptDoesNotHang(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\nprintf '%s\\n' '" + `{"type":"result","subtype":"success"}` + "'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeExecutable(bin, script); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()

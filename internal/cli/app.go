@@ -99,7 +99,7 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
-	st, err := sqlite.Open(ctx, config.StoragePath(projectDir, cfg))
+	st, err := sqlite.Open(ctx, config.StoragePath(projectDir, cfg), rt.StoreOptions...)
 	if err != nil {
 		return nil, err
 	}

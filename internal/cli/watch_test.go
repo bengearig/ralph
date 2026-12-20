@@ -194,7 +194,6 @@ func withArgs(base []string, more ...string) []string {
 }
 
 func testShowWatchJSONLines(t *testing.T, show []string) {
-	t.Parallel()
 	e := newWatchEnv(t)
 	first := compactOf(t, e.mustRun(withArgs(show, "--json")...))
 
@@ -225,14 +224,20 @@ func testShowWatchJSONLines(t *testing.T, show []string) {
 }
 
 func TestInitiativeShowWatchJSONLines(t *testing.T) {
+	t.Parallel()
+
 	testShowWatchJSONLines(t, showCommands[0].show)
 }
 
 func TestMilestoneShowWatchJSONLines(t *testing.T) {
+	t.Parallel()
+
 	testShowWatchJSONLines(t, showCommands[1].show)
 }
 
 func TestTaskShowWatchJSONLines(t *testing.T) {
+	t.Parallel()
+
 	testShowWatchJSONLines(t, showCommands[2].show)
 }
 

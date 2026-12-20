@@ -28,6 +28,8 @@ func cfgFor(auth string) config.BitbucketCloudConfig {
 }
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		auth string
 		want []string
@@ -93,6 +95,8 @@ func nested(m map[string]any, keys ...string) any {
 }
 
 func TestCreate(t *testing.T) {
+	t.Parallel()
+
 	for _, draft := range []bool{true, false} {
 		srv, got, _ := fakeServer(t, http.StatusCreated, `{"id": 42, "links": {"html": {"href": "https://bitbucket.org/acme/widgets/pull-requests/42"}}}`)
 		pull, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).Create(context.Background(), pr.Request{
@@ -122,6 +126,8 @@ func TestCreate(t *testing.T) {
 }
 
 func TestCreateBasicAuth(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusCreated, `{"id": 1}`)
 	if _, err := provider(srv, cfgFor(config.BitbucketAuthBasic)).Create(context.Background(), pr.Request{}); err != nil {
 		t.Fatal(err)
@@ -132,6 +138,8 @@ func TestCreateBasicAuth(t *testing.T) {
 }
 
 func TestCreateLinkFallbackAndMissingID(t *testing.T) {
+	t.Parallel()
+
 	srv, _, _ := fakeServer(t, http.StatusCreated, `{"id": 7}`)
 	pull, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).Create(context.Background(), pr.Request{})
 	if err != nil {
@@ -147,6 +155,8 @@ func TestCreateLinkFallbackAndMissingID(t *testing.T) {
 }
 
 func TestCreateEscapesPath(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusCreated, `{"id": 3}`)
 	cfg := cfgFor(config.BitbucketAuthBearer)
 	cfg.Workspace, cfg.RepoSlug = "ac me", "wid/gets"
@@ -159,6 +169,8 @@ func TestCreateEscapesPath(t *testing.T) {
 }
 
 func TestCreateInvalidConfigMakesNoRequest(t *testing.T) {
+	t.Parallel()
+
 	srv, _, calls := fakeServer(t, http.StatusCreated, `{"id": 1}`)
 	cfg := cfgFor(config.BitbucketAuthBasic)
 	cfg.Workspace = ""
@@ -171,6 +183,8 @@ func TestCreateInvalidConfigMakesNoRequest(t *testing.T) {
 }
 
 func TestCreateErrorsHideCredentials(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		status int
 		want   string
@@ -195,6 +209,8 @@ func TestCreateErrorsHideCredentials(t *testing.T) {
 }
 
 func TestLocate(t *testing.T) {
+	t.Parallel()
+
 	withSettings := &config.Config{}
 	withSettings.PR.BitbucketCloud.Workspace, withSettings.PR.BitbucketCloud.RepoSlug = "sw", "ss"
 	for _, tt := range []struct {
@@ -234,6 +250,8 @@ func TestLocate(t *testing.T) {
 }
 
 func TestRegisteredAndRequest(t *testing.T) {
+	t.Parallel()
+
 	cfg := &config.Config{PR: config.PRConfig{Provider: Name}}
 	p, err := pr.Open(cfg, "https://bitbucket.org/w/s.git")
 	if err != nil || p.Name() != Name {
@@ -252,6 +270,8 @@ func TestRegisteredAndRequest(t *testing.T) {
 }
 
 func TestLink(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		namespace, repository string
 		number                int
@@ -270,6 +290,8 @@ func TestLink(t *testing.T) {
 }
 
 func TestFindOpen(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusOK, `{"values": [{"id": 9, "links": {"html": {"href": "https://bitbucket.org/acme/widgets/pull-requests/9"}}}]}`)
 	pull, ok, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).FindOpen(context.Background(), "ralph/x", "main")
 	if err != nil || !ok {
@@ -293,6 +315,8 @@ func TestFindOpen(t *testing.T) {
 }
 
 func TestFindOpenEscapesBranchNames(t *testing.T) {
+	t.Parallel()
+
 	srv, got, _ := fakeServer(t, http.StatusOK, `{"values": []}`)
 	if _, _, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).FindOpen(context.Background(), `a"b`, `c\d`); err != nil {
 		t.Fatal(err)
@@ -303,6 +327,8 @@ func TestFindOpenEscapesBranchNames(t *testing.T) {
 }
 
 func TestFindOpenNone(t *testing.T) {
+	t.Parallel()
+
 	for _, body := range []string{`{"values": []}`, `{}`} {
 		srv, _, _ := fakeServer(t, http.StatusOK, body)
 		pull, ok, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).FindOpen(context.Background(), "ralph/x", "main")
@@ -313,6 +339,8 @@ func TestFindOpenNone(t *testing.T) {
 }
 
 func TestFindOpenLinkFallback(t *testing.T) {
+	t.Parallel()
+
 	srv, _, _ := fakeServer(t, http.StatusOK, `{"values": [{"id": 5}]}`)
 	pull, ok, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).FindOpen(context.Background(), "a", "b")
 	if err != nil || !ok {
@@ -324,6 +352,8 @@ func TestFindOpenLinkFallback(t *testing.T) {
 }
 
 func TestFindOpenMalformed(t *testing.T) {
+	t.Parallel()
+
 	for _, body := range []string{`not json`, `{"values": [{"links": {}}]}`} {
 		srv, _, _ := fakeServer(t, http.StatusOK, body)
 		if _, ok, err := provider(srv, cfgFor(config.BitbucketAuthBearer)).FindOpen(context.Background(), "a", "b"); err == nil || ok {
@@ -333,6 +363,8 @@ func TestFindOpenMalformed(t *testing.T) {
 }
 
 func TestFindOpenErrorsHideCredentials(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		status int
 		want   string
@@ -358,6 +390,8 @@ func TestFindOpenErrorsHideCredentials(t *testing.T) {
 }
 
 func TestFindOpenInvalidConfigMakesNoRequest(t *testing.T) {
+	t.Parallel()
+
 	srv, _, calls := fakeServer(t, http.StatusOK, `{"values": []}`)
 	cfg := cfgFor(config.BitbucketAuthBasic)
 	cfg.Workspace = ""
