@@ -107,11 +107,10 @@ func TestInitiativeLifecycle(t *testing.T) {
 	}
 	var detail struct {
 		service.InitiativeView
-		TaskCounts map[string]int          `json:"task_counts"`
-		Milestones []service.MilestoneView `json:"milestones"`
+		Status service.InitiativeStatus `json:"status"`
 	}
 	e.mustJSON(&detail, "initiative", "show", "1")
-	if detail.ID != "I-1" || detail.Title != "Ship it" || len(detail.Milestones) != 1 || detail.Milestones[0].ID != "M-1" {
+	if detail.ID != "I-1" || detail.Title != "Ship it" || len(detail.Status.Milestones) != 1 || detail.Status.Milestones[0].ID != "M-1" {
 		t.Errorf("detail = %+v", detail)
 	}
 
@@ -231,6 +230,71 @@ func TestCommandsNeedProject(t *testing.T) {
 		err := Execute(context.Background(), rt, args)
 		if !errors.Is(err, store.ErrNotFound) || !strings.Contains(err.Error(), "init") {
 			t.Errorf("%v: err = %v, want ErrNotFound with the init hint", args, err)
+		}
+	}
+}
+
+func initiativeStatusEnv(t *testing.T) *planEnv {
+	t.Helper()
+	e := newPlanEnv(t)
+	e.mustRun("initiative", "create", "Ship it", "--brief", "the brief")
+	e.mustRun("milestone", "create", "I-1", "First milestone")
+	e.mustRun("milestone", "create", "I-1", "Second milestone")
+	e.mustRun("task", "create", "M-1", "Done task", "--description", "d", "--criteria", "c")
+	e.mustRun("task", "create", "M-2", "Todo task", "--description", "d", "--criteria", "c")
+	e.mustRun("task", "status", "T-1", "TODO")
+	e.mustRun("task", "status", "T-2", "TODO")
+	e.mustRun("task", "status", "T-1", "IN_PROGRESS")
+	e.mustRun("task", "status", "T-1", "DONE")
+	e.mustRun("doc", "create", "Design", "--kind", "design", "--initiative", "I-1", "--body", "b")
+	e.mustRun("doc", "archive", "D-1")
+	return e
+}
+
+func TestInitiativeShowJSONStatus(t *testing.T) {
+	t.Parallel()
+	e := initiativeStatusEnv(t)
+	var top map[string]json.RawMessage
+	e.mustJSON(&top, "initiative", "show", "I-1")
+	for _, key := range []string{"task_counts", "milestones"} {
+		if _, ok := top[key]; ok {
+			t.Errorf("top-level key %q present", key)
+		}
+	}
+	var detail struct {
+		ID     string `json:"id"`
+		Status struct {
+			ID         string                  `json:"id"`
+			Title      string                  `json:"title"`
+			TaskCounts map[string]int          `json:"task_counts"`
+			Milestones []service.MilestoneView `json:"milestones"`
+			Documents  int                     `json:"documents"`
+		} `json:"status"`
+	}
+	e.mustJSON(&detail, "initiative", "show", "I-1")
+	st := detail.Status
+	if detail.ID != "I-1" || st.ID != "I-1" || st.Title != "Ship it" {
+		t.Errorf("detail = %+v", detail)
+	}
+	if want := map[string]int{"DONE": 1, "TODO": 1}; !reflect.DeepEqual(st.TaskCounts, want) {
+		t.Errorf("task_counts = %v, want %v", st.TaskCounts, want)
+	}
+	if len(st.Milestones) != 2 || st.Milestones[0].ID != "M-1" || st.Milestones[0].Title != "First milestone" ||
+		st.Milestones[0].TaskCounts["DONE"] != 1 || st.Milestones[1].ID != "M-2" || st.Milestones[1].TaskCounts["TODO"] != 1 {
+		t.Errorf("milestones = %+v", st.Milestones)
+	}
+	if st.Documents != 1 {
+		t.Errorf("documents = %d, want 1", st.Documents)
+	}
+}
+
+func TestInitiativeShowText(t *testing.T) {
+	t.Parallel()
+	e := initiativeStatusEnv(t)
+	out := e.mustRun("initiative", "show", "I-1")
+	for _, want := range []string{"Ship it", "the brief", "Tasks", "DONE", "TODO", "Milestones:", "First milestone", "Second milestone"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("show output %q lacks %q", out, want)
 		}
 	}
 }

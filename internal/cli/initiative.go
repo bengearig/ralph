@@ -15,11 +15,10 @@ import (
 	"github.com/bengearig/ralph/internal/watch"
 )
 
-// initiativeDetail is an initiative with its milestones and their summed task counts.
+// initiativeDetail is an initiative with its progress under status.
 type initiativeDetail struct {
 	service.InitiativeView
-	TaskCounts map[string]int          `json:"task_counts"`
-	Milestones []service.MilestoneView `json:"milestones"`
+	Status service.InitiativeStatus `json:"status"`
 }
 
 func (b *builder) initiativeCommand() *cobra.Command {
@@ -147,23 +146,20 @@ func fetchInitiative(a *app, id int64) func(context.Context) (initiativeDetail, 
 		if err != nil {
 			return initiativeDetail{}, err
 		}
-		ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{IncludeArchived: true})
+		st, err := a.svc.Status(ctx, id, service.ListOptions{IncludeArchived: true})
 		if err != nil {
 			return initiativeDetail{}, err
 		}
-		detail := initiativeDetail{InitiativeView: v, TaskCounts: map[string]int{}, Milestones: ms}
-		for _, m := range ms {
-			for status, n := range m.TaskCounts {
-				detail.TaskCounts[status] += n
-			}
+		if len(st.Initiatives) == 0 {
+			return initiativeDetail{}, fmt.Errorf("initiative %s: no status", v.ID)
 		}
-		return detail, nil
+		return initiativeDetail{InitiativeView: v, Status: st.Initiatives[0]}, nil
 	}
 }
 
 func renderInitiative(w io.Writer, d initiativeDetail) error {
 	if err := writeKeyValues(w, append(initiativePairs(d.InitiativeView),
-		keyValue{"Tasks", orNone(formatCounts(d.TaskCounts))})); err != nil {
+		keyValue{"Tasks", orNone(formatCounts(d.Status.TaskCounts))})); err != nil {
 		return err
 	}
 	if d.Brief != "" {
@@ -171,21 +167,21 @@ func renderInitiative(w io.Writer, d initiativeDetail) error {
 			return err
 		}
 	}
-	if len(d.Milestones) == 0 {
+	if len(d.Status.Milestones) == 0 {
 		return nil
 	}
 	if _, err := fmt.Fprintln(w, "\nMilestones:"); err != nil {
 		return err
 	}
-	return writeMilestoneTable(w, d.Milestones)
+	return writeMilestoneTable(w, d.Status.Milestones)
 }
 
 func initiativeState(d initiativeDetail) watch.State {
-	if d.TaskCounts[string(domain.StatusBlocked)] > 0 {
+	if d.Status.TaskCounts[string(domain.StatusBlocked)] > 0 {
 		return watch.Stuck
 	}
 	done := false
-	for _, m := range d.Milestones {
+	for _, m := range d.Status.Milestones {
 		switch m.Status {
 		case domain.MilestoneDone:
 			done = true
