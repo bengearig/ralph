@@ -16,14 +16,15 @@ type ListOptions struct {
 
 // InitiativeView is an initiative as callers see it.
 type InitiativeView struct {
-	ID                string   `json:"id"`
-	Slug              string   `json:"slug"`
-	Title             string   `json:"title"`
-	Brief             string   `json:"brief"`
-	CreatedAt         string   `json:"created_at"`
-	UpdatedAt         string   `json:"updated_at"`
-	ArchivedAt        string   `json:"archived_at,omitempty"`
-	PromotedDocuments []string `json:"promoted_documents,omitempty"`
+	ID                string    `json:"id"`
+	Slug              string    `json:"slug"`
+	Title             string    `json:"title"`
+	Brief             string    `json:"brief"`
+	CreatedAt         string    `json:"created_at"`
+	UpdatedAt         string    `json:"updated_at"`
+	ArchivedAt        string    `json:"archived_at,omitempty"`
+	PromotedDocuments []string  `json:"promoted_documents,omitempty"`
+	Card              *CardView `json:"card,omitempty"`
 }
 
 // MilestoneView is a milestone as callers see it.
@@ -44,6 +45,7 @@ type MilestoneView struct {
 	UpdatedAt    string           `json:"updated_at"`
 	Archived     bool             `json:"archived,omitempty"`
 	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
+	Card         *CardView        `json:"card,omitempty"`
 }
 
 // PullRequestView is a milestone's recorded pull request; URL is empty when it
@@ -73,6 +75,7 @@ type TaskView struct {
 	CreatedAt          string     `json:"created_at"`
 	UpdatedAt          string     `json:"updated_at"`
 	Archived           bool       `json:"archived,omitempty"`
+	Card               *CardView  `json:"card,omitempty"`
 }
 
 // NoteView is a task note as callers see it.

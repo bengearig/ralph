@@ -139,6 +139,8 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		LoopGuard:      looplock.NewGuard(looplock.Path(projectDir)),
 		Index:          idx,
 		SearchLimit:    cfg.Search.Limit,
+		CardProvider:   cardProviderName(cfg),
+		CardKinds:      cfg.TaskManager.CardKinds,
 	})
 	if err != nil {
 		return nil, err
@@ -171,6 +173,14 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		return nil, err
 	}
 	return a, nil
+}
+
+// cardProviderName is the configured task manager provider, empty for none.
+func cardProviderName(cfg *config.Config) string {
+	if cfg.TaskManager.Provider == config.TaskManagerNone {
+		return ""
+	}
+	return cfg.TaskManager.Provider
 }
 
 // appOption adjusts an app before its processor is built.

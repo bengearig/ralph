@@ -111,7 +111,9 @@ func (b *builder) taskListCommand() *cobra.Command {
 					}
 					return views, err
 				}
-				return runList(ctx, a, lw, scope, fetch, writeTaskTable)
+				return runList(ctx, a, lw, scope, fetch, func(w io.Writer, views []service.TaskView) error {
+					return writeTaskTable(w, views, a.cardColumn())
+				})
 			})
 		},
 	}
@@ -377,6 +379,9 @@ func renderTask(w io.Writer, v service.TaskView) error {
 	if err := writeKeyValues(w, taskPairs(v)); err != nil {
 		return err
 	}
+	if err := writeCardLine(w, v.Card); err != nil {
+		return err
+	}
 	for _, s := range []struct{ heading, body string }{
 		{"Description", v.Description}, {"Acceptance criteria", v.AcceptanceCriteria},
 	} {
@@ -402,10 +407,16 @@ func renderTask(w io.Writer, v service.TaskView) error {
 	return nil
 }
 
-func writeTaskTable(w io.Writer, views []service.TaskView) error {
+func writeTaskTable(w io.Writer, views []service.TaskView, card bool) error {
 	rows := make([][]string, len(views))
+	cards := make([]*service.CardView, len(views))
 	for i, v := range views {
+		cards[i] = v.Card
 		rows[i] = []string{v.ID, v.MilestoneID, fmt.Sprint(v.Position), v.Status, v.Title}
 	}
-	return writeTable(w, []string{"ID", "MILESTONE", "POS", "STATUS", "TITLE"}, rows)
+	header := []string{"ID", "MILESTONE", "POS", "STATUS", "TITLE"}
+	if card {
+		header, rows = withCardColumn(header, rows, cards)
+	}
+	return writeTable(w, header, rows)
 }

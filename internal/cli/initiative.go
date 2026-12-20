@@ -81,7 +81,9 @@ func (b *builder) initiativeListCommand() *cobra.Command {
 					}
 					return views, err
 				}
-				return runList(ctx, a, lw, "", fetch, renderInitiativeList)
+				return runList(ctx, a, lw, "", fetch, func(w io.Writer, views []service.InitiativeView) error {
+					return renderInitiativeList(w, views, a.cardColumn())
+				})
 			})
 		},
 	}
@@ -90,16 +92,22 @@ func (b *builder) initiativeListCommand() *cobra.Command {
 	return cmd
 }
 
-func renderInitiativeList(w io.Writer, views []service.InitiativeView) error {
+func renderInitiativeList(w io.Writer, views []service.InitiativeView, card bool) error {
 	rows := make([][]string, len(views))
+	cards := make([]*service.CardView, len(views))
 	for i, v := range views {
+		cards[i] = v.Card
 		state := "active"
 		if v.ArchivedAt != "" {
 			state = "archived"
 		}
 		rows[i] = []string{v.ID, state, v.Slug, v.Title}
 	}
-	return writeTable(w, []string{"ID", "STATE", "SLUG", "TITLE"}, rows)
+	header := []string{"ID", "STATE", "SLUG", "TITLE"}
+	if card {
+		header, rows = withCardColumn(header, rows, cards)
+	}
+	return writeTable(w, header, rows)
 }
 
 func (b *builder) initiativeShowCommand() *cobra.Command {
@@ -162,6 +170,9 @@ func renderInitiative(w io.Writer, d initiativeDetail) error {
 		keyValue{"Tasks", orNone(formatCounts(d.Status.TaskCounts))})); err != nil {
 		return err
 	}
+	if err := writeCardLine(w, d.Card); err != nil {
+		return err
+	}
 	if d.Brief != "" {
 		if _, err := fmt.Fprintf(w, "\n%s\n", d.Brief); err != nil {
 			return err
@@ -173,7 +184,7 @@ func renderInitiative(w io.Writer, d initiativeDetail) error {
 	if _, err := fmt.Fprintln(w, "\nMilestones:"); err != nil {
 		return err
 	}
-	return writeMilestoneTable(w, d.Status.Milestones)
+	return writeMilestoneTable(w, d.Status.Milestones, false)
 }
 
 func initiativeState(d initiativeDetail) watch.State {

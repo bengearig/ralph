@@ -325,7 +325,7 @@ func (a *app) printPlan(plan loop.Plan, showPrompt bool) error {
 	if _, err := fmt.Fprintln(a.rt.Out); err != nil {
 		return err
 	}
-	if err := writeTaskTable(a.rt.Out, plan.Tasks); err != nil {
+	if err := writeTaskTable(a.rt.Out, plan.Tasks, false); err != nil {
 		return err
 	}
 	if showPrompt {

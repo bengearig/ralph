@@ -57,7 +57,11 @@ func (s *Service) GetInitiative(ctx context.Context, id int64) (InitiativeView, 
 	if err != nil {
 		return InitiativeView{}, err
 	}
-	return initiativeView(i), nil
+	v := initiativeView(i)
+	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindInitiative, id); err != nil {
+		return InitiativeView{}, err
+	}
+	return v, nil
 }
 
 // ListInitiatives returns the project's initiatives in ascending ID order;
@@ -68,8 +72,13 @@ func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]Init
 		return nil, err
 	}
 	views := make([]InitiativeView, 0, len(is))
+	cards := s.newCardReader(true)
 	for _, i := range is {
-		views = append(views, initiativeView(i))
+		v := initiativeView(i)
+		if v.Card, err = cards.view(ctx, domain.KindInitiative, i.ID); err != nil {
+			return nil, err
+		}
+		views = append(views, v)
 	}
 	return views, nil
 }
