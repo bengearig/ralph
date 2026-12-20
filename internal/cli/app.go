@@ -222,15 +222,11 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	}
 	list := []notifier.Notifier{hooks}
 	if a.cfg.TaskManager.Provider != config.TaskManagerNone {
-		provider := a.cardProvider
-		if provider == nil {
-			provider = a.newCardProvider
-		}
 		cn, err := cards.New(cards.Notifier{
 			Store:        a.st,
 			Source:       a.svc,
 			ProviderName: a.cfg.TaskManager.Provider,
-			Provider:     provider,
+			Provider:     a.cardProviderFunc(),
 			Config:       a.cfg.TaskManager,
 			Log:          a.log,
 		})
@@ -240,6 +236,15 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 		list = append(list, cn)
 	}
 	return append(list, a.notifiers...), nil
+}
+
+// cardProviderFunc is the function that builds the task manager provider, the
+// one tests replace.
+func (a *app) cardProviderFunc() func() (taskmanager.Provider, error) {
+	if a.cardProvider != nil {
+		return a.cardProvider
+	}
+	return a.newCardProvider
 }
 
 // newCardProvider builds and validates the configured task manager provider.

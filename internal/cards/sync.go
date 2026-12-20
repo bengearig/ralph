@@ -43,6 +43,9 @@ type SyncOptions struct {
 	IncludeArchived bool
 	// IncludeInSync lists the work that was already in sync in the report.
 	IncludeInSync bool
+	// Progress, when set, is called with each item as it is handled,
+	// including work that is in sync and is not listed in the report.
+	Progress func(SyncItem)
 }
 
 // SyncItem is the outcome for one resource. Outcome is one of the Result
@@ -118,6 +121,9 @@ func (s *Syncer) initiatives(ctx context.Context, o SyncOptions) ([]service.Init
 		return s.Lister.ListInitiatives(ctx, service.ListOptions{IncludeArchived: o.IncludeArchived})
 	}
 	i, err := s.Lister.GetInitiative(ctx, o.InitiativeID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("initiative %s does not exist: %w", domain.FormatID(domain.KindInitiative, o.InitiativeID), err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +230,9 @@ func (r *syncRun) record(it SyncItem, out Outcome, err error) {
 		default:
 			r.report.Skipped++
 		}
+	}
+	if r.o.Progress != nil {
+		r.o.Progress(it)
 	}
 	if it.Outcome == ResultInSync && !r.o.IncludeInSync {
 		return

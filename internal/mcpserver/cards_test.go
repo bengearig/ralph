@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -73,5 +74,18 @@ func TestToolsCarryCard(t *testing.T) {
 			task := decodeTool[service.TaskView](t, callTool(t, cs, "task_get", map[string]any{"id": "T-1"}))
 			check("task_get", "PROJ-3", task.Card)
 		})
+	}
+}
+
+func TestCardsSyncIsNotAnMCPTool(t *testing.T) {
+	t.Parallel()
+	tl, err := connect(t, newTestService(t), "dev", Options{}).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tl.Tools {
+		if strings.Contains(tool.Name, "card") {
+			t.Errorf("tool %q is a cards tool; card sync is CLI only", tool.Name)
+		}
 	}
 }
