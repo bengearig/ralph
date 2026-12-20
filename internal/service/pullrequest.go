@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
@@ -70,6 +71,37 @@ func (s *Service) ClearMilestonePullRequest(ctx context.Context, milestoneID int
 		return domain.PullRequestRecord{}, err
 	}
 	return removed, nil
+}
+
+// RecordMilestoneMerged records when a milestone merged into the base branch
+// and the milestone.merged event. It reports false, writing nothing, when the
+// milestone is already recorded as merged; the first time stands.
+func (s *Service) RecordMilestoneMerged(ctx context.Context, milestoneID int64, at time.Time) (bool, error) {
+	recorded := false
+	err := s.InTx(ctx, func(tx *Service) error {
+		m, _, err := tx.ownMilestone(ctx, milestoneID)
+		if err != nil {
+			return err
+		}
+		if !m.MergedAt.IsZero() {
+			return nil
+		}
+		if err := tx.requireWritable(ctx, domain.KindMilestone, milestoneID); err != nil {
+			return err
+		}
+		if err := tx.store.SetMilestoneMerged(ctx, milestoneID, at); err != nil {
+			return err
+		}
+		if err := tx.recordPullRequest(ctx, event.MilestoneMerged, milestoneID); err != nil {
+			return err
+		}
+		recorded = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return recorded, nil
 }
 
 // recordPullRequest records the event with the milestone as it is now.

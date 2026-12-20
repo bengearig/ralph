@@ -46,6 +46,7 @@ type MilestoneView struct {
 	HeadCommit   string           `json:"head_commit,omitempty"`
 	CreatedAt    string           `json:"created_at"`
 	UpdatedAt    string           `json:"updated_at"`
+	MergedAt     string           `json:"merged_at,omitempty"`
 	Archived     bool             `json:"archived,omitempty"`
 	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
 	Card         *CardView        `json:"card,omitempty"`
@@ -171,6 +172,7 @@ func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) Miles
 		HeadCommit:   m.Git.HeadCommit,
 		CreatedAt:    ts(m.CreatedAt),
 		UpdatedAt:    ts(m.UpdatedAt),
+		MergedAt:     tsIfSet(m.MergedAt),
 		Archived:     archived,
 	}
 	if r := m.PullRequest; !r.IsZero() {

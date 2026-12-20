@@ -75,12 +75,12 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 	for _, m := range p.Milestones {
 		if err := insert(fmt.Sprintf("milestone %d (%s)", m.ID, m.Slug),
 			`INSERT INTO milestones (id, stable_id, initiative_id, repository_id, slug, title, description, position,
-				branch, base_commit, head_commit, pr_provider, pr_namespace, pr_repository, pr_number, created_at, updated_at)
-			 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				branch, base_commit, head_commit, pr_provider, pr_namespace, pr_repository, pr_number, merged_at, created_at, updated_at)
+			 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			m.ID, m.StableID, m.InitiativeID, m.Slug, m.Title, m.Description, m.Position,
 			m.Git.Branch, m.Git.BaseCommit, m.Git.HeadCommit,
 			m.PullRequest.Provider, m.PullRequest.Namespace, m.PullRequest.Repository, m.PullRequest.Number,
-			formatTime(m.CreatedAt), formatTime(m.UpdatedAt)); err != nil {
+			mergedAtColumn(m.MergedAt), formatTime(m.CreatedAt), formatTime(m.UpdatedAt)); err != nil {
 			return err
 		}
 	}

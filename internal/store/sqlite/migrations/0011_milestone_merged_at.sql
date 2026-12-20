@@ -1,0 +1,1 @@
+ALTER TABLE milestones ADD COLUMN merged_at TEXT NOT NULL DEFAULT '';

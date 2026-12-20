@@ -12,7 +12,7 @@ import (
 
 var storeWriteNames = []string{
 	"SetInitiativeArchived", "SetDocumentArchived", "SetDocumentScope",
-	"SetMilestonePullRequest", "SetMilestoneDependencies",
+	"SetMilestonePullRequest", "SetMilestoneDependencies", "SetMilestoneMerged",
 }
 
 func isStoreWrite(name string) bool {
