@@ -564,3 +564,52 @@ func TestStatusMapRefusesCancelledAndUnknownKeys(t *testing.T) {
 		}
 	}
 }
+
+func loadEstimate(t *testing.T, provider, body string) (*Loaded, error) {
+	t.Helper()
+	return Load(Sources{ExtraFile: writeFile(t, t.TempDir(), "extra.yaml", "task_manager:\n  provider: "+provider+"\n  jira:\n    base_url: https://example.atlassian.net\n    project_key: PROJ\n"+body)})
+}
+
+func TestOriginalEstimateDefaultsEmpty(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Config.TaskManager.Jira.OriginalEstimate; got != (JiraOriginalEstimate{}) {
+		t.Errorf("original_estimate = %+v, want all empty", got)
+	}
+}
+
+func TestOriginalEstimateValidation(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"5m", "2h", "1d 4h", "1w 2d 3h 4m"} {
+		l, err := loadEstimate(t, "jira", "    original_estimate:\n      task: \""+ok+"\"\n")
+		if err != nil {
+			t.Errorf("%q: unexpected error: %v", ok, err)
+			continue
+		}
+		if got := l.Config.TaskManager.Jira.OriginalEstimate.Task; got != ok {
+			t.Errorf("task = %q, want %q", got, ok)
+		}
+	}
+	for _, bad := range []string{"5", "1.5h", "1h30m", "5 m", "x"} {
+		_, err := loadEstimate(t, "jira", "    original_estimate:\n      task: \""+bad+"\"\n")
+		want := `task_manager.jira.original_estimate.task: "` + bad + `" is not a Jira duration such as 5m, 2h, or 1d 4h`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want one containing %q", bad, err, want)
+		}
+	}
+	_, err := loadEstimate(t, "jira", "    original_estimate:\n      initiative: x\n      milestone: 1.5h\n      task: \"5\"\n")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, kind := range []string{"initiative", "milestone", "task"} {
+		if !strings.Contains(err.Error(), "task_manager.jira.original_estimate."+kind+":") {
+			t.Errorf("err = %v, want it to name %s", err, kind)
+		}
+	}
+	if _, err := loadEstimate(t, "none", "    original_estimate:\n      task: x\n"); err != nil {
+		t.Errorf("provider none: estimates were validated: %v", err)
+	}
+}

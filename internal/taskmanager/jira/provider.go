@@ -127,7 +127,23 @@ func (p *Provider) SetStatus(ctx context.Context, key, status string) error {
 	if err != nil {
 		return err
 	}
-	return c.MoveIssue(ctx, key, path)
+	var prepare func(context.Context) error
+	if e := p.cfg.OriginalEstimate; e.Initiative != "" || e.Milestone != "" || e.Task != "" {
+		prepare = func(ctx context.Context) error { return c.EnsureOriginalEstimate(ctx, key, p.estimateFor) }
+	}
+	return c.MoveIssue(ctx, key, path, prepare)
+}
+
+// estimateFor returns the placeholder estimate for the card kind whose
+// configured issue type matches issueType, or "" for none.
+func (p *Provider) estimateFor(issueType string) string {
+	it, e := p.cfg.IssueTypes, p.cfg.OriginalEstimate
+	for _, k := range []struct{ typ, estimate string }{{it.Initiative, e.Initiative}, {it.Milestone, e.Milestone}, {it.Task, e.Task}} {
+		if strings.EqualFold(strings.TrimSpace(k.typ), strings.TrimSpace(issueType)) {
+			return k.estimate
+		}
+	}
+	return ""
 }
 
 func (p *Provider) statusPath(status string) []string {

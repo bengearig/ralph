@@ -107,6 +107,14 @@ task_manager:
     # Jira status that cancelled and deleted work moves its card to, for
     # example Cancelled. Empty leaves the card where it is.
     canceled_status: ""
+    # A placeholder original estimate, a Jira duration such as 5m, 2h or
+    # 1d 4h, given to a card that has none before ralph moves it, for
+    # workflows that require one to leave a status. An estimate that is there
+    # is never replaced. Empty sets nothing.
+    original_estimate:
+      initiative: ""
+      milestone: ""
+      task: ""
 receive:
   # Ask for approval, in the harness's plan mode, before /ralph:receive
   # creates a new initiative's milestones and tasks. When false, the outline is

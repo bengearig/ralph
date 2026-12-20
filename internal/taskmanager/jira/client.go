@@ -178,7 +178,9 @@ func (c *Client) IssueStatus(ctx context.Context, key string) (string, error) {
 // MoveIssue moves a card through the statuses of path in order. It carries on
 // from the step after the card's current status when that is in path, and
 // stops at the first step with no transition, leaving the card where it got to.
-func (c *Client) MoveIssue(ctx context.Context, key string, path []string) error {
+// A non-nil prepare runs once before the first transition, only when there is
+// a step to take; its error stops the move.
+func (c *Client) MoveIssue(ctx context.Context, key string, path []string, prepare func(context.Context) error) error {
 	current, err := c.IssueStatus(ctx, key)
 	if err != nil {
 		return err
@@ -190,16 +192,59 @@ func (c *Client) MoveIssue(ctx context.Context, key string, path []string) error
 			break
 		}
 	}
+	prepared := false
 	for _, name := range steps {
 		if strings.EqualFold(name, current) {
 			continue
 		}
+		if !prepared && prepare != nil {
+			if err := prepare(ctx); err != nil {
+				return err
+			}
+		}
+		prepared = true
 		if err := c.transition(ctx, key, name); err != nil {
 			return err
 		}
 		current = name
 	}
 	return nil
+}
+
+// EnsureOriginalEstimate gives the card the original estimate pick returns for
+// its issue type, unless it has one already or pick returns nothing.
+func (c *Client) EnsureOriginalEstimate(ctx context.Context, key string, pick func(issueType string) string) error {
+	path := issuePath + "/" + url.PathEscape(key)
+	data, err := c.do(ctx, http.MethodGet, path+"?fields=issuetype,timetracking", nil)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		Fields struct {
+			IssueType    nameRef `json:"issuetype"`
+			TimeTracking struct {
+				OriginalEstimate        string `json:"originalEstimate"`
+				OriginalEstimateSeconds int64  `json:"originalEstimateSeconds"`
+			} `json:"timetracking"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return fmt.Errorf("jira: GET %s: response is not valid JSON: %w", path, err)
+	}
+	tt := resp.Fields.TimeTracking
+	if tt.OriginalEstimate != "" || tt.OriginalEstimateSeconds > 0 {
+		return nil
+	}
+	value := pick(resp.Fields.IssueType.Name)
+	if value == "" {
+		return nil
+	}
+	body, err := json.Marshal(map[string]any{"fields": map[string]any{"timetracking": map[string]string{"originalEstimate": value}}})
+	if err != nil {
+		return fmt.Errorf("jira: encode estimate request: %w", err)
+	}
+	_, err = c.do(ctx, http.MethodPut, path, body)
+	return err
 }
 
 type transitionInfo struct {

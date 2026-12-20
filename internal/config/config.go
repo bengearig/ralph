@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -150,7 +151,20 @@ type JiraConfig struct {
 	// through, in order. An empty list leaves cards where they are.
 	StatusMap      map[string][]string `koanf:"status_map" json:"status_map"`
 	CanceledStatus string              `koanf:"canceled_status" json:"canceled_status"`
+
+	// OriginalEstimate is the placeholder given to a card with no estimate
+	// before it moves, per kind. Empty sets nothing.
+	OriginalEstimate JiraOriginalEstimate `koanf:"original_estimate" json:"original_estimate"`
 }
+
+// JiraOriginalEstimate holds a Jira duration for each kind of card.
+type JiraOriginalEstimate struct {
+	Initiative string `koanf:"initiative" json:"initiative"`
+	Milestone  string `koanf:"milestone" json:"milestone"`
+	Task       string `koanf:"task" json:"task"`
+}
+
+var jiraDurationRE = regexp.MustCompile(`^[0-9]+[wdhm]( [0-9]+[wdhm])*$`)
 
 // JiraIssueTypes names the Jira issue type used for each kind of card.
 type JiraIssueTypes struct {
@@ -182,6 +196,11 @@ func (j JiraConfig) validate() []error {
 	for _, l := range j.Labels {
 		if l == "" || strings.IndexFunc(l, unicode.IsSpace) >= 0 {
 			bad("task_manager.jira.labels: %q is not valid; a label must be non-empty and contain no whitespace", l)
+		}
+	}
+	for _, e := range []struct{ kind, value string }{{"initiative", j.OriginalEstimate.Initiative}, {"milestone", j.OriginalEstimate.Milestone}, {"task", j.OriginalEstimate.Task}} {
+		if e.value != "" && !jiraDurationRE.MatchString(e.value) {
+			bad("task_manager.jira.original_estimate.%s: %q is not a Jira duration such as 5m, 2h, or 1d 4h", e.kind, e.value)
 		}
 	}
 	return append(errs, j.validateStatusMap()...)

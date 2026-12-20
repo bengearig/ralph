@@ -92,7 +92,7 @@ func assertMoved(t *testing.T, w *workflow, wantStatus string, wantLog ...string
 func TestMoveIssueDirect(t *testing.T) {
 	t.Parallel()
 	w := standardFlow(t, "To Do")
-	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}); err != nil {
+	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMoved(t, w, "In Progress", "11")
@@ -101,7 +101,7 @@ func TestMoveIssueDirect(t *testing.T) {
 func TestMoveIssueAlreadyThere(t *testing.T) {
 	t.Parallel()
 	w := standardFlow(t, "In Progress")
-	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}); err != nil {
+	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMoved(t, w, "In Progress")
@@ -110,7 +110,7 @@ func TestMoveIssueAlreadyThere(t *testing.T) {
 func TestMoveIssueFollowsPath(t *testing.T) {
 	t.Parallel()
 	w := standardFlow(t, "To Be Sized")
-	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"To Do", "In Progress", "Done"}); err != nil {
+	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"To Do", "In Progress", "Done"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMoved(t, w, "Done", "31", "11", "21")
@@ -119,7 +119,7 @@ func TestMoveIssueFollowsPath(t *testing.T) {
 func TestMoveIssueResumesFromCurrentStep(t *testing.T) {
 	t.Parallel()
 	w := standardFlow(t, "In Progress")
-	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"To Do", "In Progress", "Done"}); err != nil {
+	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"To Do", "In Progress", "Done"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMoved(t, w, "Done", "21")
@@ -131,7 +131,7 @@ func TestMoveIssueMatchesTargetNotTransitionName(t *testing.T) {
 		transitionDef{"1", "In Progress", "To Do", "Blocked"},
 		transitionDef{"2", "Start", "To Do", "In Progress"},
 	)
-	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}); err != nil {
+	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMoved(t, w, "In Progress", "2")
@@ -140,7 +140,7 @@ func TestMoveIssueMatchesTargetNotTransitionName(t *testing.T) {
 func TestMoveIssueCaseInsensitive(t *testing.T) {
 	t.Parallel()
 	w := standardFlow(t, "to do")
-	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"IN PROGRESS", "done"}); err != nil {
+	if err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"IN PROGRESS", "done"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMoved(t, w, "Done", "11", "21")
@@ -149,7 +149,7 @@ func TestMoveIssueCaseInsensitive(t *testing.T) {
 func TestMoveIssueNoTransitionListsReachable(t *testing.T) {
 	t.Parallel()
 	w := standardFlow(t, "To Do")
-	err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress", "Shipped"})
+	err := w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"In Progress", "Shipped"}, nil)
 	const want = `jira: PROJ-1: no transition to status "Shipped"; reachable statuses: Done`
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
@@ -157,7 +157,7 @@ func TestMoveIssueNoTransitionListsReachable(t *testing.T) {
 	assertMoved(t, w, "In Progress", "11")
 
 	w = newWorkflow(t, "Done")
-	err = w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"To Do"})
+	err = w.client(t).MoveIssue(context.Background(), "PROJ-1", []string{"To Do"}, nil)
 	if err == nil || !strings.HasSuffix(err.Error(), "reachable statuses: none") {
 		t.Errorf("err = %v, want one ending in 'reachable statuses: none'", err)
 	}
