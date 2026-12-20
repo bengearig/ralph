@@ -1,10 +1,10 @@
 # Issue drift
 
-How ralph detects that a source issue's text has changed since it was last reviewed, from an on-demand command or a write-back pass, and the two ways a flagged drift is cleared.
+How ralph detects that a source issue's text has changed since it was last reviewed, from an on-demand command or a write-back pass. Equal text clears a flagged drift, and a flagged drift can also be cleared in the two ways that follow it: revising the brief through Receive, or accepting the difference.
 
 ```mermaid
 flowchart TD
-    C["Explicit on-demand command"] --> R["Read the issue's current title and body from the tracker"]
+    O["Explicit on-demand command"] --> R["Read the issue's current title and body from the tracker"]
     W["Write-back pass: the processor has read the issue while updating it"] --> H
     R --> U{"Tracker reachable?"}
     U -- "No, unreachable" --> E["Fail with a clear error and do not pass silently"]
@@ -13,7 +13,7 @@ flowchart TD
 
     Q -- Equal --> T1["Record the check time"]
     T1 --> F1{"Drift already flagged?"}
-    F1 -- Yes --> K["Leave the flag as it is"]
+    F1 -- Yes --> C["Clear the drift flag and note that it did"]
     F1 -- No --> N["No drift"]
 
     Q -- Different --> T2["Record the check time"]
@@ -24,7 +24,6 @@ flowchart TD
     K2 --> B
 
     B --> D["Flagged drift awaits the user's decision"]
-    K --> D
 
     D --> V["Revise the brief through Receive"]
     D --> A["Accept the difference"]

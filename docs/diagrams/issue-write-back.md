@@ -6,6 +6,7 @@ How a linked initiative's progress reaches its issue: the pull request cross-lin
 sequenceDiagram
     participant D as Delivery
     participant Y as ralph sync
+    participant G as Git (remote and local repository)
     participant A as Application services
     participant S as SQLite store
     participant P as Processor
@@ -20,10 +21,13 @@ sequenceDiagram
     A->>S: Insert domain events into the event outbox
     A->>S: Commit
 
-    Note over Y,H: Extension of ralph sync, which today only fast-forwards the local base branch
-    Y->>H: Ask about each recorded pull request
-    H-->>Y: Merged or not, and who merged it
-    Y->>A: Record each merge, whoever merged
+    Note over Y,G: ralph sync recognises merges from git and does not ask the pull request host
+    Y->>G: Fetch the base branch
+    G-->>Y: Updated base branch
+    Y->>G: Check each recorded milestone branch against the base branch
+    Note over Y,G: Merged by ancestry; a squash or rebase merge by task trailers or patch identity
+    G-->>Y: Merged or not
+    Y->>A: Record each merge found
     A->>S: Begin a transaction
     A->>S: Mark the milestone merged
     A->>S: Insert domain events into the event outbox in the same transaction
