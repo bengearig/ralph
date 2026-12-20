@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -51,14 +52,32 @@ func NewClient(tokenEnv string, timeout time.Duration, lookup func(string) (stri
 }
 
 func (c *Client) do(ctx context.Context, method, path string) ([]byte, error) {
+	data, _, err := c.send(ctx, method, path, nil)
+	return data, err
+}
+
+// send makes one request, with payload as its JSON body when it is not nil,
+// and returns the response body and headers.
+func (c *Client) send(ctx context.Context, method, path string, payload any) ([]byte, http.Header, error) {
+	var body io.Reader
+	if payload != nil {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return nil, nil, fmt.Errorf("github: %s %s: encode request: %w", method, path, err)
+		}
+		body = bytes.NewReader(encoded)
+	}
 	if c.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
-		return nil, fmt.Errorf("github: %s %s: %w", method, path, c.scrub(err))
+		return nil, nil, fmt.Errorf("github: %s %s: %w", method, path, c.scrub(err))
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -67,20 +86,20 @@ func (c *Client) do(ctx context.Context, method, path string) ([]byte, error) {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("github: %s %s: %w", method, path, c.scrub(err))
+		return nil, nil, fmt.Errorf("github: %s %s: %w", method, path, c.scrub(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody+1))
 	if err != nil {
-		return nil, fmt.Errorf("github: %s %s: read response: %w", method, path, c.scrub(err))
+		return nil, nil, fmt.Errorf("github: %s %s: read response: %w", method, path, c.scrub(err))
 	}
 	if len(data) > maxResponseBody {
-		return nil, fmt.Errorf("github: %s %s: response exceeds %d bytes", method, path, maxResponseBody)
+		return nil, nil, fmt.Errorf("github: %s %s: response exceeds %d bytes", method, path, maxResponseBody)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, c.apiError(method, path, resp.StatusCode, data)
+		return nil, nil, c.apiError(method, path, resp.StatusCode, data)
 	}
-	return data, nil
+	return data, resp.Header, nil
 }
 
 // scrub keeps the token out of an error.
@@ -98,10 +117,15 @@ func (c *Client) apiError(method, path string, status int, body []byte) error {
 	if msg != "" {
 		s += ": " + msg
 	}
-	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
+	write := method != http.MethodGet
+	switch {
+	case status == http.StatusGone:
+		s += "; issues are disabled for the repository"
+	case write && (status == http.StatusForbidden || status == http.StatusNotFound):
+		s += "; check that the token can write issues and comments in the repository (the Issues read and write permission, or the repo scope)"
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		s += "; check the token and that it can read issues in the repository"
-	case http.StatusNotFound:
+	case status == http.StatusNotFound:
 		s += "; check the reference, and that the token can see the repository"
 	}
 	return fmt.Errorf("%s", s)

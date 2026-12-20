@@ -4,7 +4,6 @@ package github
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -109,7 +108,7 @@ func (*Tracker) ParseRef(raw string) (issuetracker.Ref, error) {
 
 // Read fetches the issue. A pull request is refused.
 func (t *Tracker) Read(ctx context.Context, ref issuetracker.Ref) (issuetracker.Issue, error) {
-	path := fmt.Sprintf("/repos/%s/%s/issues/%d", url.PathEscape(ref.Namespace), url.PathEscape(ref.Repository), ref.Number)
+	path := issuePath(ref)
 	data, err := t.client.do(ctx, http.MethodGet, path)
 	if err != nil {
 		return issuetracker.Issue{}, err
@@ -141,10 +140,89 @@ func (t *Tracker) Read(ctx context.Context, ref issuetracker.Ref) (issuetracker.
 	return issue, nil
 }
 
-var errNotImplemented = errors.New("not implemented")
+const (
+	commentsPerPage  = 100
+	maxCommentPages  = 50
+	markerLinePrefix = "<!-- ralph:initiative:"
+	markerLineSuffix = " -->"
+)
 
-func (*Tracker) UpsertStatusComment(context.Context, issuetracker.Ref, string, string) error {
-	return errNotImplemented
+var nextLink = regexp.MustCompile(`<([^>]*)>\s*;[^,]*\brel="?next"?`)
+
+type comment struct {
+	ID   int64  `json:"id"`
+	Body string `json:"body"`
 }
 
-func (*Tracker) Close(context.Context, issuetracker.Ref) error { return errNotImplemented }
+func issuePath(ref issuetracker.Ref) string {
+	return fmt.Sprintf("/repos/%s/%s/issues/%d", url.PathEscape(ref.Namespace), url.PathEscape(ref.Repository), ref.Number)
+}
+
+// UpsertStatusComment writes body under a marker line naming marker, in the
+// first comment that has that line, or in a new comment.
+func (t *Tracker) UpsertStatusComment(ctx context.Context, ref issuetracker.Ref, marker, body string) error {
+	line := markerLinePrefix + marker + markerLineSuffix
+	text := line + "\n" + body
+	found, err := t.findComment(ctx, ref, line)
+	if err != nil {
+		return err
+	}
+	switch {
+	case found == nil:
+		_, _, err = t.client.send(ctx, http.MethodPost, issuePath(ref)+"/comments", map[string]string{"body": text})
+	case found.Body == text:
+		return nil
+	default:
+		path := fmt.Sprintf("/repos/%s/%s/issues/comments/%d", url.PathEscape(ref.Namespace), url.PathEscape(ref.Repository), found.ID)
+		_, _, err = t.client.send(ctx, http.MethodPatch, path, map[string]string{"body": text})
+	}
+	return err
+}
+
+func (t *Tracker) findComment(ctx context.Context, ref issuetracker.Ref, line string) (*comment, error) {
+	path := fmt.Sprintf("%s/comments?per_page=%d", issuePath(ref), commentsPerPage)
+	for page := 0; page < maxCommentPages; page++ {
+		data, header, err := t.client.send(ctx, http.MethodGet, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		var comments []comment
+		if err := json.Unmarshal(data, &comments); err != nil {
+			return nil, fmt.Errorf("github: GET %s: decode response: %w", path, err)
+		}
+		for i := range comments {
+			if strings.Contains(comments[i].Body, line) {
+				return &comments[i], nil
+			}
+		}
+		next, ok := nextPath(header)
+		if !ok {
+			return nil, nil
+		}
+		path = next
+	}
+	return nil, fmt.Errorf("github: %s has more than %d pages of comments; ralph's status comment was not searched for past them", ref, maxCommentPages)
+}
+
+// nextPath returns the request URI of the Link header's next page. Only the
+// path and query are kept, so the token goes to the configured host alone.
+func nextPath(header http.Header) (string, bool) {
+	for _, v := range header.Values("Link") {
+		m := nextLink.FindStringSubmatch(v)
+		if m == nil {
+			continue
+		}
+		u, err := url.Parse(m[1])
+		if err != nil || u.RequestURI() == "" {
+			return "", false
+		}
+		return u.RequestURI(), true
+	}
+	return "", false
+}
+
+// Close closes the issue as completed. Closing a closed issue succeeds.
+func (t *Tracker) Close(ctx context.Context, ref issuetracker.Ref) error {
+	_, _, err := t.client.send(ctx, http.MethodPatch, issuePath(ref), map[string]string{"state": "closed", "state_reason": "completed"})
+	return err
+}

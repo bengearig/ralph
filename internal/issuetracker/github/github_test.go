@@ -224,17 +224,6 @@ func TestTimeout(t *testing.T) {
 	}
 }
 
-func TestStubOperationsNotImplemented(t *testing.T) {
-	t.Parallel()
-	tr := &Tracker{}
-	if err := tr.UpsertStatusComment(context.Background(), ref12, "m", "b"); err == nil || err.Error() != "not implemented" {
-		t.Errorf("upsert err = %v", err)
-	}
-	if err := tr.Close(context.Background(), ref12); err == nil || err.Error() != "not implemented" {
-		t.Errorf("close err = %v", err)
-	}
-}
-
 func TestRegisteredAsGitHub(t *testing.T) {
 	t.Parallel()
 	var asked []string
