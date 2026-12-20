@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -16,6 +17,21 @@ var (
 	indexProgress = regexp.MustCompile(`(?m)^\[\d+/\d+\]$`)
 )
 
+func (e *planEnv) inboxLen() int {
+	e.t.Helper()
+	ctx := context.Background()
+	a, err := openApp(ctx, e.rt, globalFlags(e.t, e.rt))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	n, err := a.st.CountIndexQueue(ctx, a.project.Project.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
 func TestIndexCommand(t *testing.T) {
 	t.Parallel()
 	srv := newEmbedServer(t)
@@ -24,6 +40,9 @@ func TestIndexCommand(t *testing.T) {
 	e.mustRun("doc", "create", "Migrations", "--kind", "note", "--body", "how the sqlite migrations run")
 	e.mustRun("doc", "create", "Weather", "--kind", "note", "--body", "rain and sun")
 
+	if got := e.inboxLen(); got != 2 {
+		t.Errorf("inbox before index = %d, want the 2 written owners", got)
+	}
 	if _, err := e.run("index"); !errors.Is(err, embed.ErrUnavailable) {
 		t.Errorf("down: err = %v, want ErrUnavailable", err)
 	}
@@ -39,6 +58,9 @@ func TestIndexCommand(t *testing.T) {
 	}
 	if !indexProgress.MatchString(e.stderr()) {
 		t.Errorf("stderr = %q, want progress lines", e.stderr())
+	}
+	if got := e.inboxLen(); got != 0 {
+		t.Errorf("inbox after index = %d, want empty", got)
 	}
 
 	out = e.mustRun("index")

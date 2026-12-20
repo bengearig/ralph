@@ -2,11 +2,8 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"sync"
 
 	"github.com/bengearig/ralph/internal/domain"
-	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/store"
 )
@@ -55,25 +52,9 @@ func documentItem(d domain.Document) search.Item {
 	}
 }
 
-// embedQueue collects the owners chunked during one outermost operation.
-type embedQueue struct {
-	mu     sync.Mutex
-	owners []store.Owner
-}
-
-func (q *embedQueue) add(o store.Owner) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, have := range q.owners {
-		if have == o {
-			return
-		}
-	}
-	q.owners = append(q.owners, o)
-}
-
-// chunk replaces the item's chunks in the current transaction and queues the
-// owner for embedding once the outermost transaction commits.
+// chunk replaces the item's chunks in the current transaction, queues the
+// owner in the index inbox in the same transaction when some chunk still needs
+// an embedding. The processor does the embedding.
 func (s *Service) chunk(ctx context.Context, it search.Item) error {
 	if s.index == nil {
 		return nil
@@ -81,38 +62,32 @@ func (s *Service) chunk(ctx context.Context, it search.Item) error {
 	if _, err := s.index.Chunk(ctx, s.store, it); err != nil {
 		return err
 	}
-	s.embeds.add(it.Owner)
-	return nil
-}
-
-// embedQueued embeds each queued owner after the write has committed. A failure
-// never fails the write: it is logged and returned as a warning by owner.
-func (s *Service) embedQueued(ctx context.Context, q *embedQueue) map[store.Owner]string {
-	if s.index == nil {
-		return nil
-	}
-	warns := map[store.Owner]string{}
-	for _, o := range q.owners {
-		_, err := s.index.EmbedOwner(ctx, s.store, o)
-		if err == nil {
-			continue
+	if s.index.Embedder != nil {
+		pending, err := s.needsEmbedding(ctx, it.Owner)
+		if err != nil {
+			return err
 		}
-		s.log.Warn("embedding failed", "owner", domain.FormatID(o.Kind, o.ID), "err", err)
-		warns[o] = s.embedWarning(ctx, o, err)
-	}
-	return warns
-}
-
-func (s *Service) embedWarning(ctx context.Context, o store.Owner, cause error) string {
-	stale := 0
-	model := s.index.Model()
-	if chunks, err := s.store.OwnerChunks(ctx, o); err == nil {
-		for _, c := range chunks {
-			if c.Embedding == nil || c.Model != model {
-				stale++
+		if pending {
+			if err := s.store.EnqueueIndex(ctx, s.projectID, it.Owner, s.now()); err != nil {
+				return err
 			}
 		}
 	}
-	return fmt.Sprintf("saved, but %d chunk(s) could not be embedded; %s search will not find them until \"%s index\" succeeds: %v",
-		stale, names.Binary, names.Binary, cause)
+	return nil
+}
+
+// needsEmbedding reports whether any chunk of the owner lacks an embedding by
+// the index's model, which is false when the write left the chunks unchanged.
+func (s *Service) needsEmbedding(ctx context.Context, o store.Owner) (bool, error) {
+	chunks, err := s.store.OwnerChunks(ctx, o)
+	if err != nil {
+		return false, err
+	}
+	model := s.index.Model()
+	for _, c := range chunks {
+		if c.Embedding == nil || c.Model != model {
+			return true, nil
+		}
+	}
+	return false, nil
 }

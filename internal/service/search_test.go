@@ -16,6 +16,7 @@ func TestServiceSearch(t *testing.T) {
 	env := newIndexedService(t)
 	svc := env.svc
 	f := createAll(t, svc)
+	env.drain(t)
 	iid, _, _, did, _ := f.ids(t)
 
 	if _, err := svc.Search(ctx, SearchInput{Query: "  "}); !errors.Is(err, domain.ErrInvalid) {
@@ -97,6 +98,7 @@ func TestServiceSearchLimitAndIsolation(t *testing.T) {
 	env := newIndexedService(t)
 	env.svc.searchLimit = 1
 	createAll(t, env.svc)
+	env.drain(t)
 
 	view, err := env.svc.Search(ctx, SearchInput{Query: "index"})
 	if err != nil {

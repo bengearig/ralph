@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -53,7 +54,11 @@ func (s *Service) setInitiativeArchived(ctx context.Context, id int64, archive b
 		}
 		out = initiativeView(i)
 		out.PromotedDocuments = promoted
-		return nil
+		typ := event.InitiativeUnarchived
+		if archive {
+			typ = event.InitiativeArchived
+		}
+		return tx.record(ctx, typ, domain.KindInitiative, id, initiativeView(i), event.Change{})
 	})
 	return out, err
 }
@@ -146,7 +151,8 @@ func (s *Service) setDocumentArchived(ctx context.Context, id int64, archive boo
 		if err != nil {
 			return err
 		}
-		if archive == d.ArchivedAt.IsZero() {
+		changed := archive == d.ArchivedAt.IsZero()
+		if changed {
 			var at time.Time
 			if archive {
 				at = time.Now().UTC()
@@ -158,8 +164,14 @@ func (s *Service) setDocumentArchived(ctx context.Context, id int64, archive boo
 				return err
 			}
 		}
-		out, err = tx.documentViewOf(ctx, d)
-		return err
+		if out, err = tx.documentViewOf(ctx, d); err != nil || !changed {
+			return err
+		}
+		typ := event.DocumentUnarchived
+		if archive {
+			typ = event.DocumentArchived
+		}
+		return tx.record(ctx, typ, domain.KindDocument, id, out, event.Change{})
 	})
 	return out, err
 }

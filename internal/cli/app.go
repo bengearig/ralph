@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -15,6 +16,7 @@ import (
 	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -32,6 +34,7 @@ type app struct {
 	rt         Runtime
 	json       bool
 	watchClock watch.Clock
+	proc       *processor.Processor
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -112,30 +115,41 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if cfg.Embeddings.Provider == "ollama" {
 		embedder = ollama.FromConfig(cfg.Embeddings)
 	}
+	idx := &search.Index{
+		Embedder: embedder,
+		Chunker:  search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},
+		Timeout:  cfg.Embeddings.Timeout,
+		Log:      log,
+	}
 	svc, err := service.New(st, service.Options{
 		ProjectID:      project.Project.ID,
 		Log:            log,
 		StallThreshold: cfg.Loop.StallThreshold,
 		LoopGuard:      looplock.NewGuard(looplock.Path(projectDir)),
-		Index: &search.Index{
-			Embedder: embedder,
-			Chunker:  search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},
-			Timeout:  cfg.Embeddings.Timeout,
-			Log:      log,
-		},
-		SearchLimit: cfg.Search.Limit,
+		Index:          idx,
+		SearchLimit:    cfg.Search.Limit,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt}, nil
-}
-
-// warnIndex prints a write's index warning on standard error.
-func (a *app) warnIndex(warning string) {
-	if warning != "" {
-		_, _ = fmt.Fprintf(a.rt.Err, "warning: %s\n", warning)
+	var indexer processor.Indexer
+	if embedder != nil {
+		indexer = idx
 	}
+	// Later milestones register their event handlers in this list.
+	var handlers []processor.Handler
+	proc, err := processor.New(processor.Options{
+		Store:     st,
+		ProjectID: project.Project.ID,
+		Handlers:  handlers,
+		Indexer:   indexer,
+		Clock:     func() time.Time { return time.Now().UTC() },
+		Log:       log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, proc: proc}, nil
 }
 
 // Close releases the store.
@@ -148,5 +162,29 @@ func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *ap
 		return err
 	}
 	a.watchClock = b.watchClock
+	if a.cfg.Processor.Auto && cmd.Annotations[annotationSkipAuto] == "" {
+		a.autoProcess(cmd.Context())
+	}
 	return errors.Join(fn(cmd.Context(), a), a.Close())
+}
+
+// annotationSkipAuto marks a command that makes no automatic processing pass before it runs.
+const annotationSkipAuto = "ralph.skip_auto_process"
+
+// autoProcess makes one pass bounded by processor.auto_timeout; a failure only warns.
+func (a *app) autoProcess(ctx context.Context) {
+	timeout := a.cfg.Processor.AutoTimeout
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res, err := a.proc.Once(pctx, processor.PassOptions{})
+	switch {
+	case err == nil:
+	case errors.Is(pctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
+		a.warn(fmt.Sprintf("stopped processing queued work after %s; the rest stays queued", timeout))
+	default:
+		a.warn(fmt.Sprintf("processing queued work: %v", err))
+	}
+	if res.Failed > 0 {
+		a.warn(fmt.Sprintf("%d queued item(s) failed; run %q", res.Failed, names.Binary+" process status"))
+	}
 }

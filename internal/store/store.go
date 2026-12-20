@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 )
 
 var (
@@ -99,6 +100,30 @@ type ChunkFilter struct {
 	// ExcludeArchived drops chunks of archived initiatives and of their
 	// milestones, tasks and documents, and of archived documents.
 	ExcludeArchived bool
+}
+
+// IndexItem is one owner queued for embedding in the index inbox, with its
+// retry state.
+type IndexItem struct {
+	ID            int64
+	ProjectID     int64
+	Owner         Owner
+	QueuedAt      time.Time
+	Attempts      int
+	LastError     string
+	NextAttemptAt time.Time
+	ClaimedUntil  time.Time
+}
+
+// ClaimIndexOptions selects the index inbox rows to claim. A claim lasts Lease
+// from Now. A Limit of 0 means no limit. IgnoreWait also claims rows whose next
+// attempt is still in the future.
+type ClaimIndexOptions struct {
+	ProjectID  int64
+	Now        time.Time
+	Lease      time.Duration
+	Limit      int
+	IgnoreWait bool
 }
 
 // KeywordHit is a chunk found by keyword search. A higher Score is better.
@@ -287,6 +312,75 @@ type Store interface {
 	// ListImportLinks returns an import's links ordered by creation time,
 	// document ID, then relation. The result is never nil.
 	ListImportLinks(ctx context.Context, importID int64) ([]domain.ImportLink, error)
+
+	// AppendEvent stores the event in the project's outbox. It sets ID and, when
+	// zero, CreatedAt. An unknown type or a payload that is not valid JSON returns
+	// an error wrapping domain.ErrInvalid; a missing project returns ErrNotFound.
+	AppendEvent(ctx context.Context, e *event.Event) error
+	// ListEvents returns the project's events with an ID above afterID, oldest
+	// first. A limit of 0 means no limit. The result is never nil.
+	ListEvents(ctx context.Context, projectID, afterID int64, limit int) ([]event.Event, error)
+	// MaxEventID returns the highest event ID of the project, or 0 when it has none.
+	MaxEventID(ctx context.Context, projectID int64) (int64, error)
+	// ConsumerMark returns the last event ID the named consumer has processed in
+	// the project; found is false until a mark is set.
+	ConsumerMark(ctx context.Context, projectID int64, name string) (id int64, found bool, err error)
+	// SetConsumerMark records the last event ID the consumer has processed,
+	// replacing an earlier mark. A missing project returns ErrNotFound.
+	SetConsumerMark(ctx context.Context, projectID int64, name string, id int64) error
+	// CreateDeliveries stores one delivery per (event, consumer) pair and skips a
+	// pair that exists. A zero NextAttemptAt becomes the event's creation time. A
+	// missing event returns ErrNotFound and an empty consumer an error wrapping
+	// domain.ErrInvalid.
+	CreateDeliveries(ctx context.Context, ds []event.Delivery) error
+	// ClaimDeliveries atomically claims undelivered deliveries of the named
+	// consumers in the project whose claim is empty or expired and, unless
+	// IgnoreWait is set, whose next attempt is not after Now. It takes the oldest
+	// events first up to Limit, sets the claim to Now plus Lease, adds 1 to the
+	// attempts and returns them with their events. The result is never nil.
+	ClaimDeliveries(ctx context.Context, o event.ClaimOptions) ([]event.Delivery, error)
+	// CompleteDelivery marks the delivery delivered at the time and clears its
+	// claim. An unknown ID returns ErrNotFound.
+	CompleteDelivery(ctx context.Context, id int64, at time.Time) error
+	// FailDelivery stores the message, sets the next attempt and clears the
+	// claim. An unknown ID returns ErrNotFound.
+	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
+	// ListDeliveries returns the project's undelivered deliveries with their
+	// events, newest event first, only the failed ones when OnlyFailed is set,
+	// up to Limit. The result is never nil.
+	ListDeliveries(ctx context.Context, projectID int64, f event.DeliveryFilter) ([]event.Delivery, error)
+	// CountDeliveries counts the project's undelivered and failed deliveries.
+	CountDeliveries(ctx context.Context, projectID int64) (event.DeliveryCounts, error)
+
+	// EnqueueIndex queues the owner for embedding in the project's index inbox,
+	// due at the given time. An owner already queued keeps its attempts, error
+	// and next attempt. A missing project returns ErrNotFound and an owner that
+	// is not an initiative, milestone, task or document an error wrapping
+	// domain.ErrInvalid.
+	EnqueueIndex(ctx context.Context, projectID int64, owner Owner, at time.Time) error
+	// ClaimIndexItems atomically claims inbox rows of the project whose claim is
+	// empty or expired and, unless IgnoreWait is set, whose next attempt is not
+	// after Now. It takes the oldest rows first up to Limit, sets the claim to
+	// Now plus Lease, adds 1 to the attempts and returns them. The result is
+	// never nil.
+	ClaimIndexItems(ctx context.Context, o ClaimIndexOptions) ([]IndexItem, error)
+	// CompleteIndexItem deletes the inbox row. An unknown ID returns ErrNotFound.
+	CompleteIndexItem(ctx context.Context, id int64) error
+	// FailIndexItem stores the message, sets the next attempt and clears the
+	// claim, leaving the attempts as they are. An unknown ID returns ErrNotFound.
+	FailIndexItem(ctx context.Context, id int64, message string, next time.Time) error
+	// CompleteIndexOwner deletes the owner's inbox row; it is a no-op when the
+	// owner has none.
+	CompleteIndexOwner(ctx context.Context, owner Owner) error
+	// FailIndexOwner is FailIndexItem for the owner's row; it is a no-op when the
+	// owner has none.
+	FailIndexOwner(ctx context.Context, owner Owner, message string, next time.Time) error
+	// ListIndexItems returns the project's inbox rows, newest first, only the
+	// failed ones (attempts above 0 and a last error) when onlyFailed is set, up
+	// to limit, where 0 means no limit. The result is never nil.
+	ListIndexItems(ctx context.Context, projectID int64, onlyFailed bool, limit int) ([]IndexItem, error)
+	// CountIndexQueue counts the project's inbox rows, claimed or not.
+	CountIndexQueue(ctx context.Context, projectID int64) (int, error)
 
 	// GetMeta returns the metadata value, or ErrNotFound when the key is absent.
 	GetMeta(ctx context.Context, key string) (string, error)

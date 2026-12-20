@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,9 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/embed/fake"
+	"github.com/bengearig/ralph/internal/embed/ollama"
+	"github.com/bengearig/ralph/internal/processor"
+	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -55,15 +59,22 @@ func newEmbedServer(t *testing.T) *embedServer {
 	return s
 }
 
-// newEmbedEnv is an initialised project whose configuration holds embeddings.
+// newEmbedEnv is an initialised project whose configuration holds embeddings
+// and no automatic processing, so queued owners stay queued until a test runs a pass.
 func newEmbedEnv(t *testing.T, embeddings string) *planEnv {
+	t.Helper()
+	return newProjectEnv(t, "embeddings:\n"+embeddings+"processor:\n  auto: false\n")
+}
+
+// newProjectEnv is an initialised project with yaml as its project configuration.
+func newProjectEnv(t *testing.T, yaml string) *planEnv {
 	t.Helper()
 	e := newPlanEnv(t)
 	path := config.ProjectPath(e.rt.WorkDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("embeddings:\n"+embeddings), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -77,6 +88,31 @@ func newOllamaEnv(t *testing.T, baseURL string) *planEnv {
 func newKeywordEnv(t *testing.T) *planEnv {
 	t.Helper()
 	return newEmbedEnv(t, "  provider: none\n")
+}
+
+// process makes one processor pass over the project's index inbox, ignoring
+// waits, with the embedder its configuration names.
+func (e *planEnv) process() {
+	e.t.Helper()
+	ctx := context.Background()
+	a, err := openApp(ctx, e.rt, globalFlags(e.t, e.rt))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	cfg := a.cfg.Embeddings
+	idx := &search.Index{
+		Embedder: ollama.FromConfig(cfg),
+		Chunker:  search.Chunker{MaxChars: cfg.Chunk.MaxChars, OverlapChars: cfg.Chunk.OverlapChars},
+		Timeout:  cfg.Timeout,
+	}
+	p, err := processor.New(processor.Options{Store: a.st, ProjectID: a.project.Project.ID, Indexer: idx})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := p.Once(ctx, processor.PassOptions{RetryNow: true}); err != nil {
+		e.t.Fatalf("processor pass: %v", err)
+	}
 }
 
 func (e *planEnv) stderr() string { return e.errOut.String() }
@@ -99,6 +135,7 @@ func TestSearchVector(t *testing.T) {
 	e.mustRun("initiative", "create", "Beta")
 	e.mustRun("doc", "create", "Old migrations", "--kind", "note", "--initiative", "I-2", "--body", "sqlite migrations of the past")
 	e.mustRun("initiative", "archive", "I-2", "--promote", "none")
+	e.process()
 
 	t.Run("ranks by meaning", func(t *testing.T) {
 		out := e.mustRun("search", "migrations", "for", "sqlite")
@@ -200,10 +237,11 @@ func TestSearchErrors(t *testing.T) {
 	})
 
 	e.mustRun("doc", "create", "Migrations", "--kind", "note", "--body", "how the sqlite migrations run")
+	e.process()
 	srv.down.Store(true)
 	e.mustRun("doc", "create", "Later", "--kind", "note", "--body", "written while ollama was away")
-	if got := e.stderr(); !strings.Contains(got, "index") {
-		t.Errorf("write warning = %q, want it to mention index", got)
+	if got := e.stderr(); got != "" {
+		t.Errorf("write stderr = %q, want empty", got)
 	}
 
 	_, err := e.run("search", "migrations")
@@ -246,24 +284,44 @@ func TestSearchKeywordMode(t *testing.T) {
 	}
 }
 
-func TestWritesWarnWhenEmbedderDown(t *testing.T) {
+func TestSearchReportsQueuedAfterWrite(t *testing.T) {
 	t.Parallel()
 	srv := newEmbedServer(t)
-	srv.down.Store(true)
 	e := newOllamaEnv(t, srv.URL)
+	e.mustRun("doc", "create", "Migrations", "--kind", "note", "--body", "how the sqlite migrations run")
+	e.process()
 
-	out := e.mustRun("doc", "create", "Migrations", "--kind", "note", "--body", "how the sqlite migrations run")
-	if !strings.Contains(out, "Migrations") {
+	srv.down.Store(true)
+	out := e.mustRun("doc", "create", "Weather", "--kind", "note", "--body", "rain and sun")
+	if !strings.Contains(out, "Weather") {
 		t.Errorf("output = %q, want the document", out)
 	}
-	if got := e.stderr(); !strings.Contains(got, "index") {
-		t.Errorf("stderr = %q, want an index warning", got)
+	if got := e.stderr(); got != "" {
+		t.Errorf("write stderr = %q, want empty", got)
+	}
+	var v service.DocumentView
+	e.mustJSON(&v, "doc", "create", "Climate", "--kind", "note", "--body", "snow and wind")
+	if v.ID != "D-3" {
+		t.Errorf("view = %+v, want D-3", v)
 	}
 
-	var v service.DocumentView
-	e.mustJSON(&v, "doc", "create", "Weather", "--kind", "note", "--body", "rain and sun")
-	if v.ID != "D-2" || !strings.Contains(v.IndexWarning, "index") {
-		t.Errorf("view = %+v, want index_warning", v)
+	srv.down.Store(false)
+	var res service.SearchView
+	e.mustJSON(&res, "search", "weather")
+	if res.Pending == 0 || len(res.Warnings) == 0 || !strings.Contains(res.Warnings[0], "index") {
+		t.Errorf("search = %+v, want pending chunks and a warning", res)
+	}
+	if ids := hitIDs(res); slices.Contains(ids, "D-2") {
+		t.Errorf("hits = %v, want the queued document not found yet", ids)
+	}
+
+	e.process()
+	e.mustJSON(&res, "search", "weather")
+	if res.Pending != 0 || len(res.Warnings) != 0 {
+		t.Errorf("after a pass: search = %+v, want nothing pending", res)
+	}
+	if ids := hitIDs(res); !slices.Contains(ids, "D-2") {
+		t.Errorf("hits = %v, want D-2", ids)
 	}
 }
 

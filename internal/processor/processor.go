@@ -1,0 +1,381 @@
+// Package processor dispatches recorded events to consumers and delivers them
+// with retries.
+package processor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"time"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+const maxErrorLength = 2000
+
+const (
+	defaultLease   = 5 * time.Minute
+	defaultBatch   = 50
+	firstBackoff   = 30 * time.Second
+	maxBackoff     = time.Hour
+	backoffDoubles = 7
+)
+
+// Handler consumes events. An empty Types means every type.
+type Handler interface {
+	Name() string
+	Types() []event.Type
+	Handle(ctx context.Context, e event.Event) error
+}
+
+// Indexer embeds the chunks of one owner; *search.Index satisfies it.
+type Indexer interface {
+	EmbedOwner(ctx context.Context, st store.Store, owner store.Owner) (int, error)
+}
+
+// Options configures a Processor. Zero fields take their defaults.
+type Options struct {
+	Store     store.Store
+	ProjectID int64
+	Handlers  []Handler
+	Indexer   Indexer
+	Clock     func() time.Time
+	Log       *slog.Logger
+	Lease     time.Duration
+	Batch     int
+	Backoff   func(attempts int) time.Duration
+}
+
+// DefaultBackoff waits 30 seconds after the first failed attempt, doubling with
+// each further one up to one hour.
+func DefaultBackoff(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	if attempts > backoffDoubles {
+		return maxBackoff
+	}
+	return min(firstBackoff<<(attempts-1), maxBackoff)
+}
+
+// PassOptions tunes one pass. RetryNow delivers rows that are not yet due.
+type PassOptions struct {
+	RetryNow bool
+}
+
+// Result counts what a pass did.
+type Result struct {
+	Dispatched, Delivered, Failed int
+	// Embedded counts index inbox owners embedded; an owner whose embedding failed counts in Failed.
+	Embedded int
+}
+
+func (r Result) String() string {
+	return fmt.Sprintf("%d dispatched, %d delivered, %d failed", r.Dispatched, r.Delivered, r.Failed)
+}
+
+// Processor turns events into deliveries and hands them to handlers.
+type Processor struct {
+	st       store.Store
+	project  int64
+	handlers []Handler
+	indexer  Indexer
+	names    []string
+	clock    func() time.Time
+	log      *slog.Logger
+	lease    time.Duration
+	batch    int
+	backoff  func(attempts int) time.Duration
+	wait     func(ctx context.Context, d time.Duration) error
+}
+
+// New validates the options and returns a Processor.
+func New(o Options) (*Processor, error) {
+	if o.Store == nil {
+		return nil, fmt.Errorf("%w: processor needs a store", domain.ErrInvalid)
+	}
+	if o.ProjectID == 0 {
+		return nil, fmt.Errorf("%w: processor needs a project", domain.ErrInvalid)
+	}
+	seen := make(map[string]bool, len(o.Handlers))
+	names := make([]string, 0, len(o.Handlers))
+	for _, h := range o.Handlers {
+		if h == nil {
+			return nil, fmt.Errorf("%w: nil handler", domain.ErrInvalid)
+		}
+		name := h.Name()
+		if name == "" {
+			return nil, fmt.Errorf("%w: handler with an empty name", domain.ErrInvalid)
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("%w: duplicate handler name %q", domain.ErrInvalid, name)
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	p := &Processor{
+		st:       o.Store,
+		project:  o.ProjectID,
+		handlers: append([]Handler(nil), o.Handlers...),
+		indexer:  o.Indexer,
+		names:    names,
+		clock:    o.Clock,
+		log:      o.Log,
+		lease:    o.Lease,
+		batch:    o.Batch,
+		backoff:  o.Backoff,
+		wait:     sleepContext,
+	}
+	if p.clock == nil {
+		p.clock = func() time.Time { return time.Now().UTC() }
+	}
+	if p.log == nil {
+		p.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if p.lease <= 0 {
+		p.lease = defaultLease
+	}
+	if p.batch <= 0 {
+		p.batch = defaultBatch
+	}
+	if p.backoff == nil {
+		p.backoff = DefaultBackoff
+	}
+	return p, nil
+}
+
+// Once makes one pass: it dispatches new events, drains the index inbox, then
+// delivers what is due.
+func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
+	var res Result
+	for _, h := range p.handlers {
+		n, err := p.dispatch(ctx, h)
+		res.Dispatched += n
+		if err != nil {
+			return res, err
+		}
+	}
+	if err := p.drainIndex(ctx, o, &res); err != nil {
+		return res, err
+	}
+	if err := p.deliver(ctx, o, &res); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// Run makes a pass with o, reports it to onPass, waits interval and repeats
+// until ctx is done, then returns its error. Only the first pass uses o, so
+// RetryNow does not defeat the backoff of every later pass.
+func (p *Processor) Run(ctx context.Context, interval time.Duration, o PassOptions, onPass func(Result, error)) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		res, err := p.Once(ctx, o)
+		o = PassOptions{}
+		if cerr := ctx.Err(); cerr != nil && err != nil {
+			return cerr
+		}
+		if onPass != nil {
+			onPass(res, err)
+		}
+		if err := p.wait(ctx, interval); err != nil {
+			return err
+		}
+	}
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (p *Processor) dispatch(ctx context.Context, h Handler) (int, error) {
+	name, types := h.Name(), h.Types()
+	total := 0
+	for {
+		var created, listed int
+		err := p.st.InTx(ctx, func(tx store.Store) error {
+			created, listed = 0, 0
+			mark, found, err := tx.ConsumerMark(ctx, p.project, name)
+			if err != nil {
+				return err
+			}
+			if !found {
+				max, err := tx.MaxEventID(ctx, p.project)
+				if err != nil {
+					return err
+				}
+				return tx.SetConsumerMark(ctx, p.project, name, max)
+			}
+			events, err := tx.ListEvents(ctx, p.project, mark, p.batch)
+			if err != nil {
+				return err
+			}
+			listed = len(events)
+			if listed == 0 {
+				return nil
+			}
+			now := p.clock()
+			var ds []event.Delivery
+			for _, e := range events {
+				if event.Matches(types, e.Type) {
+					ds = append(ds, event.Delivery{EventID: e.ID, Consumer: name, NextAttemptAt: now})
+				}
+			}
+			if len(ds) > 0 {
+				if err := tx.CreateDeliveries(ctx, ds); err != nil {
+					return err
+				}
+			}
+			created = len(ds)
+			return tx.SetConsumerMark(ctx, p.project, name, events[listed-1].ID)
+		})
+		if err != nil {
+			return total, fmt.Errorf("dispatching to %s: %w", name, err)
+		}
+		total += created
+		if listed < p.batch {
+			return total, nil
+		}
+	}
+}
+
+func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) error {
+	if len(p.handlers) == 0 {
+		return nil
+	}
+	byName := make(map[string]Handler, len(p.handlers))
+	for _, h := range p.handlers {
+		byName[h.Name()] = h
+	}
+	for {
+		rows, err := p.st.ClaimDeliveries(ctx, event.ClaimOptions{
+			ProjectID:  p.project,
+			Consumers:  p.names,
+			Now:        p.clock(),
+			Lease:      p.lease,
+			Limit:      p.batch,
+			IgnoreWait: o.RetryNow,
+		})
+		if err != nil {
+			return fmt.Errorf("claiming deliveries: %w", err)
+		}
+		for _, d := range rows {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := p.deliverOne(ctx, byName[d.Consumer], d, res); err != nil {
+				return err
+			}
+		}
+		if len(rows) < p.batch {
+			return nil
+		}
+	}
+}
+
+func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) error {
+	if p.indexer == nil {
+		return nil
+	}
+	for {
+		items, err := p.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{
+			ProjectID:  p.project,
+			Now:        p.clock(),
+			Lease:      p.lease,
+			Limit:      p.batch,
+			IgnoreWait: o.RetryNow,
+		})
+		if err != nil {
+			return fmt.Errorf("claiming index items: %w", err)
+		}
+		for _, it := range items {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := p.indexOne(ctx, it, res); err != nil {
+				return err
+			}
+		}
+		if len(items) < p.batch {
+			return nil
+		}
+	}
+}
+
+func (p *Processor) indexOne(ctx context.Context, it store.IndexItem, res *Result) error {
+	_, ierr := p.embed(ctx, it.Owner)
+	if ierr == nil || errors.Is(ierr, store.ErrNotFound) {
+		if err := p.st.CompleteIndexItem(ctx, it.ID); err != nil {
+			return fmt.Errorf("completing index item %d: %w", it.ID, err)
+		}
+		if ierr == nil {
+			res.Embedded++
+		}
+		return nil
+	}
+	p.log.Warn("indexing failed", "owner", domain.FormatID(it.Owner.Kind, it.Owner.ID), "error", ierr)
+	next := p.clock().Add(p.backoff(it.Attempts))
+	if err := p.st.FailIndexItem(ctx, it.ID, truncate(ierr.Error(), maxErrorLength), next); err != nil {
+		return fmt.Errorf("recording failure of index item %d: %w", it.ID, err)
+	}
+	res.Failed++
+	return nil
+}
+
+func (p *Processor) embed(ctx context.Context, owner store.Owner) (n int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("indexer panicked: %v", r)
+		}
+	}()
+	return p.indexer.EmbedOwner(ctx, p.st, owner)
+}
+
+func (p *Processor) deliverOne(ctx context.Context, h Handler, d event.Delivery, res *Result) error {
+	herr := p.call(ctx, h, d.Event)
+	if herr == nil {
+		if err := p.st.CompleteDelivery(ctx, d.ID, p.clock()); err != nil {
+			return fmt.Errorf("completing delivery %d: %w", d.ID, err)
+		}
+		res.Delivered++
+		return nil
+	}
+	msg := truncate(herr.Error(), maxErrorLength)
+	p.log.Warn("event delivery failed", "consumer", d.Consumer, "event", d.EventID, "error", herr)
+	next := p.clock().Add(p.backoff(d.Attempts))
+	if err := p.st.FailDelivery(ctx, d.ID, msg, next); err != nil {
+		return fmt.Errorf("recording failure of delivery %d: %w", d.ID, err)
+	}
+	res.Failed++
+	return nil
+}
+
+func (p *Processor) call(ctx context.Context, h Handler, e event.Event) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("handler panicked: %v", r)
+		}
+	}()
+	return h.Handle(ctx, e)
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}

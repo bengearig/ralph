@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 )
 
 // RecordMilestoneGit replaces a milestone's recorded git state. Recorded
@@ -93,6 +94,10 @@ func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (Task
 			return fmt.Errorf("%w: only a DONE task can be reopened; %s is %s",
 				domain.ErrInvalid, domain.FormatID(domain.KindTask, id), t.Status)
 		}
+		before, err := tx.derivedStatus(ctx, t.MilestoneID)
+		if err != nil {
+			return err
+		}
 		t.Status = domain.StatusTodo
 		t.FailureCount = 0
 		t.BlockedReason = ""
@@ -106,8 +111,14 @@ func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (Task
 		if err := tx.store.AddTaskNote(ctx, &note); err != nil {
 			return err
 		}
-		view, err = tx.GetTask(ctx, id)
-		return err
+		if view, err = tx.GetTask(ctx, id); err != nil {
+			return err
+		}
+		change := event.Change{From: string(domain.StatusDone), To: string(domain.StatusTodo)}
+		if err := tx.record(ctx, event.TaskStatusChanged, domain.KindTask, id, view, change); err != nil {
+			return err
+		}
+		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
 	})
 	return view, err
 }

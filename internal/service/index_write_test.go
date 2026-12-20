@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
-	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -97,15 +96,7 @@ func TestWritesChunkAndEmbed(t *testing.T) {
 	env := newIndexedService(t)
 	f := createAll(t, env.svc)
 	iid, mid, tid, did, pid := f.ids(t)
-
-	for what, w := range map[string]string{
-		"initiative": f.initiative.IndexWarning, "milestone": f.milestone.IndexWarning, "task": f.task.IndexWarning,
-		"document": f.initDoc.IndexWarning, "project document": f.projectDoc.IndexWarning,
-	} {
-		if w != "" {
-			t.Errorf("%s IndexWarning = %q, want none", what, w)
-		}
-	}
+	env.drain(t)
 	requireEmbedded(t, "initiative", chunksOf(t, env.st, domain.KindInitiative, iid), iid)
 	requireEmbedded(t, "milestone", chunksOf(t, env.st, domain.KindMilestone, mid), iid)
 	taskChunks := chunksOf(t, env.st, domain.KindTask, tid)
@@ -133,6 +124,7 @@ func TestUpdatesRechunk(t *testing.T) {
 	mustCreate(t, err)
 	_, err = env.svc.UpdateDocument(ctx, did, DocumentPatch{Body: str("A body about rhinos")})
 	mustCreate(t, err)
+	env.drain(t)
 
 	for _, c := range []struct {
 		kind domain.Kind
@@ -177,6 +169,7 @@ func TestUnchangedChunksKeepEmbeddings(t *testing.T) {
 	body := strings.Join([]string{section("One", "alpha"), section("Two", "beta"), section("Three", "gamma")}, "\n\n")
 	d, err := env.svc.CreateDocument(ctx, DocumentInput{Kind: domain.DocDesign, Title: "Doc", Body: body})
 	mustCreate(t, err)
+	env.drain(t)
 	id := idOf(t, domain.KindDocument, d.ID)
 	before := chunksOf(t, env.st, domain.KindDocument, id)
 	if len(before) < 3 {
@@ -208,7 +201,7 @@ func TestUnchangedChunksKeepEmbeddings(t *testing.T) {
 	}
 }
 
-func TestEmbedFailureDoesNotFailWrite(t *testing.T) {
+func TestWriteSucceedsWhenEmbedderDown(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	env := newIndexedService(t)
@@ -217,34 +210,24 @@ func TestEmbedFailureDoesNotFailWrite(t *testing.T) {
 
 	f := createAll(t, env.svc)
 	iid, mid, tid, did, _ := f.ids(t)
-	ui, err := env.svc.UpdateInitiative(ctx, iid, InitiativePatch{Brief: str("changed brief")})
+	_, err := env.svc.UpdateInitiative(ctx, iid, InitiativePatch{Brief: str("changed brief")})
 	mustCreate(t, err)
-	um, err := env.svc.UpdateMilestone(ctx, mid, MilestonePatch{Description: str("changed description")})
+	_, err = env.svc.UpdateMilestone(ctx, mid, MilestonePatch{Description: str("changed description")})
 	mustCreate(t, err)
-	ut, err := env.svc.UpdateTask(ctx, tid, TaskPatch{Description: str("changed description")})
+	_, err = env.svc.UpdateTask(ctx, tid, TaskPatch{Description: str("changed description")})
 	mustCreate(t, err)
-	ud, err := env.svc.UpdateDocument(ctx, did, DocumentPatch{Body: str("changed body")})
-	mustCreate(t, err)
-	pd, err := env.svc.PromoteDocument(ctx, did, "")
-	mustCreate(t, err)
-	rd, err := env.svc.ReturnDocument(ctx, did, "")
+	_, err = env.svc.UpdateDocument(ctx, did, DocumentPatch{Body: str("changed body")})
 	mustCreate(t, err)
 
-	warnings := map[string]string{
-		"CreateInitiative": f.initiative.IndexWarning, "CreateMilestone": f.milestone.IndexWarning,
-		"CreateTask": f.task.IndexWarning, "CreateDocument": f.initDoc.IndexWarning,
-		"UpdateInitiative": ui.IndexWarning, "UpdateMilestone": um.IndexWarning, "UpdateTask": ut.IndexWarning,
-		"UpdateDocument": ud.IndexWarning, "PromoteDocument": pd.IndexWarning, "ReturnDocument": rd.IndexWarning,
+	if got := env.fake.Calls(); got != 0 {
+		t.Errorf("embedder calls during the writes = %d, want 0", got)
 	}
-	for op, w := range warnings {
-		for _, want := range []string{"could not be embedded", names.Binary, "index", errEmbed.Error()} {
-			if !strings.Contains(w, want) {
-				t.Errorf("%s IndexWarning = %q, want it to contain %q", op, w, want)
-			}
-		}
+	if strings.Contains(env.log.String(), "embedding failed") {
+		t.Errorf("a write logged an embedding failure:\n%s", env.log.String())
 	}
-	if got := strings.Count(env.log.String(), "embedding failed"); got < len(warnings) {
-		t.Errorf("logged %d warnings, want at least %d:\n%s", got, len(warnings), env.log.String())
+	owners := map[store.Owner]bool{}
+	for _, it := range queuedItems(t, env) {
+		owners[it.Owner] = true
 	}
 	for _, c := range []struct {
 		kind domain.Kind
@@ -256,18 +239,20 @@ func TestEmbedFailureDoesNotFailWrite(t *testing.T) {
 		}
 		for _, ch := range cs {
 			if ch.Embedding != nil {
-				t.Errorf("%s chunk %d is embedded despite the failure", c.kind, ch.Seq)
+				t.Errorf("%s chunk %d is embedded", c.kind, ch.Seq)
 			}
+		}
+		if !owners[store.Owner{Kind: c.kind, ID: c.id}] {
+			t.Errorf("%s is not queued in the inbox", c.kind)
 		}
 	}
 
-	env.fake.FailWith(nil)
-	ok, err := env.svc.UpdateInitiative(ctx, iid, InitiativePatch{Brief: str("embedded again")})
-	mustCreate(t, err)
-	raw, err := json.Marshal(ok)
-	mustCreate(t, err)
-	if strings.Contains(string(raw), "index_warning") {
-		t.Errorf("view JSON %s has an index_warning key without a warning", raw)
+	for _, v := range []any{f.initiative, f.milestone, f.task, f.initDoc} {
+		raw, err := json.Marshal(v)
+		mustCreate(t, err)
+		if strings.Contains(string(raw), "warning") {
+			t.Errorf("view JSON %s carries a warning", raw)
+		}
 	}
 }
 
@@ -326,66 +311,51 @@ func TestPromoteReturnReindex(t *testing.T) {
 	f := createAll(t, env.svc)
 	iid, _, _, did, _ := f.ids(t)
 
+	env.drain(t)
 	if _, err := env.svc.PromoteDocument(ctx, did, ""); err != nil {
 		t.Fatal(err)
 	}
+	env.drain(t)
 	requireEmbedded(t, "promoted document", chunksOf(t, env.st, domain.KindDocument, did), 0)
 	if _, err := env.svc.ReturnDocument(ctx, did, ""); err != nil {
 		t.Fatal(err)
 	}
+	env.drain(t)
 	requireEmbedded(t, "returned document", chunksOf(t, env.st, domain.KindDocument, did), iid)
 }
 
-func TestArchiveEmbedsPromotedOnce(t *testing.T) {
+func TestArchiveKeepsEmbeddingsOfPromotedDocuments(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	run := func(t *testing.T, failEmbed bool) {
-		env := newIndexedService(t)
-		ini, err := env.svc.CreateInitiative(ctx, InitiativeInput{Title: "Archive me"})
+	env := newIndexedService(t)
+	ini, err := env.svc.CreateInitiative(ctx, InitiativeInput{Title: "Archive me"})
+	mustCreate(t, err)
+	iid := idOf(t, domain.KindInitiative, ini.ID)
+	var docs []int64
+	for _, title := range []string{"First", "Second"} {
+		d, err := env.svc.CreateDocument(ctx, DocumentInput{InitiativeID: iid, Kind: domain.DocDesign, Title: title, Body: title + " body"})
 		mustCreate(t, err)
-		iid := idOf(t, domain.KindInitiative, ini.ID)
-		env.fake.FailWith(errEmbed)
-		var docs []int64
-		for _, title := range []string{"First", "Second"} {
-			d, err := env.svc.CreateDocument(ctx, DocumentInput{InitiativeID: iid, Kind: domain.DocDesign, Title: title, Body: title + " body"})
-			mustCreate(t, err)
-			docs = append(docs, idOf(t, domain.KindDocument, d.ID))
-		}
-		if !failEmbed {
-			env.fake.FailWith(nil)
-		}
-		calls := env.fake.Calls()
-
-		view, err := env.svc.ArchiveInitiative(ctx, iid, DocumentChoice{All: true})
-		if err != nil {
-			t.Fatalf("ArchiveInitiative: %v", err)
-		}
-		if view.ArchivedAt == "" || len(view.PromotedDocuments) != len(docs) {
-			t.Fatalf("view = %+v, want archived with %d promoted documents", view, len(docs))
-		}
-		i, err := env.st.GetInitiative(ctx, iid)
-		mustCreate(t, err)
-		if i.ArchivedAt.IsZero() {
-			t.Error("the initiative is not archived")
-		}
-		if got := env.fake.Calls() - calls; got != len(docs) {
-			t.Errorf("Embed calls during archive = %d, want %d", got, len(docs))
-		}
-		for _, id := range docs {
-			cs := chunksOf(t, env.st, domain.KindDocument, id)
-			if failEmbed {
-				for _, c := range cs {
-					if c.Embedding != nil {
-						t.Errorf("document %d chunk is embedded despite the failure", id)
-					}
-				}
-				continue
-			}
-			requireEmbedded(t, "promoted document", cs, 0)
-		}
+		docs = append(docs, idOf(t, domain.KindDocument, d.ID))
 	}
-	t.Run("embeds", func(t *testing.T) { t.Parallel(); run(t, false) })
-	t.Run("embed failure keeps archive", func(t *testing.T) { t.Parallel(); run(t, true) })
+	env.drain(t)
+	calls := env.fake.Calls()
+
+	view, err := env.svc.ArchiveInitiative(ctx, iid, DocumentChoice{All: true})
+	if err != nil {
+		t.Fatalf("ArchiveInitiative: %v", err)
+	}
+	if view.ArchivedAt == "" || len(view.PromotedDocuments) != len(docs) {
+		t.Fatalf("view = %+v, want archived with %d promoted documents", view, len(docs))
+	}
+	if got := env.fake.Calls() - calls; got != 0 {
+		t.Errorf("Embed calls during archive = %d, want 0", got)
+	}
+	for _, id := range docs {
+		requireEmbedded(t, "promoted document", chunksOf(t, env.st, domain.KindDocument, id), 0)
+	}
+	if got := queueLen(t, env); got != 0 {
+		t.Errorf("queue after archive = %d, want 0 for unchanged chunks", got)
+	}
 }
 
 func TestNilIndex(t *testing.T) {
@@ -395,11 +365,6 @@ func TestNilIndex(t *testing.T) {
 	svc := newService(t, st, mustProject(t, st))
 	f := createAll(t, svc)
 	iid, mid, tid, did, pid := f.ids(t)
-	for _, w := range []string{f.initiative.IndexWarning, f.milestone.IndexWarning, f.task.IndexWarning, f.initDoc.IndexWarning} {
-		if w != "" {
-			t.Errorf("IndexWarning = %q, want none", w)
-		}
-	}
 	body := "new"
 	if _, err := svc.UpdateDocument(ctx, did, DocumentPatch{Body: &body}); err != nil {
 		t.Fatal(err)

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
-	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/event"
 )
 
 // ImportTaskInput is the input of ImportTask. Position 0 places the task last
@@ -44,8 +44,7 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 		return TaskView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
 	}
 	var view TaskView
-	var owner store.Owner
-	warns, err := s.inTx(ctx, func(tx *Service) error {
+	err := s.InTx(ctx, func(tx *Service) error {
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 			return err
 		}
@@ -70,6 +69,10 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 		if in.Status == domain.StatusBlocked {
 			t.BlockedReason = in.Reason
 		}
+		before, err := tx.derivedStatus(ctx, in.MilestoneID)
+		if err != nil {
+			return err
+		}
 		if err := tx.store.CreateTask(ctx, &t); err != nil {
 			return err
 		}
@@ -82,14 +85,15 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 			return err
 		}
 		it := taskItem(t, ms.InitiativeID)
-		owner = it.Owner
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
 		view = taskView(t, []domain.TaskNote{n}, false)
-		return nil
+		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
+			return err
+		}
+		return tx.recordMilestoneStatus(ctx, in.MilestoneID, before)
 	})
-	view.IndexWarning = warns[owner]
 	return view, err
 }
 

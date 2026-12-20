@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/store"
 )
@@ -41,7 +42,21 @@ func (s *Service) Reindex(ctx context.Context, rebuild bool, progress func(done,
 	rep.Mode = search.ModeVector
 	bf, err := s.index.Backfill(ctx, s.store, s.projectID, reindexBatch, progress)
 	rep.Embedded, rep.Remaining = bf.Embedded, bf.Remaining
-	return rep, err
+	if err != nil {
+		return rep, err
+	}
+	return rep, s.drainInbox(ctx)
+}
+
+// drainInbox runs one processor pass over the index inbox, ignoring waits, so
+// no row remains for an owner the backfill has fully embedded.
+func (s *Service) drainInbox(ctx context.Context) error {
+	p, err := processor.New(processor.Options{Store: s.store, ProjectID: s.projectID, Indexer: s.index, Clock: s.now})
+	if err != nil {
+		return err
+	}
+	_, err = p.Once(ctx, processor.PassOptions{RetryNow: true})
+	return err
 }
 
 func (s *Service) rechunkAll(ctx context.Context) (int, error) {

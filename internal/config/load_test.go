@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    path: \"\"\nui:\n    progress: auto\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    path: \"\"\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -704,6 +704,46 @@ func TestTemplateListsUISection(t *testing.T) {
 	for _, want := range []string{"\n# ui:\n", "\n#   progress: auto\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("template lacks %q", want)
+		}
+	}
+}
+
+func TestProcessorSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ProjectFile = writeFile(t, t.TempDir(), "project.yaml", file)
+		}
+		return Load(src)
+	}
+	l, err := load(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := l.Config.Processor; p.Interval != 5*time.Second || !p.Auto || p.AutoTimeout != 5*time.Second {
+		t.Errorf("defaults = %+v", p)
+	}
+
+	l, err = load(t, "processor:\n  interval: 1m\n  auto: false\n  auto_timeout: 9s\n")
+	if p := l.Config.Processor; err != nil || p.Interval != time.Minute || p.Auto || p.AutoTimeout != 9*time.Second {
+		t.Errorf("file = %+v, %v", p, err)
+	}
+
+	l, err = load(t, "processor:\n  auto_timeout: 9s\n", "RALPH_PROCESSOR__AUTO_TIMEOUT=2s", "RALPH_PROCESSOR__INTERVAL=7s", "RALPH_PROCESSOR__AUTO=false")
+	if p := l.Config.Processor; err != nil || p.AutoTimeout != 2*time.Second || p.Interval != 7*time.Second || p.Auto {
+		t.Errorf("environment = %+v, %v", p, err)
+	}
+
+	for name, tc := range map[string]struct{ file, key string }{
+		"zero interval":    {"processor:\n  interval: 0s\n", "processor.interval"},
+		"negative timeout": {"processor:\n  auto_timeout: -1s\n", "processor.auto_timeout"},
+		"zero timeout":     {"processor:\n  auto_timeout: 0s\n", "processor.auto_timeout"},
+		"unknown key":      {"processor:\n  speed: fast\n", "speed"},
+	} {
+		if _, err := load(t, tc.file); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s: err = %v, want mention of %s", name, err, tc.key)
 		}
 	}
 }
