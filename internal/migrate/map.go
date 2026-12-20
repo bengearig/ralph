@@ -36,9 +36,9 @@ type Mapping struct {
 
 // Warning reports something that does not stop the migration.
 type Warning struct {
-	Table   string
-	ID      int64
-	Message string
+	Table   string `json:"table"`
+	ID      int64  `json:"id"`
+	Message string `json:"message"`
 }
 
 type mapper struct {

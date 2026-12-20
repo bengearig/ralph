@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -44,4 +46,28 @@ type ImportLinkRow struct {
 // creates no chunks. It is optional: the Store interface does not include it.
 type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
+}
+
+// RestoreTargetError returns the error RestorePlan gives when the project
+// already holds the given numbers of initiatives, documents and imports, or nil
+// when all are zero.
+func RestoreTargetError(initiatives, documents, imports int) error {
+	var found []string
+	for _, c := range []struct {
+		n    int
+		noun string
+	}{{initiatives, "initiative"}, {documents, "document"}, {imports, "import"}} {
+		if c.n == 0 {
+			continue
+		}
+		noun := c.noun
+		if c.n != 1 {
+			noun += "s"
+		}
+		found = append(found, fmt.Sprintf("%d %s", c.n, noun))
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	return fmt.Errorf("restoring plan: target project already holds %s: %w", strings.Join(found, ", "), ErrConflict)
 }

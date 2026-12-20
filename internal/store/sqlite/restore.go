@@ -53,24 +53,7 @@ func (s *Store) requireEmptyProject(ctx context.Context, projectID int64) error 
 			(SELECT COUNT(*) FROM imports WHERE project_id = ?1)`, projectID).Scan(&initiatives, &documents, &imports); err != nil {
 		return fmt.Errorf("%s: checking the project is empty: %w", what, err)
 	}
-	var found []string
-	for _, c := range []struct {
-		n    int
-		noun string
-	}{{initiatives, "initiative"}, {documents, "document"}, {imports, "import"}} {
-		if c.n == 0 {
-			continue
-		}
-		noun := c.noun
-		if c.n != 1 {
-			noun += "s"
-		}
-		found = append(found, fmt.Sprintf("%d %s", c.n, noun))
-	}
-	if len(found) > 0 {
-		return fmt.Errorf("%s: target project already holds %s: %w", what, strings.Join(found, ", "), store.ErrConflict)
-	}
-	return nil
+	return store.RestoreTargetError(initiatives, documents, imports)
 }
 
 func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) error {
