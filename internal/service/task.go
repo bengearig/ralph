@@ -87,6 +87,70 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 	return view, err
 }
 
+// OneOffInput is the input of CreateOneOff. A description and acceptance
+// criteria both given create the task TODO; both blank create it PROPOSED.
+type OneOffInput struct {
+	Title, Description, AcceptanceCriteria string
+}
+
+// CreateOneOff creates a task with the implicit initiative and milestone that
+// hold it, in one transaction. It returns an error wrapping domain.ErrInvalid
+// for a blank title or for exactly one of description and acceptance criteria.
+func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, error) {
+	if err := domain.RequireText("title", in.Title); err != nil {
+		return TaskView{}, err
+	}
+	title := strings.TrimSpace(in.Title)
+	desc := strings.TrimSpace(in.Description)
+	criteria := strings.TrimSpace(in.AcceptanceCriteria)
+	if (desc == "") != (criteria == "") {
+		return TaskView{}, fmt.Errorf("%w: a one-off needs both a description and acceptance criteria, or neither", domain.ErrInvalid)
+	}
+	t := domain.Task{
+		Title:              title,
+		Description:        desc,
+		AcceptanceCriteria: criteria,
+		Status:             domain.StatusProposed,
+		Position:           1,
+	}
+	if desc != "" {
+		probe := t
+		if err := probe.CheckTransition(domain.StatusTodo, ""); err != nil {
+			return TaskView{}, err
+		}
+		t.Status = domain.StatusTodo
+	}
+	var view TaskView
+	err := s.InTx(ctx, func(tx *Service) error {
+		i := domain.Initiative{ProjectID: tx.projectID, Title: title, Brief: desc, Implicit: true}
+		err := createWithSlug("", title, "initiative", func(slug string) error {
+			i.Slug = slug
+			return tx.store.CreateInitiative(ctx, &i)
+		})
+		if err != nil {
+			return err
+		}
+		m := domain.Milestone{InitiativeID: i.ID, Title: title, Position: 1}
+		err = createWithSlug("", title, "milestone", func(slug string) error {
+			m.Slug = slug
+			return tx.store.CreateMilestone(ctx, &m)
+		})
+		if err != nil {
+			return err
+		}
+		t.MilestoneID = m.ID
+		if err := tx.store.CreateTask(ctx, &t); err != nil {
+			return err
+		}
+		if err := tx.chunk(ctx, taskItem(t, i.ID)); err != nil {
+			return err
+		}
+		view = taskView(t, nil, false, true)
+		return tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{})
+	})
+	return view, err
+}
+
 // GetTask returns the task with its notes, oldest first, or store.ErrNotFound
 // when it is not in the service's project.
 func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {

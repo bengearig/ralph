@@ -87,14 +87,17 @@ func (s *Service) deleteRow(ctx context.Context, kind domain.Kind, id int64) err
 	if err != nil {
 		return err
 	}
-	var milestoneID int64
+	var milestoneID, oneOffInitiative int64
 	var before string
 	if kind == domain.KindTask {
-		t, _, _, err := s.ownTask(ctx, id)
+		t, _, parent, err := s.ownTask(ctx, id)
 		if err != nil {
 			return err
 		}
 		milestoneID = t.MilestoneID
+		if parent.Implicit {
+			oneOffInitiative = parent.ID
+		}
 		if before, err = s.derivedStatus(ctx, milestoneID); err != nil {
 			return err
 		}
@@ -118,6 +121,9 @@ func (s *Service) deleteRow(ctx context.Context, kind domain.Kind, id int64) err
 		if err := s.record(ctx, g.typ, g.kind, g.id, g.resource, event.Change{}); err != nil {
 			return err
 		}
+	}
+	if oneOffInitiative != 0 {
+		return s.store.DeleteInitiative(ctx, oneOffInitiative)
 	}
 	if milestoneID != 0 {
 		return s.recordMilestoneStatus(ctx, milestoneID, before)
