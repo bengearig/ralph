@@ -4,6 +4,7 @@ package writeback
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -68,6 +69,7 @@ func (n *Notifier) Types() []event.Type {
 		event.MilestoneStatusChanged, event.MilestoneMerged,
 		event.PullRequestRecorded, event.PullRequestCleared,
 		event.TaskCreated, event.TaskStatusChanged, event.TaskDeleted,
+		event.TaskUpdated, event.TaskMerged,
 	}
 }
 
@@ -76,6 +78,15 @@ func (n *Notifier) Types() []event.Type {
 // completes all the work sourced from it. It never applies the event's payload, so repeated and out-of-order
 // events are harmless.
 func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
+	if e.Type == event.TaskUpdated {
+		oneOff, err := isOneOff(e)
+		switch {
+		case err != nil:
+			return err
+		case !oneOff:
+			return nil
+		}
+	}
 	id, ok, err := n.Source.InitiativeOf(ctx, e)
 	switch {
 	case err != nil:
@@ -92,6 +103,9 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		return fmt.Errorf("get %s: %w", name, err)
 	case !in.ArchivedAt.IsZero():
 		return nil
+	}
+	if in.Implicit && e.Type.Kind() == domain.KindTask {
+		name = domain.FormatID(domain.KindTask, e.ResourceID)
 	}
 	src, ok, err := n.Source.GetSource(ctx, id)
 	switch {
@@ -138,4 +152,19 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		return fmt.Errorf("close %s: %w", ref, err)
 	}
 	return nil
+}
+
+// isOneOff reports whether a task event's resource view is a one-off's.
+func isOneOff(e event.Event) (bool, error) {
+	p, err := event.DecodePayload(e.Version, e.Payload)
+	if err != nil {
+		return false, fmt.Errorf("read %s payload of event %d: %w", e.Type, e.ID, err)
+	}
+	var r struct {
+		OneOff bool `json:"one_off"`
+	}
+	if err := json.Unmarshal(p.Resource, &r); err != nil {
+		return false, fmt.Errorf("read %s resource of event %d: %w", e.Type, e.ID, err)
+	}
+	return r.OneOff, nil
 }
