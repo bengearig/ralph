@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -13,6 +14,9 @@ func TestExportRebuildExportIsStable(t *testing.T) {
 	t.Parallel()
 	f, dir := exported(t)
 	g := newTarget(t)
+	// YAML must quote it, and no generated identifier can equal it.
+	const own = "100"
+	must(g.st.SetMetaIfAbsent(t.Context(), store.StoreIDMetaKey, own))
 	g.mustRebuild(t, dir)
 
 	// Force, since the base the rebuild saved makes an empty directory look like removed files.
@@ -20,12 +24,10 @@ func TestExportRebuildExportIsStable(t *testing.T) {
 	must(Export(t.Context(), g.st, g.projectID, again, ExportOptions{Force: true}))
 
 	want, got := snapshot(t, dir), snapshot(t, again)
-	own := must(store.StoreID(t.Context(), g.st))
-	sourceIDs, ownIDs := "ids/"+f.storeID+".md", "ids/"+own+".md"
-	if own == f.storeID {
-		t.Fatal("the rebuilt clone shares the source's store identifier")
-	}
-	want[ownIDs] = strings.Replace(want[sourceIDs], f.storeID, own, 1)
+	sourceIDs := "ids/" + f.storeID + ".md"
+	ids := must(planfile.Decode(planfile.KindIDs, []byte(want[sourceIDs]))).(planfile.IDFile)
+	ids.Store = own
+	want["ids/"+own+".md"] = string(must(planfile.Encode(ids)))
 	delete(want, sourceIDs)
 	for path, data := range want {
 		if got[path] != data {
