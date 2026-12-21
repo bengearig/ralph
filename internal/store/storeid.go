@@ -13,6 +13,7 @@ const StoreIDMetaKey = "store_id"
 const (
 	storeIDAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
 	storeIDLength   = 3
+	storeIDAttempts = 100
 )
 
 // GenerateStoreID returns a random identifier, each character drawn uniformly
@@ -53,6 +54,13 @@ func StoreID(ctx context.Context, st Store) (string, error) {
 // there is none. The result is not cached: the call may run inside a
 // transaction that rolls back.
 func EnsureStoreID(ctx context.Context, st Store) (string, error) {
+	return EnsureFreeStoreID(ctx, st, nil, nil)
+}
+
+// EnsureFreeStoreID is EnsureStoreID with a new identifier that is not in
+// taken. A stored one is returned even when taken, since it may already be in
+// use. A nil generate means GenerateStoreID.
+func EnsureFreeStoreID(ctx context.Context, st Store, generate func() (string, error), taken map[string]bool) (string, error) {
 	id, err := st.GetMeta(ctx, StoreIDMetaKey)
 	if err == nil {
 		return id, nil
@@ -60,9 +68,17 @@ func EnsureStoreID(ctx context.Context, st Store) (string, error) {
 	if !errors.Is(err, ErrNotFound) {
 		return "", err
 	}
-	gen, err := GenerateStoreID()
-	if err != nil {
-		return "", err
+	if generate == nil {
+		generate = GenerateStoreID
 	}
-	return st.SetMetaIfAbsent(ctx, StoreIDMetaKey, gen)
+	for range storeIDAttempts {
+		gen, err := generate()
+		if err != nil {
+			return "", err
+		}
+		if !taken[gen] {
+			return st.SetMetaIfAbsent(ctx, StoreIDMetaKey, gen)
+		}
+	}
+	return "", fmt.Errorf("no free store identifier found in %d attempts", storeIDAttempts)
 }

@@ -570,6 +570,41 @@ func TestRebuildSavesSyncBase(t *testing.T) {
 	}
 }
 
+func TestRebuildAvoidsTheSourcesStoreID(t *testing.T) {
+	t.Parallel()
+	f, dir := exported(t)
+	sourceIDs := "ids/" + f.storeID + ".md"
+	before := readFile(t, dir, sourceIDs)
+	g := newTarget(t)
+	// No generated identifier can equal it.
+	const free = "100"
+	calls := 0
+	generate := generator(&calls, f.storeID, free)
+
+	r, err := g.rebuild(t.Context(), dir, RebuildOptions{DryRun: true, GenerateStoreID: generate})
+	ok(t, err)
+	if !r.OK || calls != 0 {
+		t.Fatalf("dry run: report = %+v, generator calls = %d", r, calls)
+	}
+	r, err = g.rebuild(t.Context(), dir, RebuildOptions{GenerateStoreID: generate})
+	ok(t, err)
+	if !r.OK {
+		t.Fatalf("differences = %v", r.Differences)
+	}
+	if own := must(store.StoreID(t.Context(), g.st)); own != free || calls != 2 {
+		t.Errorf("store identifier = %q after %d calls, want %q after 2", own, calls, free)
+	}
+
+	e := must(Export(t.Context(), g.st, g.projectID, dir, ExportOptions{}))
+	if e.Refused || !slices.Equal(e.Added.Keys[planfile.KindIDs], []string{free}) {
+		t.Errorf("export after rebuild = %+v", e)
+	}
+	readFile(t, dir, "ids/"+free+".md")
+	if readFile(t, dir, sourceIDs) != before {
+		t.Error("the source's ID file changed")
+	}
+}
+
 func TestRebuildDryRunWritesNothing(t *testing.T) {
 	t.Parallel()
 	_, dir := exported(t)
