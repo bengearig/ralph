@@ -304,3 +304,50 @@ func TestExportBaseSaveFailureMessage(t *testing.T) {
 		t.Errorf("%d files written", len(got))
 	}
 }
+
+// generator returns each identifier in turn and counts the calls.
+func generator(calls *int, ids ...string) func() (string, error) {
+	return func() (string, error) {
+		if *calls >= len(ids) {
+			return "", errors.New("generator exhausted")
+		}
+		*calls++
+		return ids[*calls-1], nil
+	}
+}
+
+func TestExportAvoidsAnotherClonesStoreID(t *testing.T) {
+	t.Parallel()
+	const other, free = "abc", "xyz"
+	for _, tc := range []struct {
+		name   string
+		dryRun bool
+	}{{"export", false}, {"dry run", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := newTarget(t)
+			dir := filepath.Join(t.TempDir(), "plan")
+			must(planfile.WriteDir(dir, []planfile.File{must(planfile.NewFile(planfile.IDFile{Store: other}))}))
+			before := snapshot(t, dir)
+
+			calls := 0
+			r, err := Export(t.Context(), g.st, g.projectID, dir,
+				ExportOptions{DryRun: tc.dryRun, GenerateStoreID: generator(&calls, other, free)})
+			ok(t, err)
+
+			if own := must(store.StoreID(t.Context(), g.st)); own != free || calls != 2 {
+				t.Errorf("store identifier = %q after %d calls, want %q after 2", own, calls, free)
+			}
+			if r.Refused || !slices.Equal(r.Added.Keys[planfile.KindIDs], []string{free}) || r.Changed.Count != 0 {
+				t.Errorf("report = %+v", r)
+			}
+			after := snapshot(t, dir)
+			if after["ids/"+other+".md"] != before["ids/"+other+".md"] {
+				t.Error("the other clone's ID file changed")
+			}
+			if _, written := after["ids/"+free+".md"]; written == tc.dryRun {
+				t.Errorf("own ID file written = %v", written)
+			}
+		})
+	}
+}

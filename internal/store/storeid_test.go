@@ -121,3 +121,69 @@ func TestEnsureStoreIDRollsBackWithTransaction(t *testing.T) {
 		t.Errorf("EnsureStoreID = %q, %v", id, err)
 	}
 }
+
+func TestEnsureFreeStoreID(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	taken := map[string]bool{"aaa": true, "bbb": true}
+	for _, tc := range []struct {
+		name      string
+		stored    string
+		generated []string
+		genErr    error
+		want      string
+		wantErr   string
+		wantCalls int
+	}{
+		{name: "first free", generated: []string{"aaa", "bbb", "ccc", "ddd"}, want: "ccc", wantCalls: 3},
+		{name: "stored and taken", stored: "aaa", generated: []string{"ccc"}, want: "aaa"},
+		{name: "all taken", generated: []string{"aaa"}, wantErr: "no free store identifier", wantCalls: 100},
+		{name: "generator error", genErr: boom, wantErr: "boom", wantCalls: 1},
+		{name: "generator error after taken", generated: []string{"aaa"}, genErr: boom, wantErr: "boom", wantCalls: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := newProjectStore(t)
+			if tc.stored != "" {
+				if _, err := s.SetMetaIfAbsent(ctx, store.StoreIDMetaKey, tc.stored); err != nil {
+					t.Fatal(err)
+				}
+			}
+			calls := 0
+			// The last value repeats, unless genErr follows the values.
+			generate := func() (string, error) {
+				calls++
+				if calls > len(tc.generated) && tc.genErr != nil {
+					return "", tc.genErr
+				}
+				return tc.generated[min(calls, len(tc.generated))-1], nil
+			}
+
+			got, err := store.EnsureFreeStoreID(ctx, s, generate, taken)
+
+			if calls != tc.wantCalls {
+				t.Errorf("generator called %d times, want %d", calls, tc.wantCalls)
+			}
+			kept, keptErr := store.StoreID(ctx, s)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || got != "" {
+					t.Errorf("EnsureFreeStoreID = %q, %v; want an error with %q", got, err, tc.wantErr)
+				}
+				if tc.genErr != nil && !errors.Is(err, tc.genErr) {
+					t.Errorf("error = %v, want %v", err, tc.genErr)
+				}
+				if !errors.Is(keptErr, store.ErrNotFound) {
+					t.Errorf("StoreID = %q, %v; want nothing stored", kept, keptErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Errorf("EnsureFreeStoreID = %q, %v; want %q", got, err, tc.want)
+			}
+			if keptErr != nil || kept != tc.want {
+				t.Errorf("StoreID = %q, %v; want %q", kept, keptErr, tc.want)
+			}
+		})
+	}
+}

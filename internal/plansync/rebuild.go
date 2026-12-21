@@ -17,9 +17,11 @@ import (
 )
 
 // RebuildOptions changes what Rebuild does. DryRun checks the files and the
-// target without writing.
+// target without writing. GenerateStoreID replaces store.GenerateStoreID when
+// set.
 type RebuildOptions struct {
-	DryRun bool
+	DryRun          bool
+	GenerateStoreID func() (string, error)
 }
 
 // The ways a rebuilt plan can differ from the files it was built from.
@@ -102,7 +104,7 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		if !ok {
 			return errors.New("this store cannot restore a plan")
 		}
-		if _, err := store.EnsureStoreID(ctx, tx); err != nil {
+		if _, err := store.EnsureFreeStoreID(ctx, tx, opts.GenerateStoreID, idFileKeys(files)); err != nil {
 			return err
 		}
 		if err := restorer.RestorePlan(ctx, snap); err != nil {

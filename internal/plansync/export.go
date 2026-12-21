@@ -14,8 +14,10 @@ import (
 
 // ExportOptions changes what Export does. DryRun reports without writing and
 // Force replaces files that hold changes the database has not imported.
+// GenerateStoreID replaces store.GenerateStoreID when set.
 type ExportOptions struct {
-	DryRun, Force bool
+	DryRun, Force   bool
+	GenerateStoreID func() (string, error)
 }
 
 // The reasons a file is not replaced by Export.
@@ -129,17 +131,18 @@ func compareSides(local, disk []planfile.File, baseRows []store.SyncBaseRow) sid
 // when it still holds what the last export or import left in the sync base, so
 // a change made in the files and not imported is never lost without Force.
 // This clone's ID file is always written; other ID files are left alone. It
-// gives the store its identifier when it has none, even for a dry run.
+// gives the store its identifier when it has none, even for a dry run, one that
+// names no ID file in dir.
 func Export(ctx context.Context, st store.Store, projectID int64, dir string, opts ExportOptions) (ExportReport, error) {
 	report := ExportReport{Dir: dir, DryRun: opts.DryRun}
-	if _, err := store.EnsureStoreID(ctx, st); err != nil {
-		return report, fmt.Errorf("this store has no identifier to name its ID file: %w", err)
-	}
-	plan, err := Collect(ctx, st, projectID)
+	onDisk, err := planfile.ReadDir(dir)
 	if err != nil {
 		return report, err
 	}
-	onDisk, err := planfile.ReadDir(dir)
+	if _, err := store.EnsureFreeStoreID(ctx, st, opts.GenerateStoreID, idFileKeys(onDisk)); err != nil {
+		return report, fmt.Errorf("this store has no identifier to name its ID file: %w", err)
+	}
+	plan, err := Collect(ctx, st, projectID)
 	if err != nil {
 		return report, err
 	}
@@ -254,6 +257,17 @@ func Export(ctx context.Context, st store.Store, projectID int64, dir string, op
 		return report, fmt.Errorf("the plan files were written but the sync base was not saved: %w; run export again to repair it", err)
 	}
 	return report, nil
+}
+
+// idFileKeys returns the store identifiers that name an ID file.
+func idFileKeys(files []planfile.File) map[string]bool {
+	keys := map[string]bool{}
+	for _, f := range files {
+		if f.Kind == planfile.KindIDs {
+			keys[f.Key] = true
+		}
+	}
+	return keys
 }
 
 func kindIndex(k planfile.Kind) int {
