@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -20,6 +21,9 @@ var restoredTables = []string{"initiatives", "milestones", "tasks", "task_notes"
 // IDs and times, in one transaction. It writes no event and no chunk.
 func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	return s.inTx(ctx, func(tx *Store) error {
+		if err := checkSnapshotOwners(p); err != nil {
+			return err
+		}
 		if err := tx.requireEmptyProject(ctx, p.ProjectID); err != nil {
 			return err
 		}
@@ -46,14 +50,51 @@ func (s *Store) requireEmptyProject(ctx context.Context, projectID int64) error 
 	if err := s.q.QueryRowContext(ctx, `SELECT id FROM projects WHERE id = ?`, projectID).Scan(&exists); err != nil {
 		return mapError(err, fmt.Sprintf("%s: project %d", what, projectID), false)
 	}
-	var initiatives, documents, imports int
+	var initiatives, documents, imports, sources int
 	if err := s.q.QueryRowContext(ctx,
 		`SELECT (SELECT COUNT(*) FROM initiatives WHERE project_id = ?1),
 			(SELECT COUNT(*) FROM documents WHERE project_id = ?1),
-			(SELECT COUNT(*) FROM imports WHERE project_id = ?1)`, projectID).Scan(&initiatives, &documents, &imports); err != nil {
+			(SELECT COUNT(*) FROM imports WHERE project_id = ?1),
+			(SELECT COUNT(*) FROM initiative_sources s JOIN initiatives i ON i.id = s.initiative_id WHERE i.project_id = ?1)`,
+		projectID).Scan(&initiatives, &documents, &imports, &sources); err != nil {
 		return fmt.Errorf("%s: checking the project is empty: %w", what, err)
 	}
-	return store.RestoreTargetError(initiatives, documents, imports)
+	cards, err := s.ListProjectCards(ctx, projectID)
+	if err != nil {
+		return fmt.Errorf("%s: checking the project is empty: %w", what, err)
+	}
+	return store.RestoreTargetError(initiatives, documents, imports, sources, len(cards))
+}
+
+// checkSnapshotOwners requires the initiative of every source and the entity of
+// every card to be in the snapshot. Cards have no foreign key, and that of a
+// source also accepts another project's initiative.
+func checkSnapshotOwners(p store.PlanSnapshot) error {
+	type owner struct {
+		kind domain.Kind
+		id   int64
+	}
+	owners := map[owner]bool{}
+	for _, i := range p.Initiatives {
+		owners[owner{domain.KindInitiative, i.ID}] = true
+	}
+	for _, m := range p.Milestones {
+		owners[owner{domain.KindMilestone, m.ID}] = true
+	}
+	for _, t := range p.Tasks {
+		owners[owner{domain.KindTask, t.ID}] = true
+	}
+	for _, src := range p.Sources {
+		if !owners[owner{domain.KindInitiative, src.InitiativeID}] {
+			return fmt.Errorf("restoring plan: source %s: initiative %d is not in the snapshot: %w", src.Ref(), src.InitiativeID, store.ErrNotFound)
+		}
+	}
+	for _, c := range p.Cards {
+		if !owners[owner{c.Kind, c.EntityID}] {
+			return fmt.Errorf("restoring plan: %s card %q: %s %d is not in the snapshot: %w", c.Provider, c.Key, c.Kind, c.EntityID, store.ErrNotFound)
+		}
+	}
+	return nil
 }
 
 func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) error {
@@ -132,6 +173,24 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 		if err := insert(fmt.Sprintf("link of import %d to document %d", l.ImportID, l.DocumentID),
 			`INSERT INTO import_documents (import_id, document_id, relation, created_at) VALUES (?, ?, ?, ?)`,
 			l.ImportID, l.DocumentID, string(l.Relation), formatTime(l.CreatedAt)); err != nil {
+			return err
+		}
+	}
+	for _, src := range p.Sources {
+		if err := insert(fmt.Sprintf("source of initiative %d", src.InitiativeID),
+			`INSERT INTO initiative_sources (initiative_id, provider, namespace, repository, issue_number, url, snapshot_hash, revision,
+				checked_at, drift_flagged_at, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			src.InitiativeID, src.Provider, src.Namespace, src.Repository, src.IssueNumber, src.URL, src.SnapshotHash, src.Revision,
+			formatOptionalTime(src.CheckedAt), formatOptionalTime(src.DriftFlaggedAt),
+			formatTime(src.CreatedAt), formatTime(src.UpdatedAt)); err != nil {
+			return err
+		}
+	}
+	for _, c := range p.Cards {
+		if err := insert(fmt.Sprintf("%s card of %s %d", c.Provider, c.Kind, c.EntityID),
+			`INSERT INTO cards (kind, entity_id, provider, card_key, url, parent_key) VALUES (?, ?, ?, ?, ?, ?)`,
+			string(c.Kind), c.EntityID, c.Provider, c.Key, c.URL, c.ParentKey); err != nil {
 			return err
 		}
 	}

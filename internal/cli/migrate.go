@@ -158,7 +158,15 @@ func (a *app) checkRestoreTarget(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return store.RestoreTargetError(len(initiatives), len(documents), len(imports))
+	sources, err := a.st.ListInitiativeSources(ctx, id)
+	if err != nil {
+		return err
+	}
+	cards, err := a.st.ListProjectCards(ctx, id)
+	if err != nil {
+		return err
+	}
+	return store.RestoreTargetError(len(initiatives), len(documents), len(imports), len(sources), len(cards))
 }
 
 func renderMigrateReport(w io.Writer, r migrate.Report) error {

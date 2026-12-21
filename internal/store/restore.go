@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 // PlanSnapshot is a whole plan with every row exactly as it must be stored:
@@ -21,7 +22,10 @@ type PlanSnapshot struct {
 	Documents    []domain.Document
 	Imports      []domain.Import
 	ImportLinks  []ImportLinkRow
-	Meta         map[string]string
+	Sources      []domain.InitiativeSource
+	// Cards are restored without their delivery state.
+	Cards []taskmanager.Record
+	Meta  map[string]string
 	// Sequences maps a table to the highest ID it has ever issued.
 	Sequences map[string]int64
 }
@@ -49,14 +53,14 @@ type Restorer interface {
 }
 
 // RestoreTargetError returns the error RestorePlan gives when the project
-// already holds the given numbers of initiatives, documents and imports, or nil
-// when all are zero.
-func RestoreTargetError(initiatives, documents, imports int) error {
+// already holds the given numbers of initiatives, documents, imports, source
+// links and card records, or nil when all are zero.
+func RestoreTargetError(initiatives, documents, imports, sources, cards int) error {
 	var found []string
 	for _, c := range []struct {
 		n    int
 		noun string
-	}{{initiatives, "initiative"}, {documents, "document"}, {imports, "import"}} {
+	}{{initiatives, "initiative"}, {documents, "document"}, {imports, "import"}, {sources, "source link"}, {cards, "card record"}} {
 		if c.n == 0 {
 			continue
 		}
