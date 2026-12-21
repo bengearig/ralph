@@ -462,6 +462,7 @@ func TestReceiveOffersOneOff(t *testing.T) {
 			"`task_quick`",
 			"one-off",
 			"quick bugfix",
+			"loop --task <ID>",
 			"create no initiative, milestone or document",
 		} {
 			if !strings.Contains(flat, want) {

@@ -21,7 +21,8 @@ Do the following, using the `ralph` MCP tools:
    milestones, ask the user whether to record it as a one-off task instead of an initiative. On yes, ask for whatever
    is missing so that the task has a description and acceptance criteria an agent with no other context could
    implement and verify, call `task_quick` with the `title`, `description` and `acceptance_criteria`, show the task
-   with `task_get`, and stop: create no initiative, milestone or document. On no, continue with the initiative steps.
+   with `task_get`, tell the user to run it with `ralph loop --task <ID>`, and stop: create no initiative,
+   milestone or document. On no, continue with the initiative steps.
 3. Call `initiative_create` with a short title and the instructions **verbatim** as the `brief`. Do not paraphrase the
    brief. Note `confirm_outline` in the result; step 8 uses it. Also pass `parent_card` when the user names a parent card
    (for example "under PROJ-123") and `sprint` when the user names a sprint (for example "in Sprint 42"). Never guess
