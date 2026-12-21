@@ -93,9 +93,12 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	branch, err := gitnaming.LookupMilestoneBranch(ctx, svc, cfg.Git.BranchTemplate,
-		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
-		gitnaming.Ref{ID: m.ID, Slug: m.Slug, Title: m.Title}, m.Branch)
+	work, err := svc.WorkOf(ctx, milestoneID)
+	if err != nil {
+		return Result{}, err
+	}
+	iRef, mRef := work.NamingRefs()
+	branch, err := gitnaming.LookupMilestoneBranch(ctx, svc, cfg.Git.BranchTemplate, iRef, mRef, m.Branch)
 	if err != nil {
 		return Result{}, err
 	}

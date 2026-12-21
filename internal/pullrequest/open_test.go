@@ -810,3 +810,28 @@ func TestOpenDryRunShowsLine(t *testing.T) {
 		t.Errorf("request body = %q", res.Request.Body)
 	}
 }
+
+func TestOpenDryRunOneOffBranch(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	ctx := t.Context()
+	svc := e.svc.WithImplicit()
+	v, err := svc.CreateOneOff(ctx, service.OneOffInput{Title: "Fix login bug", Description: "d", AcceptanceCriteria: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := svc.ResolveWork(ctx, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := e.deps()
+	d.Service = svc
+	res, err := Open(ctx, d, w.MilestoneID, Options{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ralph/" + strings.ToLower(v.ID) + "-fix-login-bug"
+	if res.Request.SourceBranch != want || res.Branch != want {
+		t.Errorf("SourceBranch = %q, Branch = %q; want %q", res.Request.SourceBranch, res.Branch, want)
+	}
+}

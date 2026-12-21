@@ -279,3 +279,32 @@ func TestSubjectsTriesWithAndWithoutKey(t *testing.T) {
 		t.Errorf("a template without a key = %q, want %q", got, want)
 	}
 }
+
+func TestBranchForOneOffRefs(t *testing.T) {
+	t.Parallel()
+	ref := Ref{ID: "T-12", Slug: "t-12-fix-login-bug", Title: "Fix login bug"}
+	for _, tc := range []struct{ tmpl, want string }{
+		{defaultBranch, "ralph/t-12-fix-login-bug"},
+		{"x/{{.Milestone.ID}}", "x/T-12"},
+		{"x/{{.Initiative.Slug}}", "x/t-12-fix-login-bug"},
+	} {
+		got, err := LookupMilestoneBranch(t.Context(), nil, tc.tmpl, ref, ref, "")
+		if err != nil || got != tc.want {
+			t.Errorf("%q = %q, %v; want %q", tc.tmpl, got, err, tc.want)
+		}
+	}
+}
+
+func TestOneOffCardKeyFromTask(t *testing.T) {
+	t.Parallel()
+	ref := Ref{ID: "T-12", Slug: "t-12-fix", Title: "Fix"}
+	l := fakeKeys{"T-12": "ABC-9", "M-12": "WRONG-1", "I-12": "WRONG-2"}
+	got, err := LookupMilestoneBranch(t.Context(), l, "{{.Initiative.CardKeyPrefix}}{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", ref, ref, "")
+	if err != nil || got != "ABC-9-ABC-9-t-12-fix" {
+		t.Errorf("= %q, %v", got, err)
+	}
+	got, err = LookupMilestoneBranch(t.Context(), fakeKeys{"M-12": "WRONG-1"}, "{{.Milestone.CardKeyPrefix}}{{.Milestone.Slug}}", ref, ref, "")
+	if err != nil || got != "t-12-fix" {
+		t.Errorf("without a task key = %q, %v", got, err)
+	}
+}

@@ -87,19 +87,16 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	iID, err := domain.ParseID(domain.KindInitiative, m.InitiativeID)
-	if err != nil {
-		return Plan{}, err
-	}
-	i, err := p.Service.GetInitiative(ctx, iID)
-	if err != nil {
-		return Plan{}, err
-	}
 	cfg := p.Config
+	work, err := p.Service.WorkOf(ctx, milestoneID)
+	if err != nil {
+		return Plan{}, err
+	}
+	iRef, mRef := work.NamingRefs()
 	plan := Plan{
 		Project:        cfg.ProjectName(p.ProjectDir),
-		Initiative:     Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
-		Milestone:      Ref{ID: m.ID, Slug: m.Slug, Title: m.Title},
+		Initiative:     Ref(work.Initiative),
+		Milestone:      Ref(work.Milestone),
 		MaxIterations:  cfg.Loop.MaxIterations,
 		StallThreshold: cfg.Loop.StallThreshold,
 		CommitPerTask:  cfg.Loop.CommitPerTask,
@@ -107,8 +104,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		Warnings:       warnings,
 	}
 	plan.Branch, err = gitnaming.LookupMilestoneBranch(ctx, p.Service, cfg.Git.BranchTemplate,
-		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
-		gitnaming.Ref{ID: m.ID, Slug: m.Slug, Title: m.Title}, m.Branch)
+		iRef, mRef, m.Branch)
 	if err != nil {
 		return Plan{}, err
 	}

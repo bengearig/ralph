@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/gitnaming"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -23,6 +24,13 @@ type Work struct {
 	OneOff                bool
 	DisplayID             string
 	Initiative, Milestone WorkRef
+}
+
+// NamingRefs returns the initiative and milestone refs branch and commit
+// templates receive.
+func (w Work) NamingRefs() (initiative, milestone gitnaming.Ref) {
+	return gitnaming.Ref{ID: w.Initiative.ID, Slug: w.Initiative.Slug, Title: w.Initiative.Title},
+		gitnaming.Ref{ID: w.Milestone.ID, Slug: w.Milestone.Slug, Title: w.Milestone.Title}
 }
 
 // ResolveWork turns "M-n" or "T-n" into the work to operate on. A hidden
