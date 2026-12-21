@@ -9,8 +9,10 @@ erDiagram
     %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
     %% An implicit initiative holds exactly one milestone, which holds exactly one task, and a milestone is implicit when its initiative is.
     %% A one-off task's source link belongs to its implicit initiative.
+    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links.
     PROJECT {
         int id PK
+        string stable_id UK
         string slug UK
         string name
         int organization_id FK "future: null until organizations exist"
@@ -20,6 +22,7 @@ erDiagram
     REPOSITORY {
         int id PK
         int project_id FK
+        string stable_id UK
         string name
         string remote_url
         string base_branch
@@ -29,6 +32,7 @@ erDiagram
     INITIATIVE {
         int id PK
         int project_id FK
+        string stable_id UK
         string slug UK "unique within the project"
         string title
         string brief "the text exactly as received"
@@ -43,6 +47,7 @@ erDiagram
         int id PK
         int initiative_id FK
         int repository_id FK "repository its branch and pull request live in"
+        string stable_id UK
         string slug UK "unique within the initiative"
         string title
         string description
@@ -54,6 +59,7 @@ erDiagram
         string pr_namespace "pull request record"
         string pr_repository "pull request record"
         int pr_number "pull request record"
+        datetime merged_at "set when the merge into the base branch is recorded"
         datetime created_at
         datetime updated_at
     }
@@ -65,6 +71,7 @@ erDiagram
     TASK {
         int id PK
         int milestone_id FK
+        string stable_id UK
         string title
         string description
         string acceptance_criteria
@@ -79,6 +86,7 @@ erDiagram
     TASK_NOTE {
         int id PK
         int task_id FK
+        string stable_id UK
         string kind "NOTE, ITERATION, KICKBACK"
         string body
         datetime created_at
@@ -88,6 +96,7 @@ erDiagram
         int project_id FK
         int initiative_id FK "null for a project-wide document"
         int origin_initiative_id FK "set when a document was promoted"
+        string stable_id UK
         string kind "brief, architecture, design, decision, reference, note"
         string slug UK "unique within its scope"
         string title
@@ -135,6 +144,23 @@ erDiagram
     }
 
     %% Integrations
+    %% PLAN_SYNC_BASE is local to a clone and never exported.
+    PLAN_SYNC_BASE {
+        int project_id PK, FK
+        string kind PK "initiative, milestone, task, task_note, document, card, source"
+        string stable_id PK "the resource, or for a card or source the file key"
+        string content "canonical text of the resource file as last exported or imported"
+        datetime synced_at
+    }
+    %% ORIGIN_ID is set by import; the pairs come from the other clones' ID files; a resource can have one row per other clone that knows it, and it is used to match commit trailers.
+    %% ORIGIN_ID.entity_id points at the resource named by kind.
+    ORIGIN_ID {
+        string kind PK
+        int entity_id PK "the local resource"
+        string origin_store_id PK "the store the ID was assigned in"
+        string origin_display_id "the display ID that store gave it"
+        datetime created_at
+    }
     CARD {
         string kind PK
         int entity_id PK
@@ -243,6 +269,7 @@ erDiagram
     PROJECT ||--o{ DOCUMENT : "owns"
     PROJECT ||--o{ IMPORT_RECORD : "owns"
     PROJECT ||--o{ EVENT : "emits"
+    PROJECT ||--o{ PLAN_SYNC_BASE : "keeps the last synced plan"
     PROJECT ||--o{ WEBHOOK_SUBSCRIPTION : "has"
     PROJECT ||--o{ PROJECT_ACCESS : "grants"
     INITIATIVE ||--o{ MILESTONE : "has"
