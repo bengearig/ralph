@@ -43,6 +43,10 @@ type Initiative struct {
 	Brief      string
 	ParentCard string
 	Sprint     string
+	// Implicit is true for the hidden initiative of a one-off task, which holds
+	// one milestone holding one task; a milestone is implicit when its
+	// initiative is.
+	Implicit   bool
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	ArchivedAt time.Time

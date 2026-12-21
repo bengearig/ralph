@@ -381,6 +381,26 @@ var milestoneCases = []Case{
 		},
 	},
 	{
+		Name:   "list-selects-by-the-implicit-flag-of-the-initiative",
+		Covers: []string{"ListMilestones"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			hidden := initiativeValue(p.ID)
+			hidden.Implicit = true
+			noErr(t, "CreateInitiative", st.CreateInitiative(t.Context(), &hidden))
+			normal := newInitiative(t, st, p.ID)
+			mh := newMilestone(t, st, hidden.ID, 1)
+			mn := newMilestone(t, st, normal.ID, 1)
+
+			list := func(mode store.ImplicitMode) []int64 {
+				return milestoneIDs(listMilestones(t, st, store.MilestoneFilter{ProjectID: p.ID, Implicit: mode}))
+			}
+			wantIDs(t, "any", list(store.ImplicitAny), []int64{mh.ID, mn.ID})
+			wantIDs(t, "exclude", list(store.ImplicitExclude), []int64{mn.ID})
+			wantIDs(t, "only", list(store.ImplicitOnly), []int64{mh.ID})
+		},
+	},
+	{
 		Name:   "list-needs-a-project-id",
 		Covers: []string{"ListMilestones"},
 		Run: func(t *testing.T, st store.Store) {

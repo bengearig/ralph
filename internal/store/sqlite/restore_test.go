@@ -46,7 +46,7 @@ func testSnapshot(t *testing.T, projectID int64) store.PlanSnapshot {
 		ProjectID: projectID,
 		Initiatives: []domain.Initiative{
 			{ID: 3, StableID: stable(t), ProjectID: projectID, Slug: "first", Title: "First", Brief: "Brief one", CreatedAt: at(1), UpdatedAt: at(2)},
-			{ID: 7, StableID: stable(t), ProjectID: projectID, Slug: "second", Title: "Second", Brief: "Brief two", CreatedAt: at(3), UpdatedAt: at(4), ArchivedAt: archived},
+			{ID: 7, StableID: stable(t), ProjectID: projectID, Slug: "second", Title: "Second", Brief: "Brief two", Implicit: true, CreatedAt: at(3), UpdatedAt: at(4), ArchivedAt: archived},
 		},
 		Milestones: []domain.Milestone{
 			{ID: 5, StableID: stable(t), InitiativeID: 3, Slug: "m-a", Title: "A", Description: "desc a", Position: 1,

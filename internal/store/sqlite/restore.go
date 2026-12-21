@@ -65,9 +65,9 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 	}
 	for _, i := range p.Initiatives {
 		if err := insert(fmt.Sprintf("initiative %d (%s)", i.ID, i.Slug),
-			`INSERT INTO initiatives (id, stable_id, project_id, slug, title, brief, parent_card, sprint, archived_at, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			i.ID, i.StableID, p.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, nullableTime(i.ArchivedAt),
+			`INSERT INTO initiatives (id, stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, archived_at, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			i.ID, i.StableID, p.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit), nullableTime(i.ArchivedAt),
 			formatTime(i.CreatedAt), formatTime(i.UpdatedAt)); err != nil {
 			return err
 		}
