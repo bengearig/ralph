@@ -439,6 +439,10 @@ type Store interface {
 	// ListCards returns the provider's records of the kind ordered by entity ID.
 	// The result is never nil.
 	ListCards(ctx context.Context, provider string, kind domain.Kind) ([]taskmanager.Record, error)
+	// ListProjectCards returns the records of every provider whose entity is an
+	// initiative, milestone or task of the project, ordered by kind, entity ID
+	// then provider. The result is never nil.
+	ListProjectCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error)
 	// DeleteCard removes the record; it succeeds when there is none.
 	DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error
 	// ClaimCard atomically reserves the entity's card for creation. It inserts

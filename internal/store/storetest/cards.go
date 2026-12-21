@@ -118,6 +118,75 @@ var cardCases = []Case{
 		},
 	},
 	{
+		Name:   "list-project-cards-returns-every-provider-of-the-project-in-order",
+		Covers: []string{"SaveCard", "ListProjectCards"},
+		Run: func(t *testing.T, st store.Store) {
+			ctx := t.Context()
+			a, b := newProject(t, st), newProject(t, st)
+			ia, ib := newInitiative(t, st, a.ID), newInitiative(t, st, b.ID)
+			ma, mb := newMilestone(t, st, ia.ID, 1), newMilestone(t, st, ib.ID, 1)
+			ta1, ta2 := newTask(t, st, ma.ID, 1), newTask(t, st, ma.ID, 2)
+			tb := newTask(t, st, mb.ID, 1)
+			save := func(kind domain.Kind, id int64, provider string) {
+				noErr(t, "SaveCard", st.SaveCard(ctx, taskmanager.Record{Kind: kind, EntityID: id, Provider: provider, Key: provider + "-1"}))
+			}
+			save(domain.KindTask, ta2.ID, "jira")
+			save(domain.KindTask, ta1.ID, "jira")
+			save(domain.KindTask, ta1.ID, "asana")
+			save(domain.KindMilestone, ma.ID, "jira")
+			save(domain.KindInitiative, ia.ID, "jira")
+			save(domain.KindInitiative, ib.ID, "jira")
+			save(domain.KindMilestone, mb.ID, "asana")
+			save(domain.KindTask, tb.ID, "jira")
+			save(domain.KindTask, tb.ID+1000, "jira")
+			type ref struct {
+				kind     domain.Kind
+				id       int64
+				provider string
+			}
+			refs := func(recs []taskmanager.Record) []ref {
+				out := make([]ref, len(recs))
+				for i, r := range recs {
+					out[i] = ref{r.Kind, r.EntityID, r.Provider}
+				}
+				return out
+			}
+			got, err := st.ListProjectCards(ctx, a.ID)
+			noErr(t, "ListProjectCards", err)
+			want := []ref{
+				{domain.KindInitiative, ia.ID, "jira"},
+				{domain.KindMilestone, ma.ID, "jira"},
+				{domain.KindTask, ta1.ID, "asana"},
+				{domain.KindTask, ta1.ID, "jira"},
+				{domain.KindTask, ta2.ID, "jira"},
+			}
+			if g := refs(got); !slices.Equal(g, want) {
+				t.Fatalf("ListProjectCards = %v, want %v", g, want)
+			}
+			if got[0].Key != "jira-1" {
+				t.Fatalf("ListProjectCards dropped fields: %+v", got[0])
+			}
+			other, err := st.ListProjectCards(ctx, b.ID)
+			noErr(t, "ListProjectCards other", err)
+			wantOther := []ref{
+				{domain.KindInitiative, ib.ID, "jira"},
+				{domain.KindMilestone, mb.ID, "asana"},
+				{domain.KindTask, tb.ID, "jira"},
+			}
+			if g := refs(other); !slices.Equal(g, wantOther) {
+				t.Fatalf("ListProjectCards other = %v, want %v", g, wantOther)
+			}
+			empty := newProject(t, st)
+			none, err := st.ListProjectCards(ctx, empty.ID)
+			noErr(t, "ListProjectCards none", err)
+			if none == nil || len(none) != 0 {
+				t.Fatalf("ListProjectCards of nothing = %#v, want an empty non-nil slice", none)
+			}
+			_, err = st.ListProjectCards(ctx, 0)
+			wantErr(t, "ListProjectCards without a project", err, domain.ErrInvalid)
+		},
+	},
+	{
 		Name:   "delete-removes-and-is-idempotent",
 		Covers: []string{"SaveCard", "DeleteCard", "GetCard"},
 		Run: func(t *testing.T, st store.Store) {
