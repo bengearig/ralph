@@ -139,7 +139,7 @@ func (b *builder) taskListCommand() *cobra.Command {
 					return views, err
 				}
 				return runList(ctx, a, lw, scope, fetch, func(w io.Writer, views []service.TaskView) error {
-					return writeTaskTable(w, views, a.cardColumn())
+					return writeTaskList(w, views, a.cardColumn())
 				})
 			})
 		},
@@ -454,3 +454,43 @@ func writeTaskTable(w io.Writer, views []service.TaskView, card bool) error {
 	}
 	return writeTable(w, header, rows)
 }
+
+func writeTaskList(w io.Writer, views []service.TaskView, card bool) error {
+	var regular, oneOff []service.TaskView
+	for _, v := range views {
+		if v.OneOff {
+			oneOff = append(oneOff, v)
+		} else {
+			regular = append(regular, v)
+		}
+	}
+	if len(oneOff) == 0 || len(regular) > 0 {
+		if err := writeTaskTable(w, regular, card); err != nil {
+			return err
+		}
+	}
+	if len(oneOff) == 0 {
+		return nil
+	}
+	if len(regular) > 0 {
+		if _, err := fmt.Fprintln(w); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintln(w, oneOffHeading); err != nil {
+		return err
+	}
+	rows := make([][]string, len(oneOff))
+	cards := make([]*service.CardView, len(oneOff))
+	for i, v := range oneOff {
+		cards[i] = v.Card
+		rows[i] = []string{v.ID, v.Status, v.Title}
+	}
+	header := []string{"ID", "STATUS", "TITLE"}
+	if card {
+		header, rows = withCardColumn(header, rows, cards)
+	}
+	return writeTable(w, header, rows)
+}
+
+const oneOffHeading = "One-off tasks"

@@ -61,6 +61,7 @@ type statusInitiative struct {
 
 type statusDetail struct {
 	Initiatives []statusInitiative `json:"initiatives"`
+	OneOffTasks []service.TaskView `json:"one_off_tasks"`
 }
 
 func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context) (statusDetail, error) {
@@ -70,7 +71,10 @@ func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context
 		if err != nil {
 			return statusDetail{}, err
 		}
-		out := statusDetail{Initiatives: make([]statusInitiative, len(v.Initiatives))}
+		out := statusDetail{Initiatives: make([]statusInitiative, len(v.Initiatives)), OneOffTasks: v.OneOffTasks}
+		if out.OneOffTasks == nil {
+			out.OneOffTasks = []service.TaskView{}
+		}
 		for i, in := range v.Initiatives {
 			ms := make([]statusMilestone, len(in.Milestones))
 			for j, m := range in.Milestones {
@@ -86,7 +90,7 @@ func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context
 }
 
 func writeStatus(w io.Writer, v statusDetail) error {
-	if len(v.Initiatives) == 0 {
+	if len(v.Initiatives) == 0 && len(v.OneOffTasks) == 0 {
 		_, err := fmt.Fprintln(w, "no initiatives")
 		return err
 	}
@@ -109,6 +113,22 @@ func writeStatus(w io.Writer, v statusDetail) error {
 			}
 		}
 		if _, err := fmt.Fprintf(w, "  documents: %d\n", i.Documents); err != nil {
+			return err
+		}
+	}
+	if len(v.OneOffTasks) == 0 {
+		return nil
+	}
+	if len(v.Initiatives) > 0 {
+		if _, err := fmt.Fprintln(w); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintln(w, oneOffHeading); err != nil {
+		return err
+	}
+	for _, t := range v.OneOffTasks {
+		if _, err := fmt.Fprintf(w, "  %s [%s] %s\n", t.ID, t.Status, t.Title); err != nil {
 			return err
 		}
 	}

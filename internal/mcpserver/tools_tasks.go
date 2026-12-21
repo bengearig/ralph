@@ -197,7 +197,7 @@ func (t *tools) registerTasks(s *mcp.Server) {
 			"Give both a description and acceptance criteria to create it TODO, ready for the loop, or neither to create it PROPOSED. " +
 			"The task ID is the only identifier."}, t.taskQuick)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_list", Annotations: readOnly("List tasks"),
-		Description: "List tasks in loop order (milestone position, then task position), optionally for one milestone or initiative and filtered by status. Tasks of archived initiatives are hidden unless include_archived is set."}, t.taskList)
+		Description: "List tasks in loop order (milestone position, then task position), optionally for one milestone or initiative and filtered by status. One-off tasks are included; a one-off task has one_off true and no milestone_id. Tasks of archived initiatives are hidden unless include_archived is set."}, t.taskList)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_get", Annotations: readOnly("Get task"),
 		Description: "Get a task with its notes, oldest first, and the statuses it may move to."}, t.taskGet)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_update", Annotations: write("Update task"),

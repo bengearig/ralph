@@ -407,3 +407,23 @@ func TestTaskQuickTool(t *testing.T) {
 	wantToolError(t, cs, "task_quick", map[string]any{"title": "x", "description": "d"}, "both")
 	wantToolError(t, cs, "task_quick", map[string]any{"title": "x", "acceptance_criteria": "c"}, "both")
 }
+
+func TestStatusToolListsOneOffTasks(t *testing.T) {
+	t.Parallel()
+	cs := connect(t, newTestService(t), "dev", Options{})
+	callTool(t, cs, "task_quick", map[string]any{"title": "Fix it"})
+
+	v := decodeTool[service.StatusView](t, callTool(t, cs, "status", map[string]any{}))
+	if len(v.OneOffTasks) != 1 || !v.OneOffTasks[0].OneOff || v.OneOffTasks[0].Title != "Fix it" {
+		t.Errorf("one_off_tasks = %+v", v.OneOffTasks)
+	}
+	tl, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tl.Tools {
+		if (tool.Name == "status" || tool.Name == "task_list") && !strings.Contains(tool.Description, "one-off") {
+			t.Errorf("%s description lacks one-off: %q", tool.Name, tool.Description)
+		}
+	}
+}
