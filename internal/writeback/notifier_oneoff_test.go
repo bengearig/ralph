@@ -2,8 +2,10 @@ package writeback_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
@@ -209,5 +211,133 @@ func TestTypesIncludeTaskUpdatedAndMerged(t *testing.T) {
 		if !got[ty] {
 			t.Errorf("Types lacks %s", ty)
 		}
+	}
+}
+
+func (w *world) hiddenMilestone(t *testing.T) int64 {
+	t.Helper()
+	ms, err := w.st.ListMilestones(t.Context(), store.MilestoneFilter{ProjectID: w.project, Implicit: store.ImplicitOnly})
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("hidden milestones = %d, %v; want 1", len(ms), err)
+	}
+	return ms[0].ID
+}
+
+// mergeOneOff records the one-off's merge and returns its task.merged event.
+func (w *world) mergeOneOff(t *testing.T) event.Event {
+	t.Helper()
+	ok, err := w.svc.WithImplicit().RecordMilestoneMerged(t.Context(), w.hiddenMilestone(t), w.clock.Now())
+	if err != nil || !ok {
+		t.Fatalf("RecordMilestoneMerged = %v, %v", ok, err)
+	}
+	return w.last(t, event.TaskMerged)
+}
+
+func TestNotifyTaskMergedClosesIssue(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	o := w.oneOffFromIssue(t, "Fix it", 7)
+	e := w.mergeOneOff(t)
+
+	w.notify(t, e)
+
+	if got := w.state(t, 7); got != issuetracker.StateClosed {
+		t.Fatalf("state = %q, want closed", got)
+	}
+	requireComment(t, w, o.ref, w.oneOffComment(t, o))
+	var ops []string
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpUpsert || c.Op == fake.OpClose {
+			ops = append(ops, c.Op)
+		}
+	}
+	if want := []string{fake.OpUpsert, fake.OpClose}; !slices.Equal(ops, want) {
+		t.Errorf("ops = %v, want %v", ops, want)
+	}
+	w.notify(t, e)
+	if got := w.state(t, 7); got != issuetracker.StateClosed {
+		t.Fatalf("state after redelivery = %q, want closed", got)
+	}
+}
+
+func TestNotifyTaskMergedKeepsIssueOpenWhileOthersUnmerged(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.oneOffFromIssue(t, "Fix it", 7)
+	other := w.sourced(t, "Alpha", 7)
+	w.milestone(t, other, "One")
+
+	w.notify(t, w.mergeOneOff(t))
+
+	if w.closes() != 0 || w.state(t, 7) == issuetracker.StateClosed {
+		t.Fatalf("closes = %d, state = %q; want the issue open", w.closes(), w.state(t, 7))
+	}
+}
+
+func TestNotifyOneOffDriftCheckOnPass(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	o := w.oneOffFromIssue(t, "Fix it", 7)
+	created := w.last(t, event.TaskCreated)
+	w.changeIssue(7, "A different body")
+	w.clock.Advance(time.Hour)
+
+	w.notify(t, created)
+
+	src, ok, err := w.svc.WithImplicit().GetSource(t.Context(), o.hidden)
+	if err != nil || !ok || !src.Drift || !src.CheckedAt.Equal(w.clock.Now()) {
+		t.Fatalf("source = %+v, %t, %v; want drift flagged at %v", src, ok, err, w.clock.Now())
+	}
+	flagged := w.last(t, event.TaskUpdated)
+	before := len(w.events(t))
+	reads := 0
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpRead {
+			reads++
+		}
+	}
+
+	w.notify(t, flagged)
+
+	if n := len(w.events(t)); n != before {
+		t.Errorf("events = %d after the second delivery, want %d", n, before)
+	}
+	again, _, err := w.svc.WithImplicit().GetSource(t.Context(), o.hidden)
+	if err != nil || !again.Drift {
+		t.Errorf("source after settling = %+v, %v; want drift still flagged", again, err)
+	}
+	after := 0
+	for _, c := range w.fake.Calls() {
+		if c.Op == fake.OpRead {
+			after++
+		}
+	}
+	if after != reads+1 {
+		t.Errorf("reads = %d, want one more than %d", after, reads)
+	}
+}
+
+func TestNotifyOneOffAfterConversionRewritesComment(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	o := w.oneOffFromIssue(t, "Fix it", 7)
+	w.notify(t, w.last(t, event.TaskCreated))
+	before := w.oneOffComment(t, o)
+
+	if _, err := w.svc.ConvertOneOff(t.Context(), o.task); err != nil {
+		t.Fatal(err)
+	}
+	w.notify(t, w.last(t, event.InitiativeCreated))
+
+	want := w.comment(t, o.hidden)
+	if want.Marker != before.Marker {
+		t.Errorf("marker after = %q, want %q", want.Marker, before.Marker)
+	}
+	if !strings.HasPrefix(want.Body, "**ralph progress for I-") || want.Body == before.Body {
+		t.Errorf("body = %q, want the initiative's table", want.Body)
+	}
+	requireComment(t, w, o.ref, want)
+	if n := w.upserts(); n != 2 {
+		t.Errorf("upserts = %d, want 2", n)
 	}
 }

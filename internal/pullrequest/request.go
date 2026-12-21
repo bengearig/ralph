@@ -41,10 +41,14 @@ func BuildRequest(cfg *config.Config, baseBranch string, initiative service.Init
 }
 
 // BuildOneOffRequest describes a one-off task's pull request. It names the task
-// and never the hidden initiative or milestone that holds it.
-func BuildOneOffRequest(cfg *config.Config, baseBranch string, work service.Work, task service.TaskView, branch string) pr.Request {
+// and never the hidden initiative or milestone that holds it. A non-nil source
+// adds a reference to the task's issue without a closing keyword.
+func BuildOneOffRequest(cfg *config.Config, baseBranch string, work service.Work, task service.TaskView, branch string, source *service.SourceView) pr.Request {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Task %s (%s).\n", work.DisplayID, task.Title)
+	if source != nil {
+		fmt.Fprintf(&b, "\nSource issue: %s/%s#%d (%s)\n", source.Namespace, source.Repository, source.Number, source.URL)
+	}
 	if task.Description != "" {
 		fmt.Fprintf(&b, "\n%s\n", task.Description)
 	}

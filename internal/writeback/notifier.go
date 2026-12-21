@@ -138,7 +138,7 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	if _, err := n.Source.CheckSource(ctx, id, tracker, n.Now()); err != nil {
 		return fmt.Errorf("check the source of %s for drift: %w", name, err)
 	}
-	if e.Type != event.MilestoneMerged {
+	if e.Type != event.MilestoneMerged && e.Type != event.TaskMerged {
 		return nil
 	}
 	done, err := n.Source.IssueFullyMerged(ctx, ref)
