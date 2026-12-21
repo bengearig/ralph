@@ -80,8 +80,8 @@ sequenceDiagram
         A->>N: Events and the search index follow
     else Keep the local value
         P->>C: ralph plan import --take ours
-        C->>A: Make the local value the base
-        A->>S: Write the local value to plan_sync_base
+        C->>A: Keep the local value
+        A->>S: Write the incoming file text to plan_sync_base
         Note over A,F: The next export publishes it
     end
 

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/planfile"
@@ -24,7 +25,7 @@ func (b *builder) planCommand() *cobra.Command {
 		Use:   "plan",
 		Short: "Share the plan between clones as files",
 	}
-	cmd.AddCommand(b.planExportCommand(), b.planRebuildCommand(), b.planStatusCommand())
+	cmd.AddCommand(b.planExportCommand(), b.planImportCommand(), b.planRebuildCommand(), b.planStatusCommand())
 	return cmd
 }
 
@@ -68,6 +69,89 @@ func (a *app) planExport(ctx context.Context, opts plansync.ExportOptions) error
 		return planExportRefusal(report)
 	}
 	return nil
+}
+
+func (b *builder) planImportCommand() *cobra.Command {
+	var opts plansync.ImportOptions
+	var sides []string
+	cmd := &cobra.Command{
+		Use:   "import [--take theirs|ours ID]...",
+		Short: "Merge the plan files into the database",
+		Long: "Merge the plan files into the database, one field at a time, against what was last synced. It never\n" +
+			"writes the files. What changed on both sides is left as a conflict while everything else is applied,\n" +
+			"and the command exits 3. Settle a conflict with --take and the side and ID, as in\n" +
+			"\"--take theirs T-3\", or every conflict with --all.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := pairTakes(&opts, sides, args); err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.planImport(ctx, opts)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.BoolVar(&opts.DryRun, "dry-run", false, "report what would change without writing")
+	f.StringArrayVar(&sides, "take", nil, "settle the conflict of the ID that follows with theirs or ours; repeats")
+	f.StringVar(&opts.All, "all", "", "settle every conflict with theirs or ours")
+	return cmd
+}
+
+// pairTakes reads "--take SIDE ID": a flag holds one value, so the IDs are the
+// arguments, in the order of the flags.
+func pairTakes(opts *plansync.ImportOptions, sides, ids []string) error {
+	if len(sides) != len(ids) {
+		return fmt.Errorf("%w: every --take needs a side and an ID, as in --take %s T-1", domain.ErrInvalid, plansync.TakeTheirs)
+	}
+	for i, side := range sides {
+		switch side {
+		case plansync.TakeTheirs:
+			opts.TakeTheirs = append(opts.TakeTheirs, ids[i])
+		case plansync.TakeOurs:
+			opts.TakeOurs = append(opts.TakeOurs, ids[i])
+		default:
+			return fmt.Errorf("%w: cannot take %q: want %s or %s", domain.ErrInvalid, side, plansync.TakeTheirs, plansync.TakeOurs)
+		}
+	}
+	return nil
+}
+
+func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error {
+	dir := config.PlanDir(a.projectDir, a.cfg)
+	report, err := plansync.Import(ctx, a.st, a.svc, a.project.Project.ID, dir, opts)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		err = writeJSON(a.rt.Out, report)
+	} else {
+		err = a.writePlanImport(ctx, report)
+	}
+	if err != nil {
+		return err
+	}
+	if report.NeedsPerson() {
+		return &errs.ExitError{Code: 3}
+	}
+	return nil
+}
+
+func (a *app) writePlanImport(ctx context.Context, r plansync.ImportReport) error {
+	if err := plansync.RenderImport(a.rt.Out, r, a.displayPlanDir(r.Dir)); err != nil {
+		return err
+	}
+	next := plansync.NextSteps(r)
+	if next == "" && !r.DryRun {
+		status, err := plansync.Status(ctx, a.st, a.project.Project.ID, r.Dir)
+		if err != nil {
+			return err
+		}
+		if status.ToExport > 0 && status.ToImport == 0 && status.Diverged == 0 {
+			next = fmt.Sprintf("next: %s plan export, to publish the merged plan\n", names.Binary)
+		}
+	}
+	_, err := fmt.Fprint(a.rt.Out, next)
+	return err
 }
 
 func (b *builder) planStatusCommand() *cobra.Command {

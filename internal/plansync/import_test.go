@@ -1,0 +1,685 @@
+package plansync
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/planfile"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// pair is two stores sharing a plan directory: the fixture that writes it and a
+// clone rebuilt from it, whose display IDs are the same.
+type pair struct {
+	there *fixture
+	here  *target
+	svc   *service.Service
+	dir   string
+}
+
+func newPair(t *testing.T) *pair {
+	t.Helper()
+	f, dir := exported(t)
+	g := newTarget(t)
+	g.mustRebuild(t, dir)
+	return &pair{there: f, here: g, dir: dir, svc: must(service.New(g.st, service.Options{ProjectID: g.projectID}))}
+}
+
+// publish exports what was changed there.
+func (p *pair) publish(t *testing.T) {
+	t.Helper()
+	if r := p.there.export(t, p.dir, ExportOptions{}); r.Refused {
+		t.Fatalf("export refused: %v", r.Unimported)
+	}
+}
+
+func (p *pair) run(t *testing.T, opts ImportOptions) (ImportReport, error) {
+	t.Helper()
+	return Import(t.Context(), p.here.st, p.svc, p.here.projectID, p.dir, opts)
+}
+
+func (p *pair) pull(t *testing.T, opts ImportOptions) ImportReport {
+	t.Helper()
+	r, err := p.run(t, opts)
+	ok(t, err)
+	return r
+}
+
+func (p *pair) task(t *testing.T, id int64) domain.Task {
+	t.Helper()
+	return must(p.here.st.GetTask(t.Context(), id))
+}
+
+func (p *pair) base(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, r := range must(p.here.st.ListSyncBase(t.Context(), p.here.projectID)) {
+		out[r.Kind+"/"+r.Key] = r.Content
+	}
+	return out
+}
+
+func (p *pair) status(t *testing.T) StatusReport {
+	t.Helper()
+	return must(Status(t.Context(), p.here.st, p.here.projectID, p.dir))
+}
+
+// publishHere exports the clone without force.
+func (p *pair) publishHere(t *testing.T) {
+	t.Helper()
+	r := must(Export(t.Context(), p.here.st, p.here.projectID, p.dir, ExportOptions{}))
+	if r.Refused {
+		t.Fatalf("export refused: %v", r.Unimported)
+	}
+}
+
+func (p *pair) events(t *testing.T) []string {
+	t.Helper()
+	db := must(sql.Open("sqlite", "file:"+p.here.path+"?_pragma=busy_timeout(5000)"))
+	defer func() { _ = db.Close() }()
+	rows := must(db.QueryContext(t.Context(), "SELECT type FROM events ORDER BY id"))
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var typ string
+		ok(t, rows.Scan(&typ))
+		out = append(out, typ)
+	}
+	ok(t, rows.Err())
+	return out
+}
+
+func rename(t *testing.T, svc *service.Service, id int64, title string) {
+	t.Helper()
+	must(svc.UpdateTask(t.Context(), id, service.TaskPatch{Title: &title}))
+}
+
+func describe(t *testing.T, svc *service.Service, id int64, text string) {
+	t.Helper()
+	must(svc.UpdateTask(t.Context(), id, service.TaskPatch{Description: &text}))
+}
+
+func conflictsOf(r ImportReport) []string {
+	var out []string
+	for _, c := range r.normalized().Conflicts {
+		out = append(out, string(c.Kind)+" "+c.Ref+" "+string(c.Reason))
+	}
+	return out
+}
+
+func wantConflicts(t *testing.T, r ImportReport, want ...string) {
+	t.Helper()
+	if got := conflictsOf(r); !slices.Equal(got, want) {
+		t.Errorf("conflicts = %q, want %q", got, want)
+	}
+}
+
+func wantClean(t *testing.T, r ImportReport) {
+	t.Helper()
+	if len(r.Changes) != 0 || len(r.Conflicts) != 0 || len(r.Notes) != 0 {
+		t.Errorf("report = %+v", r)
+	}
+}
+
+func ref(kind domain.Kind, id int64) string { return domain.FormatID(kind, id) }
+
+func TestImportAddsUpdatesDeletes(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	ctx := t.Context()
+	f := p.there
+	rename(t, f.svc, f.taskB, "Task B renamed")
+	added := must(f.svc.CreateTask(ctx, service.TaskInput{MilestoneID: f.second, Title: "Task D"}))
+	must(f.svc.DeleteTask(ctx, f.taskC, true))
+	p.publish(t)
+
+	r := p.pull(t, ImportOptions{})
+	if a, u, d, c := r.Counts(); a != 1 || u != 1 || d != 1 || c != 0 {
+		t.Fatalf("counts = %d %d %d %d: %+v", a, u, d, c, r)
+	}
+	if r.Unchanged == 0 {
+		t.Error("nothing unchanged")
+	}
+	for _, c := range r.Changes {
+		if c.Ref == "" || c.Title == "" {
+			t.Errorf("change = %+v", c)
+		}
+	}
+	if got := p.task(t, f.taskB).Title; got != "Task B renamed" {
+		t.Errorf("title = %q", got)
+	}
+	if got := p.task(t, idOf(domain.KindTask, added.ID)).Title; got != "Task D" {
+		t.Errorf("added title = %q", got)
+	}
+	if _, err := p.here.st.GetTask(ctx, f.taskC); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("deleted task err = %v", err)
+	}
+	events := p.events(t)
+	for _, want := range []string{"task.created", "task.updated", "task.deleted"} {
+		if !slices.Contains(events, want) {
+			t.Errorf("events lack %s: %v", want, events)
+		}
+	}
+	if s := p.status(t); s.ToImport != 0 || s.Diverged != 0 || s.ToExport != 0 {
+		t.Errorf("status = %+v", s)
+	}
+}
+
+func TestImportNoChangeIsIdempotent(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	r := p.pull(t, ImportOptions{})
+	wantClean(t, r)
+	if len(p.events(t)) != 0 || r.Unchanged == 0 {
+		t.Errorf("events = %v, unchanged = %d", p.events(t), r.Unchanged)
+	}
+
+	rename(t, p.there.svc, p.there.taskB, "Theirs")
+	p.publish(t)
+	p.pull(t, ImportOptions{})
+	events, base := p.events(t), p.base(t)
+	wantClean(t, p.pull(t, ImportOptions{}))
+	if !slices.Equal(events, p.events(t)) || !mapsEqual(base, p.base(t)) {
+		t.Error("the second import wrote")
+	}
+}
+
+func TestImportLocalOnlyChangeKept(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	rename(t, p.svc, p.there.taskB, "Ours")
+	added := must(p.svc.CreateTask(t.Context(), service.TaskInput{MilestoneID: p.there.second, Title: "Only here"}))
+	base := p.base(t)
+
+	wantClean(t, p.pull(t, ImportOptions{}))
+	if p.task(t, p.there.taskB).Title != "Ours" || p.task(t, idOf(domain.KindTask, added.ID)).Title != "Only here" {
+		t.Error("the local changes were not kept")
+	}
+	if !mapsEqual(base, p.base(t)) {
+		t.Error("the base changed")
+	}
+	if s := p.status(t); s.ToExport != 2 || s.ToImport != 0 || s.Diverged != 0 {
+		t.Errorf("status = %+v", s)
+	}
+}
+
+// conflicted returns a pair where both sides renamed task B, and the other
+// changed its description too.
+func conflicted(t *testing.T) (*pair, string) {
+	t.Helper()
+	p := newPair(t)
+	rename(t, p.there.svc, p.there.taskB, "Theirs")
+	describe(t, p.there.svc, p.there.taskB, "Their description")
+	rename(t, p.svc, p.there.taskB, "Ours")
+	p.publish(t)
+	return p, "task/" + p.there.stable(t, domain.KindTask, p.there.taskB)
+}
+
+func TestImportBothChangedConflict(t *testing.T) {
+	t.Parallel()
+	p, key := conflicted(t)
+	base := p.base(t)[key]
+
+	r := p.pull(t, ImportOptions{})
+	wantConflicts(t, r, "task "+ref(domain.KindTask, p.there.taskB)+" both_changed")
+	want := []FieldConflict{{Field: "title", Local: "Ours", Incoming: "Theirs"}}
+	if len(r.Conflicts) != 1 || !slices.Equal(r.Conflicts[0].Fields, want) {
+		t.Errorf("conflicts = %+v", r.Conflicts)
+	}
+	if task := p.task(t, p.there.taskB); task.Title != "Ours" || task.Description != "Their description" {
+		t.Errorf("task = %+v", task)
+	}
+	if p.base(t)[key] != base {
+		t.Error("the base of the conflicted task advanced")
+	}
+	wantConflicts(t, p.pull(t, ImportOptions{}), conflictsOf(r)...)
+}
+
+func TestImportTakeTheirs(t *testing.T) {
+	t.Parallel()
+	p, key := conflicted(t)
+	id := ref(domain.KindTask, p.there.taskB)
+
+	r := p.pull(t, ImportOptions{TakeTheirs: []string{strings.ToLower(id)}})
+	wantConflicts(t, r)
+	if task := p.task(t, p.there.taskB); task.Title != "Theirs" || task.Description != "Their description" {
+		t.Errorf("task = %+v", task)
+	}
+	if p.base(t)[key] != readFile(t, p.dir, taskPath(p.there, t, p.there.taskB)) {
+		t.Error("the base is not the incoming text")
+	}
+	wantClean(t, p.pull(t, ImportOptions{}))
+	if !p.status(t).InSync {
+		t.Errorf("status = %+v", p.status(t))
+	}
+}
+
+func TestImportTakeOurs(t *testing.T) {
+	t.Parallel()
+	p, key := conflicted(t)
+	path := taskPath(p.there, t, p.there.taskB)
+	incoming := readFile(t, p.dir, path)
+
+	r := p.pull(t, ImportOptions{TakeOurs: []string{ref(domain.KindTask, p.there.taskB)}})
+	wantConflicts(t, r)
+	if task := p.task(t, p.there.taskB); task.Title != "Ours" || task.Description != "Their description" {
+		t.Errorf("task = %+v", task)
+	}
+	if p.base(t)[key] != incoming || readFile(t, p.dir, path) != incoming {
+		t.Error("the base or the file is not the incoming text")
+	}
+	if s := p.status(t); s.ToExport != 1 || s.ToImport != 0 || s.Diverged != 0 {
+		t.Errorf("status = %+v", s)
+	}
+	p.publishHere(t)
+	if got := readFile(t, p.dir, path); !strings.Contains(got, "title: Ours") {
+		t.Errorf("exported file = %s", got)
+	}
+	wantClean(t, p.pull(t, ImportOptions{}))
+}
+
+func TestImportTakeOursOfDelete(t *testing.T) {
+	t.Parallel()
+	t.Run("removed there, edited here", func(t *testing.T) {
+		t.Parallel()
+		p := newPair(t)
+		id := p.there.taskA
+		path := taskPath(p.there, t, id)
+		must(p.there.svc.DeleteTask(t.Context(), id, true))
+		rename(t, p.svc, id, "Ours")
+		p.publish(t)
+
+		r := p.pull(t, ImportOptions{})
+		wantConflicts(t, r, "task "+ref(domain.KindTask, id)+" deleted_there_changed_here")
+		if notes := must(p.here.st.ListTaskNotes(t.Context(), id)); len(notes) != 2 {
+			t.Errorf("%d notes while the delete is in conflict", len(notes))
+		}
+
+		wantConflicts(t, p.pull(t, ImportOptions{TakeOurs: []string{ref(domain.KindTask, id)}}))
+		if notes := must(p.here.st.ListTaskNotes(t.Context(), id)); len(notes) != 2 {
+			t.Errorf("%d notes after taking ours", len(notes))
+		}
+		p.publishHere(t)
+		if !strings.Contains(readFile(t, p.dir, path), "title: Ours") {
+			t.Error("the task was not exported again")
+		}
+		if got := len(must(planfile.ReadDir(p.dir))); got == 0 || !p.status(t).InSync {
+			t.Errorf("status = %+v", p.status(t))
+		}
+		wantClean(t, p.pull(t, ImportOptions{}))
+	})
+	t.Run("deleted here, edited there", func(t *testing.T) {
+		t.Parallel()
+		p := newPair(t)
+		id := p.there.taskC
+		path := taskPath(p.there, t, id)
+		must(p.svc.DeleteTask(t.Context(), id, true))
+		rename(t, p.there.svc, id, "Theirs")
+		p.publish(t)
+
+		wantConflicts(t, p.pull(t, ImportOptions{}), "task  deleted_here_changed_there")
+		wantConflicts(t, p.pull(t, ImportOptions{All: TakeOurs}))
+		p.publishHere(t)
+		if _, err := os.Stat(filepath.Join(p.dir, path)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the file was not removed: %v", err)
+		}
+		wantClean(t, p.pull(t, ImportOptions{}))
+	})
+}
+
+func TestImportBaseIsIncomingText(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	id := p.there.taskB
+	describe(t, p.there.svc, id, "Theirs")
+	rename(t, p.svc, id, "Ours")
+	p.publish(t)
+
+	wantConflicts(t, p.pull(t, ImportOptions{}))
+	if task := p.task(t, id); task.Title != "Ours" || task.Description != "Theirs" {
+		t.Errorf("task = %+v", task)
+	}
+	if s := p.status(t); s.ToExport != 1 || s.ToImport != 0 || s.Diverged != 0 {
+		t.Errorf("status = %+v", s)
+	}
+	p.publishHere(t)
+}
+
+func TestImportTakeNotInConflictIsAnError(t *testing.T) {
+	t.Parallel()
+	p, _ := conflicted(t)
+	rename(t, p.there.svc, p.there.taskC, "Incoming only")
+	p.publish(t)
+	hidden := must(p.here.st.GetMilestone(t.Context(), p.task(t, p.there.oneOff).MilestoneID))
+	base := p.base(t)
+
+	conflict := ref(domain.KindTask, p.there.taskB)
+	for name, tc := range map[string]struct {
+		opts ImportOptions
+		want error
+	}{
+		"not in conflict": {ImportOptions{TakeTheirs: []string{conflict, ref(domain.KindTask, p.there.taskC)}}, domain.ErrInvalid},
+		"unknown":         {ImportOptions{TakeOurs: []string{"T-999"}}, store.ErrNotFound},
+		"hidden":          {ImportOptions{TakeOurs: []string{ref(domain.KindMilestone, hidden.ID)}}, store.ErrNotFound},
+		"empty":           {ImportOptions{TakeOurs: []string{""}}, store.ErrNotFound},
+		"both sides":      {ImportOptions{TakeOurs: []string{conflict}, TakeTheirs: []string{conflict}}, domain.ErrInvalid},
+		"unknown side":    {ImportOptions{All: "mine"}, domain.ErrInvalid},
+	} {
+		if _, err := p.run(t, tc.opts); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+	if len(p.events(t)) != 1 || !mapsEqual(base, p.base(t)) || p.task(t, p.there.taskC).Title != "Task C" {
+		t.Errorf("something was written: events = %v", p.events(t))
+	}
+}
+
+func TestImportAllTheirs(t *testing.T) {
+	t.Parallel()
+	p, _ := conflicted(t)
+	rename(t, p.there.svc, p.there.taskC, "Theirs C")
+	rename(t, p.svc, p.there.taskC, "Ours C")
+	p.publish(t)
+
+	wantConflicts(t, p.pull(t, ImportOptions{All: TakeTheirs}))
+	if p.task(t, p.there.taskB).Title != "Theirs" || p.task(t, p.there.taskC).Title != "Theirs C" {
+		t.Error("theirs was not taken")
+	}
+	if !p.status(t).InSync {
+		t.Errorf("status = %+v", p.status(t))
+	}
+}
+
+func TestImportDeleteRefusedByGuard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	must(f.svc.SetTaskStatus(ctx, f.taskA, domain.StatusInProgress, ""))
+	dir := filepath.Join(t.TempDir(), "plan")
+	f.export(t, dir, ExportOptions{})
+	g := newTarget(t)
+	g.mustRebuild(t, dir)
+	p := &pair{there: f, here: g, dir: dir, svc: must(service.New(g.st, service.Options{ProjectID: g.projectID}))}
+	key := "task/" + f.stable(t, domain.KindTask, f.taskA)
+	must(f.svc.DeleteTask(ctx, f.taskA, true))
+	p.publish(t)
+	base := p.base(t)[key]
+	id := ref(domain.KindTask, f.taskA)
+
+	for _, opts := range []ImportOptions{{}, {TakeTheirs: []string{id}}} {
+		r := p.pull(t, opts)
+		if !slices.Contains(conflictsOf(r), "task "+id+" delete_refused") {
+			t.Fatalf("conflicts = %q", conflictsOf(r))
+		}
+		if p.task(t, f.taskA).Status != domain.StatusInProgress || p.base(t)[key] != base {
+			t.Error("the refused task or its base changed")
+		}
+	}
+
+	wantConflicts(t, p.pull(t, ImportOptions{TakeOurs: []string{id}}))
+	if len(must(p.here.st.ListTaskNotes(ctx, f.taskA))) != 2 {
+		t.Error("the notes of the kept task were deleted")
+	}
+	p.publishHere(t)
+	wantClean(t, p.pull(t, ImportOptions{}))
+}
+
+func TestImportUnboundRepository(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	ctx := t.Context()
+	f := p.there
+	repo := must(f.svc.AddRepository(ctx, service.RepositoryInput{Name: "tools", RemoteURL: "https://example.com/tools.git"}))
+	repoID := idOf(domain.KindRepository, repo.ID)
+	tools := must(f.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: f.initiative, Title: "Tools"}))
+	m := must(f.st.GetMilestone(ctx, idOf(domain.KindMilestone, tools.ID)))
+	m.RepositoryID = &repoID
+	ok(t, f.st.UpdateMilestone(ctx, &m))
+	added := must(f.svc.CreateTask(ctx, service.TaskInput{MilestoneID: m.ID, Title: "In tools"}))
+	must(f.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: f.initiative, Title: "After tools", DependsOn: []int64{m.ID}}))
+	rename(t, f.svc, f.taskB, "Renamed")
+	p.publish(t)
+
+	r := p.pull(t, ImportOptions{})
+	wantConflicts(t, r, "milestone  unbound_repository")
+	if a, u, _, _ := r.Counts(); a != 0 || u != 1 {
+		t.Errorf("report = %+v", r)
+	}
+	if d := r.Conflicts[0].Detail; !strings.Contains(d, `"tools"`) || !strings.Contains(d, "wait for it (2)") {
+		t.Errorf("detail = %q", d)
+	}
+	if _, found := p.base(t)["milestone/"+m.StableID]; found {
+		t.Error("the base holds the unbound milestone")
+	}
+	wantConflicts(t, p.pull(t, ImportOptions{All: TakeTheirs}), "milestone  unbound_repository")
+
+	must(p.svc.AddRepository(ctx, service.RepositoryInput{Name: "tools", RemoteURL: "https://example.com/tools.git"}))
+	r = p.pull(t, ImportOptions{})
+	wantConflicts(t, r)
+	if a, _, _, _ := r.Counts(); a != 3 {
+		t.Errorf("report = %+v", r)
+	}
+	if p.task(t, idOf(domain.KindTask, added.ID)).Title != "In tools" || !p.status(t).InSync {
+		t.Errorf("status = %+v", p.status(t))
+	}
+}
+
+func TestImportDeletedParentGainsChild(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (*pair, int64) {
+		t.Helper()
+		p := newPair(t)
+		must(p.svc.DeleteTask(t.Context(), p.there.taskB, true))
+		must(p.there.svc.AddTaskNote(t.Context(), p.there.taskB, domain.NoteGeneral, "Added there"))
+		p.publish(t)
+		return p, p.there.taskB
+	}
+	notes := func(t *testing.T, p *pair) int {
+		t.Helper()
+		n := 0
+		for _, f := range must(Collect(t.Context(), p.here.st, p.here.projectID)).Files {
+			if f.Kind == planfile.KindNote {
+				n++
+			}
+		}
+		return n
+	}
+	t.Run("conflict", func(t *testing.T) {
+		t.Parallel()
+		p, _ := setup(t)
+		r := p.pull(t, ImportOptions{})
+		wantConflicts(t, r, "task  deleted_here_changed_there")
+		if !strings.Contains(r.Conflicts[0].Detail, "wait for it (1)") || len(r.Changes) != 0 {
+			t.Errorf("report = %+v", r)
+		}
+		if s := p.status(t); s.ToImport != 1 {
+			t.Errorf("status = %+v", s)
+		}
+	})
+	t.Run("theirs restores it with its notes", func(t *testing.T) {
+		t.Parallel()
+		p, _ := setup(t)
+		before := notes(t, p)
+		r := p.pull(t, ImportOptions{All: TakeTheirs})
+		wantConflicts(t, r)
+		if a, _, _, _ := r.Counts(); a != 3 || notes(t, p) != before+2 {
+			t.Errorf("notes = %d, report = %+v", notes(t, p), r)
+		}
+		if !p.status(t).InSync {
+			t.Errorf("status = %+v", p.status(t))
+		}
+	})
+	t.Run("ours leaves the note out", func(t *testing.T) {
+		t.Parallel()
+		p, _ := setup(t)
+		before := notes(t, p)
+		r := p.pull(t, ImportOptions{All: TakeOurs})
+		wantConflicts(t, r)
+		if len(r.Changes) != 0 || len(r.Notes) != 1 || notes(t, p) != before {
+			t.Errorf("report = %+v", r)
+		}
+		p.publishHere(t)
+		wantClean(t, p.pull(t, ImportOptions{}))
+	})
+}
+
+func TestImportDependencyOnDeletedMilestone(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	ctx := t.Context()
+	f := p.there
+	must(p.svc.DeleteMilestone(ctx, f.docsMilestone, true))
+	title := "Second renamed"
+	deps := []int64{f.first, f.docsMilestone}
+	must(f.svc.UpdateMilestone(ctx, f.second, service.MilestonePatch{Title: &title, DependsOn: &deps}))
+	p.publish(t)
+
+	wantConflicts(t, p.pull(t, ImportOptions{}), "milestone  deleted_here_changed_there")
+	wantConflicts(t, p.pull(t, ImportOptions{All: TakeOurs}))
+	m := must(p.here.st.GetMilestone(ctx, f.second))
+	got := must(p.here.st.ListMilestoneDependencies(ctx, p.here.projectID, 0))[f.second]
+	if m.Title != title || !slices.Equal(got, []int64{f.first}) {
+		t.Errorf("milestone = %+v, depends on %v", m, got)
+	}
+	p.publishHere(t)
+	wantClean(t, p.pull(t, ImportOptions{}))
+}
+
+func TestImportReportsRenamedSlugs(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	must(p.there.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Same"}))
+	must(p.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Same"}))
+	p.publish(t)
+
+	r := p.pull(t, ImportOptions{})
+	if len(r.Notes) != 1 || !regexp.MustCompile(`^the slug "same" of initiative I-\d+ was taken, so it is now "same-2"$`).MatchString(r.Notes[0]) {
+		t.Errorf("notes = %q", r.Notes)
+	}
+}
+
+func TestImportDryRunWritesNothing(t *testing.T) {
+	t.Parallel()
+	p, _ := conflicted(t)
+	must(p.there.svc.CreateTask(t.Context(), service.TaskInput{MilestoneID: p.there.second, Title: "Task D"}))
+	p.publish(t)
+	counts, base := p.here.counts(t), p.base(t)
+	collected := must(Collect(t.Context(), p.here.st, p.here.projectID))
+
+	for _, opts := range []ImportOptions{{DryRun: true}, {DryRun: true, All: TakeTheirs}} {
+		r := p.pull(t, opts)
+		if a, u, _, _ := r.Counts(); !r.DryRun || a != 1 || u != 1 {
+			t.Errorf("report = %+v", r)
+		}
+		for _, c := range r.Changes {
+			if c.Action == ActionAdd && c.Ref != "" {
+				t.Errorf("a dry run gave an add the ID %s", c.Ref)
+			}
+		}
+	}
+	after := must(Collect(t.Context(), p.here.st, p.here.projectID))
+	if !mapsEqual(resources(collected), resources(after)) || !mapsEqual(base, p.base(t)) {
+		t.Error("the database or the base changed")
+	}
+	for table, n := range p.here.counts(t) {
+		if n != counts[table] {
+			t.Errorf("%s holds %d rows, had %d", table, n, counts[table])
+		}
+	}
+}
+
+func TestImportMissingDirectory(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.dir = filepath.Join(t.TempDir(), "none")
+	_, err := p.run(t, ImportOptions{})
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	for _, want := range []string{"ralph plan export", "ralph plan rebuild", "database is empty"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+}
+
+func TestImportMalformedFileNamesPath(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	path := taskPath(p.there, t, p.there.taskB)
+	ok(t, os.WriteFile(filepath.Join(p.dir, path), []byte("nonsense\n"), 0o644))
+	if _, err := p.run(t, ImportOptions{}); !errors.Is(err, planfile.ErrInvalid) || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v", err)
+	}
+
+	p = newPair(t)
+	path = taskPath(p.there, t, p.there.taskB)
+	editRecord(t, p.dir, path, planfile.KindTask, func(v *planfile.Task) { v.Milestone = extraKey })
+	if _, err := p.run(t, ImportOptions{}); !errors.Is(err, ErrUnresolved) || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestImportApplyFailureLeavesBase(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	rename(t, p.there.svc, p.there.taskC, "Theirs")
+	p.publish(t)
+	path := taskPath(p.there, t, p.there.taskB)
+	editRecord(t, p.dir, path, planfile.KindTask, func(v *planfile.Task) { v.Title = "" })
+	base := p.base(t)
+
+	if _, err := p.run(t, ImportOptions{}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), path) {
+		t.Fatalf("err = %v", err)
+	}
+	if !mapsEqual(base, p.base(t)) || len(p.events(t)) != 0 || p.task(t, p.there.taskC).Title != "Task C" {
+		t.Error("something was written")
+	}
+}
+
+func TestImportNeverNamesHiddenParents(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	ctx := t.Context()
+	f := p.there
+	milestone := must(p.here.st.GetMilestone(ctx, p.task(t, f.oneOff).MilestoneID))
+	initiative := must(p.here.st.GetInitiative(ctx, milestone.InitiativeID))
+	hidden := regexp.MustCompile(`\b(` + ref(domain.KindMilestone, milestone.ID) + `|` + ref(domain.KindInitiative, initiative.ID) + `)\b`)
+	mPath := "milestones/" + milestone.StableID + ".md"
+	iPath := "initiatives/" + initiative.StableID + ".md"
+
+	editRecord(t, p.dir, mPath, planfile.KindMilestone, func(v *planfile.Milestone) { v.Title = "Their parent"; v.Slug = "their-parent" })
+	editRecord(t, p.dir, iPath, planfile.KindInitiative, func(v *planfile.Initiative) { v.Title = "Their parent" })
+	milestone.Title = "Our parent"
+	ok(t, p.here.st.UpdateMilestone(ctx, &milestone))
+	initiative.Title = "Our parent"
+	ok(t, p.here.st.UpdateInitiative(ctx, &initiative))
+
+	check := func(r ImportReport) {
+		t.Helper()
+		out := render(t, r) + NextSteps(r) + string(must(json.Marshal(r)))
+		if hidden.MatchString(out) {
+			t.Errorf("a hidden parent is named:\n%s", out)
+		}
+	}
+	task := ref(domain.KindTask, f.oneOff)
+	r := p.pull(t, ImportOptions{})
+	wantConflicts(t, r, "task "+task+" both_changed")
+	check(r)
+
+	r = p.pull(t, ImportOptions{TakeTheirs: []string{task}})
+	wantConflicts(t, r)
+	check(r)
+	if got := must(p.here.st.GetMilestone(ctx, milestone.ID)).Title; got != "Their parent" {
+		t.Errorf("hidden title = %q", got)
+	}
+}
