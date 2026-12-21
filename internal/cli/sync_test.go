@@ -269,3 +269,32 @@ func TestSyncReportsMergedOneOff(t *testing.T) {
 		t.Error("branch not deleted")
 	}
 }
+
+func TestSyncRecordsOneOffMerge(t *testing.T) {
+	t.Parallel()
+	t.Run("text", func(t *testing.T) {
+		t.Parallel()
+		e := newLoopEnv(t, 0)
+		id, _ := e.mergeOneOffOnRemote()
+		out := e.mustRun("sync")
+		if !strings.HasSuffix(out, "recorded merged: "+id+"\n") {
+			t.Errorf("output = %q", out)
+		}
+		e.noHiddenIDs("text output", out)
+		e.noHiddenIDs("error stream", e.errOut.String())
+	})
+	t.Run("json", func(t *testing.T) {
+		t.Parallel()
+		e := newLoopEnv(t, 0)
+		id, _ := e.mergeOneOffOnRemote()
+		var res struct {
+			Recorded []string `json:"recorded_merges"`
+		}
+		e.mustJSON(&res, "sync")
+		if len(res.Recorded) != 1 || res.Recorded[0] != id {
+			t.Errorf("recorded_merges = %v, want [%s]", res.Recorded, id)
+		}
+		e.noHiddenIDs("JSON output", e.out.String())
+		e.noHiddenIDs("error stream", e.errOut.String())
+	})
+}

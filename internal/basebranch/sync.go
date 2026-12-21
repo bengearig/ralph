@@ -40,7 +40,7 @@ func (o SyncOptions) recorder(svc *service.Service) (recordFunc, time.Time) {
 
 func recorderFor(svc *service.Service, record recordFunc, now time.Time) (recordFunc, time.Time) {
 	if record == nil {
-		record = svc.RecordMilestoneMerged
+		record = svc.WithImplicit().RecordMilestoneMerged
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -276,10 +276,11 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 // merged into baseRef, and returns their IDs. A milestone whose check or
 // recording fails is skipped with a warning. It writes nothing to git.
 func RecordMerges(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
-	return recordMerges(ctx, svc, svc.RecordMilestoneMerged, cfg, projectDir, baseRef, now)
+	return recordMerges(ctx, svc, svc.WithImplicit().RecordMilestoneMerged, cfg, projectDir, baseRef, now)
 }
 
 func recordMerges(ctx context.Context, svc *service.Service, record recordFunc, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
+	svc = svc.WithImplicit()
 	recorded, warnings := []string{}, []string{}
 	ms, err := svc.ListMilestones(ctx, 0, service.ListOptions{})
 	if err != nil {
@@ -302,26 +303,32 @@ func recordMerges(ctx context.Context, svc *service.Service, record recordFunc, 
 	}
 	slices.SortFunc(cands, func(a, b candidate) int { return cmp.Compare(a.n, b.n) })
 	for _, c := range cands {
-		in, err := drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+		display := c.id
+		w, err := svc.WorkOf(ctx, c.n)
 		if err == nil {
-			var report drift.Report
-			in.BaseRef = baseRef
-			report, err = drift.Check(ctx, in)
-			if err == nil && report.State != drift.StateMerged {
-				continue
+			display = w.DisplayID
+			var in drift.Input
+			in, err = drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+			if err == nil {
+				var report drift.Report
+				in.BaseRef = baseRef
+				report, err = drift.Check(ctx, in)
+				if err == nil && report.State != drift.StateMerged {
+					continue
+				}
 			}
 		}
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", c.id, err))
+			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", display, err))
 			continue
 		}
 		done, err := record(ctx, c.n, now)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("could not record %s as merged: %v", c.id, err))
+			warnings = append(warnings, fmt.Sprintf("could not record %s as merged: %v", display, err))
 			continue
 		}
 		if done {
-			recorded = append(recorded, c.id)
+			recorded = append(recorded, display)
 		}
 	}
 	return recorded, warnings, nil
