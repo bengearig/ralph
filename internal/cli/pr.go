@@ -22,18 +22,18 @@ var newPRProvider = pr.Open
 func (b *builder) prCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pr",
-		Short: "Open pull requests for milestones",
+		Short: "Open pull requests for milestones and one-off tasks",
 	}
 	cmd.AddCommand(b.prCreateCommand(), b.prUnlinkCommand())
 	return cmd
 }
 
 func (b *builder) prCreateCommand() *cobra.Command {
-	var milestone string
+	var milestone, task string
 	var dryRun, force bool
 	cmd := &cobra.Command{
-		Use:   "create --milestone M-n",
-		Short: "Open the pull request for a milestone's branch",
+		Use:   "create (--milestone M-n | --task T-n)",
+		Short: "Open the pull request for a milestone's or one-off task's branch",
 		Long: fmt.Sprintf(`Pushes the milestone's branch to git.remote (never forced), opens the pull
 request for it, and records it on the milestone.
 
@@ -62,54 +62,64 @@ running in the project, the milestone's branch is checked out with uncommitted
 changes, a DONE task has no recorded commit (when loop.commit_per_task is on),
 or the milestone is not DONE. Every reason is listed. Wait for the loop to
 finish and rerun, or pass --force; --dry-run reports the reasons as warnings.
-A milestone that already records a pull request is not checked.`, names.Binary),
+A milestone that already records a pull request is not checked.
+
+With --task T-n the pull request is for a one-off task (one created without a
+milestone, for example with %[1]s task quick) and is titled and described by
+the task. A task that belongs to a milestone is refused with the milestone to
+use instead. The dependency check does not apply to a one-off.`, names.Binary),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			id, err := parseID(domain.KindMilestone, milestone)
-			if err != nil {
-				return fmt.Errorf("--milestone: %w", err)
-			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.prCreate(ctx, id, pullrequest.Options{DryRun: dryRun, Force: force})
+				w, wa, err := a.prWork(ctx, milestone, task)
+				if err != nil {
+					return err
+				}
+				return wa.prCreate(ctx, w, pullrequest.Options{DryRun: dryRun, Force: force})
 			})
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1 (required)")
+	f.StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1")
+	f.StringVar(&task, "task", "", "one-off task ID, e.g. T-12")
 	f.BoolVar(&force, "force", false, "skip the unmerged-dependency check, the stale-base check, and the readiness check")
 	f.BoolVar(&dryRun, "dry-run", false, "show what would happen without pushing or calling the provider")
-	_ = cmd.MarkFlagRequired("milestone")
+	cmd.MarkFlagsOneRequired("milestone", "task")
+	cmd.MarkFlagsMutuallyExclusive("milestone", "task")
 	return cmd
 }
 
 func (b *builder) prUnlinkCommand() *cobra.Command {
-	var milestone string
+	var milestone, task string
 	cmd := &cobra.Command{
-		Use:   "unlink --milestone M-n",
-		Short: "Forget a milestone's recorded pull request",
-		Long: `Clears the pull request recorded for a milestone, so pr create can open a new
+		Use:   "unlink (--milestone M-n | --task T-n)",
+		Short: "Forget a milestone's or one-off task's recorded pull request",
+		Long: `Clears the pull request recorded for a milestone or one-off task, so pr create can open a new
 one, for example after the old one was declined or closed. It changes nothing
 on the hosting service and needs no provider, token, or network.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			id, err := parseID(domain.KindMilestone, milestone)
-			if err != nil {
-				return fmt.Errorf("--milestone: %w", err)
-			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.prUnlink(ctx, id)
+				w, wa, err := a.prWork(ctx, milestone, task)
+				if err != nil {
+					return err
+				}
+				return wa.prUnlink(ctx, w)
 			})
 		},
 	}
-	cmd.Flags().StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1 (required)")
-	_ = cmd.MarkFlagRequired("milestone")
+	f := cmd.Flags()
+	f.StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1")
+	f.StringVar(&task, "task", "", "one-off task ID, e.g. T-12")
+	cmd.MarkFlagsOneRequired("milestone", "task")
+	cmd.MarkFlagsMutuallyExclusive("milestone", "task")
 	return cmd
 }
 
-func (a *app) prCreate(ctx context.Context, id int64, opts pullrequest.Options) error {
+func (a *app) prCreate(ctx context.Context, w service.Work, opts pullrequest.Options) error {
 	res, err := pullrequest.Open(ctx, pullrequest.Deps{
 		Service: a.svc, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
-	}, id, opts)
+	}, w.MilestoneID, opts)
 	if err != nil {
 		return err
 	}
@@ -161,8 +171,8 @@ func (a *app) writePRDryRun(res pullrequest.Result) error {
 	return err
 }
 
-func (a *app) prUnlink(ctx context.Context, id int64) error {
-	removed, err := a.svc.ClearMilestonePullRequest(ctx, id)
+func (a *app) prUnlink(ctx context.Context, w service.Work) error {
+	removed, err := a.svc.ClearMilestonePullRequest(ctx, w.MilestoneID)
 	if err != nil {
 		return err
 	}
@@ -176,7 +186,7 @@ func (a *app) prUnlink(ctx context.Context, id int64) error {
 		return writeJSON(a.rt.Out, struct {
 			Milestone string                   `json:"milestone"`
 			Unlinked  *service.PullRequestView `json:"unlinked"`
-		}{domain.FormatID(domain.KindMilestone, id), view})
+		}{w.DisplayID, view})
 	}
 	if view == nil {
 		_, err = fmt.Fprintln(a.rt.Out, "nothing to unlink")
@@ -203,4 +213,19 @@ func pullRequestLine(v service.PullRequestView) string {
 		return v.URL
 	}
 	return fmt.Sprintf("%s %s/%s#%d", v.Provider, v.Namespace, v.Repository, v.Number)
+}
+
+// prWork is work with each flag's ID kind checked first.
+func (a *app) prWork(ctx context.Context, milestone, task string) (service.Work, *app, error) {
+	if milestone != "" {
+		if _, err := parseID(domain.KindMilestone, milestone); err != nil {
+			return service.Work{}, nil, fmt.Errorf("--milestone: %w", err)
+		}
+	}
+	if task != "" {
+		if _, err := parseID(domain.KindTask, task); err != nil {
+			return service.Work{}, nil, fmt.Errorf("--task: %w", err)
+		}
+	}
+	return a.work(ctx, milestone, task)
 }
