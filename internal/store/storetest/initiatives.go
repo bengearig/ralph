@@ -251,6 +251,33 @@ var initiativeCases = []Case{
 		},
 	},
 	{
+		Name:   "clear-implicit-unhides-the-initiative-and-keeps-updated-at",
+		Covers: []string{"ClearInitiativeImplicit", "GetInitiative", "ListInitiatives"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			hidden := initiativeValue(p.ID)
+			hidden.Implicit = true
+			noErr(t, "CreateInitiative", st.CreateInitiative(t.Context(), &hidden))
+			wantIDs(t, "before", initiativeIDs(listInitiatives(t, st, store.InitiativeFilter{ProjectID: p.ID, Implicit: store.ImplicitExclude})), nil)
+
+			noErr(t, "ClearInitiativeImplicit", st.ClearInitiativeImplicit(t.Context(), hidden.ID))
+			got, err := st.GetInitiative(t.Context(), hidden.ID)
+			noErr(t, "GetInitiative", err)
+			if got.Implicit {
+				t.Fatal("Implicit = true after ClearInitiativeImplicit")
+			}
+			sameTime(t, "UpdatedAt", got.UpdatedAt, hidden.UpdatedAt)
+			wantIDs(t, "after", initiativeIDs(listInitiatives(t, st, store.InitiativeFilter{ProjectID: p.ID, Implicit: store.ImplicitExclude})), []int64{hidden.ID})
+		},
+	},
+	{
+		Name:   "clear-implicit-on-a-missing-initiative-gives-not-found",
+		Covers: []string{"ClearInitiativeImplicit"},
+		Run: func(t *testing.T, st store.Store) {
+			wantErr(t, "ClearInitiativeImplicit", st.ClearInitiativeImplicit(t.Context(), 987654), store.ErrNotFound)
+		},
+	},
+	{
 		Name:   "list-orders-by-ascending-id-within-a-project",
 		Covers: []string{"ListInitiatives"},
 		Run: func(t *testing.T, st store.Store) {

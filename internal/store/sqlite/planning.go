@@ -164,6 +164,16 @@ func (s *Store) SetInitiativeArchived(ctx context.Context, id int64, at time.Tim
 	return affectedOne(res, what)
 }
 
+// ClearInitiativeImplicit clears the implicit marker.
+func (s *Store) ClearInitiativeImplicit(ctx context.Context, id int64) error {
+	what := fmt.Sprintf("clearing the implicit marker of initiative %d", id)
+	res, err := s.q.ExecContext(ctx, `UPDATE initiatives SET implicit = 0 WHERE id = ?`, id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
+}
+
 // DeleteInitiative deletes the initiative; the schema cascades its children.
 func (s *Store) DeleteInitiative(ctx context.Context, id int64) error {
 	what := fmt.Sprintf("deleting initiative %d", id)
