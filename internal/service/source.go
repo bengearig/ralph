@@ -46,27 +46,42 @@ func (s *Service) GetSource(ctx context.Context, initiativeID int64) (SourceView
 }
 
 // createSource links the initiative to its source and records
-// initiative.source_linked. It must run in a transaction.
+// initiative.source_linked, or task.updated for a one-off. It must run in a
+// transaction.
 func (s *Service) createSource(ctx context.Context, in domain.InitiativeSource) (domain.InitiativeSource, error) {
 	if err := s.store.CreateInitiativeSource(ctx, &in); err != nil {
 		return domain.InitiativeSource{}, err
 	}
-	if err := s.record(ctx, event.InitiativeSourceLinked, domain.KindInitiative, in.InitiativeID, sourceView(in), event.Change{}); err != nil {
+	if err := s.recordSource(ctx, event.InitiativeSourceLinked, in); err != nil {
 		return domain.InitiativeSource{}, err
 	}
 	return in, nil
 }
 
-// saveSource writes the source link and records initiative.source_updated. It
-// must run in a transaction.
+// saveSource writes the source link and records initiative.source_updated, or
+// task.updated for a one-off. It must
+// run in a transaction.
 func (s *Service) saveSource(ctx context.Context, src domain.InitiativeSource) (domain.InitiativeSource, error) {
 	if err := s.store.UpdateInitiativeSource(ctx, &src); err != nil {
 		return domain.InitiativeSource{}, err
 	}
-	if err := s.record(ctx, event.InitiativeSourceUpdated, domain.KindInitiative, src.InitiativeID, sourceView(src), event.Change{}); err != nil {
+	if err := s.recordSource(ctx, event.InitiativeSourceUpdated, src); err != nil {
 		return domain.InitiativeSource{}, err
 	}
 	return src, nil
+}
+
+// recordSource records the source event for the initiative, or task.updated
+// for the one-off when the initiative is hidden.
+func (s *Service) recordSource(ctx context.Context, typ event.Type, src domain.InitiativeSource) error {
+	i, err := s.loadInitiative(ctx, src.InitiativeID)
+	if err != nil {
+		return err
+	}
+	if i.Implicit {
+		return s.recordOneOffSource(ctx, i.ID)
+	}
+	return s.record(ctx, typ, domain.KindInitiative, src.InitiativeID, sourceView(src), event.Change{})
 }
 
 // CreateInitiativeFromIssue creates an initiative from the issue, its brief

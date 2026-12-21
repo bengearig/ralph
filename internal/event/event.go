@@ -38,6 +38,7 @@ const (
 	TaskUpdated       Type = "task.updated"
 	TaskStatusChanged Type = "task.status_changed"
 	TaskDeleted       Type = "task.deleted"
+	TaskMerged        Type = "task.merged"
 
 	DocumentCreated    Type = "document.created"
 	DocumentUpdated    Type = "document.updated"
@@ -66,6 +67,7 @@ var kinds = map[Type]domain.Kind{
 	TaskUpdated:             domain.KindTask,
 	TaskStatusChanged:       domain.KindTask,
 	TaskDeleted:             domain.KindTask,
+	TaskMerged:              domain.KindTask,
 	DocumentCreated:         domain.KindDocument,
 	DocumentUpdated:         domain.KindDocument,
 	DocumentArchived:        domain.KindDocument,
@@ -81,7 +83,7 @@ func Types() []Type {
 		InitiativeCreated, InitiativeUpdated, InitiativeArchived, InitiativeUnarchived, InitiativeDeleted,
 		InitiativeSourceLinked, InitiativeSourceUpdated,
 		MilestoneCreated, MilestoneUpdated, MilestoneStatusChanged, MilestoneDeleted, MilestoneMerged,
-		TaskCreated, TaskUpdated, TaskStatusChanged, TaskDeleted,
+		TaskCreated, TaskUpdated, TaskStatusChanged, TaskDeleted, TaskMerged,
 		DocumentCreated, DocumentUpdated, DocumentArchived, DocumentUnarchived, DocumentDeleted,
 		PullRequestRecorded, PullRequestCleared,
 	}

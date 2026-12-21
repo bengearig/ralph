@@ -74,7 +74,7 @@ func (s *Service) ClearMilestonePullRequest(ctx context.Context, milestoneID int
 }
 
 // RecordMilestoneMerged records when a milestone merged into the base branch
-// and the milestone.merged event. It reports false, writing nothing, when the
+// and the milestone.merged event, or task.merged for a one-off. It reports false, writing nothing, when the
 // milestone is already recorded as merged; the first time stands.
 func (s *Service) RecordMilestoneMerged(ctx context.Context, milestoneID int64, at time.Time) (bool, error) {
 	recorded := false
@@ -92,7 +92,7 @@ func (s *Service) RecordMilestoneMerged(ctx context.Context, milestoneID int64, 
 		if err := tx.store.SetMilestoneMerged(ctx, milestoneID, at); err != nil {
 			return err
 		}
-		if err := tx.recordPullRequest(ctx, event.MilestoneMerged, milestoneID); err != nil {
+		if err := tx.recordMerged(ctx, milestoneID); err != nil {
 			return err
 		}
 		recorded = true
@@ -104,11 +104,28 @@ func (s *Service) RecordMilestoneMerged(ctx context.Context, milestoneID int64, 
 	return recorded, nil
 }
 
-// recordPullRequest records the event with the milestone as it is now.
+// recordMerged records milestone.merged, or task.merged for a one-off's
+// milestone.
+func (s *Service) recordMerged(ctx context.Context, milestoneID int64) error {
+	_, parent, err := s.ownMilestone(ctx, milestoneID)
+	if err != nil {
+		return err
+	}
+	if parent.Implicit {
+		return s.recordOneOffTask(ctx, event.TaskMerged, milestoneID)
+	}
+	return s.recordPullRequest(ctx, event.MilestoneMerged, milestoneID)
+}
+
+// recordPullRequest records the event with the milestone as it is now. For a
+// one-off's milestone it records task.updated for the task instead.
 func (s *Service) recordPullRequest(ctx context.Context, typ event.Type, milestoneID int64) error {
 	m, parent, err := s.ownMilestone(ctx, milestoneID)
 	if err != nil {
 		return err
+	}
+	if parent.Implicit {
+		return s.recordOneOffTask(ctx, event.TaskUpdated, milestoneID)
 	}
 	view, err := s.milestoneViewOf(ctx, m, false, parent.Implicit)
 	if err != nil {
