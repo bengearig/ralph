@@ -24,11 +24,12 @@ func (b *builder) milestoneReconcileCommand() *cobra.Command {
 	var reopen []string
 	var accept bool
 	cmd := &cobra.Command{
-		Use:   "reconcile <id>",
-		Short: "Compare a milestone's branch with its record and resolve drift",
-		Long: `Checks how the milestone's branch differs from its recorded git state and
-where each DONE task's work is now, and prints the report. Without flags it
-changes nothing.
+		Use:   "reconcile <milestone-or-task-id>",
+		Short: "Compare a milestone's or one-off task's branch with its record and resolve drift",
+		Long: `Checks how the branch of a milestone (M-n) or of a one-off task (T-n) differs
+from its recorded git state and where each DONE task's work is now, and prints
+the report. A task that belongs to a milestone is refused with the milestone to
+use instead. Without flags it changes nothing.
 
 Flags apply in this order: --branch points the record at an existing local
 branch; --reopen sends DONE tasks whose work was lost back to TODO (--reason
@@ -40,10 +41,6 @@ Exit codes: 0 when the branch matches its record (state unchanged), 3 when
 it still needs a person, 1 on errors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := parseID(domain.KindMilestone, args[0])
-			if err != nil {
-				return err
-			}
 			actions := drift.Actions{Reason: reason, Accept: accept}
 			if cmd.Flags().Changed("branch") {
 				if actions.Branch = strings.TrimSpace(branch); actions.Branch == "" {
@@ -63,7 +60,11 @@ it still needs a person, 1 on errors.`,
 				}
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.reconcileMilestone(ctx, id, actions)
+				w, wa, err := a.workArg(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				return wa.reconcileMilestone(ctx, w.MilestoneID, actions)
 			})
 		},
 	}
