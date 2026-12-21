@@ -74,6 +74,39 @@ func (s *Store) ListCards(ctx context.Context, provider string, kind domain.Kind
 	return out, nil
 }
 
+// ListProjectCards returns the project's records of every provider.
+func (s *Store) ListProjectCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error) {
+	const what = "listing project card records"
+	if projectID == 0 {
+		return nil, fmt.Errorf("%s: project ID is required: %w", what, domain.ErrInvalid)
+	}
+	rows, err := s.q.QueryContext(ctx,
+		`SELECT `+cardColumns+` FROM cards WHERE
+		   (kind = 'initiative' AND entity_id IN (SELECT id FROM initiatives WHERE project_id = ?))
+		OR (kind = 'milestone' AND entity_id IN (
+		     SELECT m.id FROM milestones m JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?))
+		OR (kind = 'task' AND entity_id IN (
+		     SELECT t.id FROM tasks t JOIN milestones m ON m.id = t.milestone_id
+		     JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?))
+		ORDER BY kind, entity_id, provider`, projectID, projectID, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []taskmanager.Record{}
+	for rows.Next() {
+		r, err := scanCard(rows)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	return out, nil
+}
+
 // DeleteCard removes the record; a missing record is not an error.
 func (s *Store) DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error {
 	_, err := s.q.ExecContext(ctx,

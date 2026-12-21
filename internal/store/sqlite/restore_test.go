@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 func restoreStore(t *testing.T) (*Store, domain.Project) {
@@ -498,4 +499,224 @@ func TestRestorePlanInTransaction(t *testing.T) {
 			t.Fatalf("initiative 3 = %+v, %v", got, err)
 		}
 	})
+}
+
+// linkedSnapshot is testSnapshot with source links and cards. The cards carry
+// delivery state that a restore must drop.
+func linkedSnapshot(t *testing.T, projectID int64) store.PlanSnapshot {
+	t.Helper()
+	at := func(n int) time.Time { return time.Date(2025, 4, 5, 6, 7, 8, 987654321+n, time.UTC) }
+	snap := testSnapshot(t, projectID)
+	snap.Sources = []domain.InitiativeSource{
+		{InitiativeID: 3, Provider: "github", Namespace: "acme", Repository: "ralph", IssueNumber: 42, URL: "https://example.test/issues/42",
+			SnapshotHash: "hash", Revision: "rev", CheckedAt: at(1), DriftFlaggedAt: at(2), CreatedAt: at(3), UpdatedAt: at(4)},
+		{InitiativeID: 7, Provider: "github", Namespace: "acme", Repository: "ralph", IssueNumber: 43, CreatedAt: at(5), UpdatedAt: at(6)},
+	}
+	delivered := func(r taskmanager.Record) taskmanager.Record {
+		r.ContentHash, r.LastError, r.AttemptedAt, r.SyncedAt = "content", "boom", at(7), at(8)
+		return r
+	}
+	snap.Cards = []taskmanager.Record{
+		delivered(taskmanager.Record{Kind: domain.KindInitiative, EntityID: 3, Provider: "jira", Key: "RAL-1", URL: "https://example.test/RAL-1"}),
+		delivered(taskmanager.Record{Kind: domain.KindMilestone, EntityID: 5, Provider: "jira", Key: "RAL-2", URL: "https://example.test/RAL-2", ParentKey: "RAL-1"}),
+		delivered(taskmanager.Record{Kind: domain.KindTask, EntityID: 10, Provider: "jira", Key: "RAL-3", ParentKey: "RAL-2"}),
+	}
+	return snap
+}
+
+func TestRestorePlanSourcesAndCards(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	ctx := t.Context()
+	snap := linkedSnapshot(t, p.ID)
+	if err := s.RestorePlan(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+
+	sources, err := s.ListInitiativeSources(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sources, snap.Sources) {
+		t.Errorf("sources:\n got %+v\nwant %+v", sources, snap.Sources)
+	}
+
+	cards, err := s.ListProjectCards(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Clone(snap.Cards)
+	for i := range want {
+		want[i].ContentHash, want[i].LastError, want[i].AttemptedAt, want[i].SyncedAt = "", "", time.Time{}, time.Time{}
+	}
+	if !reflect.DeepEqual(cards, want) {
+		t.Errorf("cards:\n got %+v\nwant %+v", cards, want)
+	}
+}
+
+func TestRestorePlanCardWithoutEntityIsAnError(t *testing.T) {
+	t.Parallel()
+	for name, card := range map[string]taskmanager.Record{
+		"missing task":                 {Kind: domain.KindTask, EntityID: 999},
+		"ID of another kind":           {Kind: domain.KindMilestone, EntityID: 10},
+		"kind the snapshot cannot own": {Kind: domain.KindDocument, EntityID: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, p := restoreStore(t)
+			before := rowCounts(t, s)
+			snap := linkedSnapshot(t, p.ID)
+			card.Provider, card.Key = "jira", "RAL-9"
+			snap.Cards = append(snap.Cards, card)
+			err := s.RestorePlan(t.Context(), snap)
+			if !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("error %v does not wrap ErrNotFound", err)
+			}
+			if want := fmt.Sprintf(`jira card "RAL-9": %s %d is not in the snapshot`, card.Kind, card.EntityID); !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not contain %q", err, want)
+			}
+			assertUnchanged(t, s, before)
+		})
+	}
+}
+
+func TestRestorePlanSourceWithoutInitiativeIsAnError(t *testing.T) {
+	t.Parallel()
+	refuses := func(t *testing.T, s *Store, p domain.Project, initiativeID int64) {
+		t.Helper()
+		before := rowCounts(t, s)
+		snap := linkedSnapshot(t, p.ID)
+		snap.Sources[1].InitiativeID = initiativeID
+		err := s.RestorePlan(t.Context(), snap)
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("error %v does not wrap ErrNotFound", err)
+		}
+		if want := fmt.Sprintf("source acme/ralph#43: initiative %d is not in the snapshot", initiativeID); !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+		assertUnchanged(t, s, before)
+	}
+
+	t.Run("no such initiative", func(t *testing.T) {
+		t.Parallel()
+		s, p := restoreStore(t)
+		refuses(t, s, p, 999)
+	})
+
+	t.Run("another project's initiative", func(t *testing.T) {
+		t.Parallel()
+		s, p := restoreStore(t)
+		other := domain.Project{Slug: "other", Name: "Other"}
+		if err := s.CreateProject(t.Context(), &other); err != nil {
+			t.Fatal(err)
+		}
+		in := domain.Initiative{ProjectID: other.ID, Slug: "x", Title: "X"}
+		if err := s.CreateInitiative(t.Context(), &in); err != nil {
+			t.Fatal(err)
+		}
+		refuses(t, s, p, in.ID)
+	})
+}
+
+func TestRestorePlanRefusesProjectWithCards(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		source, card bool
+		want         string
+	}{
+		{name: "card", card: true, want: "already holds 1 initiative, 1 card record:"},
+		{name: "source", source: true, want: "already holds 1 initiative, 1 source link:"},
+		{name: "both", source: true, card: true, want: "already holds 1 initiative, 1 source link, 1 card record:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, p := restoreStore(t)
+			ctx := t.Context()
+			in := domain.Initiative{ProjectID: p.ID, Slug: "x", Title: "X"}
+			if err := s.CreateInitiative(ctx, &in); err != nil {
+				t.Fatal(err)
+			}
+			if tc.source {
+				src := domain.InitiativeSource{InitiativeID: in.ID, Provider: "github", Namespace: "acme", Repository: "ralph", IssueNumber: 1}
+				if err := s.CreateInitiativeSource(ctx, &src); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.card {
+				if err := s.SaveCard(ctx, taskmanager.Record{Kind: domain.KindInitiative, EntityID: in.ID, Provider: "jira", Key: "RAL-1"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := rowCounts(t, s)
+			err := s.RestorePlan(ctx, linkedSnapshot(t, p.ID))
+			if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %v, want ErrConflict containing %q", err, tc.want)
+			}
+			assertUnchanged(t, s, before)
+		})
+	}
+}
+
+func TestRestorePlanWritesNoEventOrChunk(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	before := rowCounts(t, s)
+	if err := s.RestorePlan(t.Context(), linkedSnapshot(t, p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	after := rowCounts(t, s)
+	for _, table := range []string{"events", "event_deliveries", "chunks", "plan_sync_base"} {
+		if _, ok := after[table]; !ok {
+			t.Fatalf("no table %s among %v", table, after)
+		}
+		if after[table] != before[table] {
+			t.Errorf("table %s went from %d to %d rows", table, before[table], after[table])
+		}
+	}
+}
+
+func TestRestorePlanKeepsMilestoneRepository(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	repo := domain.Repository{ProjectID: p.ID, Name: "docs", BaseBranch: "main"}
+	if err := s.CreateRepository(t.Context(), &repo); err != nil {
+		t.Fatal(err)
+	}
+	snap := testSnapshot(t, p.ID)
+	snap.Milestones[0].RepositoryID = ptr(repo.ID)
+	if err := s.RestorePlan(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range snap.Milestones {
+		got, err := s.GetMilestone(t.Context(), want.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.RepositoryID, want.RepositoryID) {
+			t.Errorf("milestone %d repository = %v, want %v", want.ID, got.RepositoryID, want.RepositoryID)
+		}
+	}
+}
+
+func TestRestorePlanRefusesUnboundRepository(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	other := domain.Project{Slug: "other", Name: "Other"}
+	if err := s.CreateProject(t.Context(), &other); err != nil {
+		t.Fatal(err)
+	}
+	repo := domain.Repository{ProjectID: other.ID, Name: "theirs", BaseBranch: "main"}
+	if err := s.CreateRepository(t.Context(), &repo); err != nil {
+		t.Fatal(err)
+	}
+	snap := testSnapshot(t, p.ID)
+	snap.Milestones[0].RepositoryID = ptr(repo.ID)
+	before := rowCounts(t, s)
+	if err := s.RestorePlan(t.Context(), snap); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("error = %v, want %v", err, store.ErrNotFound)
+	}
+	if after := rowCounts(t, s); !reflect.DeepEqual(before, after) {
+		t.Errorf("rows changed from %v to %v", before, after)
+	}
 }

@@ -99,6 +99,7 @@ type Config struct {
 	Log     LogConfig     `koanf:"log" json:"log"`
 	Project ProjectConfig `koanf:"project" json:"project"`
 	Storage StorageConfig `koanf:"storage" json:"storage"`
+	Plan    PlanConfig    `koanf:"plan" json:"plan"`
 	Loop    LoopConfig    `koanf:"loop" json:"loop"`
 	Receive ReceiveConfig `koanf:"receive" json:"receive"`
 	Git     GitConfig     `koanf:"git" json:"git"`
@@ -519,6 +520,24 @@ func StoragePath(projectDir string, c *Config) string {
 		return p
 	default:
 		return filepath.Join(projectDir, p)
+	}
+}
+
+// PlanConfig locates the tracked plan files.
+type PlanConfig struct {
+	Dir string `koanf:"dir" json:"dir"`
+}
+
+// PlanDir returns the directory of the tracked plan files: the configured
+// directory joined to projectDir when relative, and .ralph/plan when unset.
+func PlanDir(projectDir string, c *Config) string {
+	switch d := c.Plan.Dir; {
+	case d == "":
+		return filepath.Join(projectDir, names.ProjectDir, "plan")
+	case filepath.IsAbs(d):
+		return d
+	default:
+		return filepath.Join(projectDir, d)
 	}
 }
 

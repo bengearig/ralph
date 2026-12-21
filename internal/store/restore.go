@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 // PlanSnapshot is a whole plan with every row exactly as it must be stored:
@@ -21,7 +22,10 @@ type PlanSnapshot struct {
 	Documents    []domain.Document
 	Imports      []domain.Import
 	ImportLinks  []ImportLinkRow
-	Meta         map[string]string
+	Sources      []domain.InitiativeSource
+	// Cards are restored without their delivery state.
+	Cards []taskmanager.Record
+	Meta  map[string]string
 	// Sequences maps a table to the highest ID it has ever issued.
 	Sequences map[string]int64
 }
@@ -48,15 +52,41 @@ type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
 }
 
+// CheckRestoreTarget fails the way RestorePlan does when the project already
+// holds a plan, so a caller can tell before writing.
+func CheckRestoreTarget(ctx context.Context, st Store, projectID int64) error {
+	initiatives, err := st.ListInitiatives(ctx, InitiativeFilter{ProjectID: projectID, Implicit: ImplicitAny})
+	if err != nil {
+		return err
+	}
+	documents, err := st.ListDocuments(ctx, DocumentFilter{ProjectID: projectID})
+	if err != nil {
+		return err
+	}
+	imports, err := st.ListImports(ctx, projectID, nil)
+	if err != nil {
+		return err
+	}
+	sources, err := st.ListInitiativeSources(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	cards, err := st.ListProjectCards(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	return RestoreTargetError(len(initiatives), len(documents), len(imports), len(sources), len(cards))
+}
+
 // RestoreTargetError returns the error RestorePlan gives when the project
-// already holds the given numbers of initiatives, documents and imports, or nil
-// when all are zero.
-func RestoreTargetError(initiatives, documents, imports int) error {
+// already holds the given numbers of initiatives, documents, imports, source
+// links and card records, or nil when all are zero.
+func RestoreTargetError(initiatives, documents, imports, sources, cards int) error {
 	var found []string
 	for _, c := range []struct {
 		n    int
 		noun string
-	}{{initiatives, "initiative"}, {documents, "document"}, {imports, "import"}} {
+	}{{initiatives, "initiative"}, {documents, "document"}, {imports, "import"}, {sources, "source link"}, {cards, "card record"}} {
 		if c.n == 0 {
 			continue
 		}

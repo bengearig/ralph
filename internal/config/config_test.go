@@ -61,6 +61,44 @@ func TestStoragePath(t *testing.T) {
 	}
 }
 
+func TestPlanDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	abs := filepath.Join(t.TempDir(), "plans")
+	tests := []struct{ name, setting, want string }{
+		{"unset", "", filepath.Join(dir, names.ProjectDir, "plan")},
+		{"relative", "docs/plan", filepath.Join(dir, "docs", "plan")},
+		{"absolute", abs, abs},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Plan: PlanConfig{Dir: tc.setting}}
+			if got := PlanDir(dir, c); got != tc.want {
+				t.Errorf("PlanDir(%q) = %q, want %q", tc.setting, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlanDirSetting(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{})
+	if err != nil || l.Config.Plan.Dir != ".ralph/plan" {
+		t.Fatalf("default: %+v, %v", l, err)
+	}
+	l, err = Load(Sources{Environ: []string{"RALPH_PLAN__DIR=plans"}})
+	if err != nil || l.Config.Plan.Dir != "plans" {
+		t.Fatalf("environment: %+v, %v", l, err)
+	}
+	got := string(Template())
+	for _, want := range []string{"\n# plan:\n", "\n#   dir: .ralph/plan\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("template lacks %q", want)
+		}
+	}
+}
+
 func TestProjectName(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(string(filepath.Separator), "work", "My Repo")
