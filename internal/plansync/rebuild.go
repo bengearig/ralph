@@ -53,7 +53,9 @@ var errNotReproduced = errors.New("the rebuilt plan differs from the files")
 // Rebuild loads the plan files of dir into the project, which must hold no plan.
 // The load is verified by collecting it again and comparing it with the files;
 // a difference rolls it back and is listed in the report. It emits no events,
-// creates no search chunks and sets the sync base to the files loaded.
+// creates no search chunks and sets the sync base to the files loaded. It also
+// deletes the card records that outlived their resource, and warns of the cards
+// they name.
 //
 // primaryRepositoryID only marks the primary repository in errors: a milestone
 // of the primary repository names none.
@@ -94,17 +96,31 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 	}
 	report.Counts = recs.counts()
 	report.Warnings = rebuildWarnings(recs, chosen, ownID, snap.Tasks)
-	report.OK = true
 	if opts.DryRun {
+		restorer, err := asRestorer(st)
+		if err != nil {
+			return report, err
+		}
+		orphans, err := restorer.ListOrphanCards(ctx)
+		if err != nil {
+			return report, err
+		}
+		report.Warnings = append(report.Warnings, orphanWarnings(orphans, "would remove")...)
+		report.OK = true
 		return report, nil
 	}
 
+	report.OK = true
+	var orphans []taskmanager.Record
 	err = st.InTx(ctx, func(tx store.Store) error {
-		restorer, ok := tx.(store.Restorer)
-		if !ok {
-			return errors.New("this store cannot restore a plan")
+		restorer, err := asRestorer(tx)
+		if err != nil {
+			return err
 		}
 		if _, err := store.EnsureFreeStoreID(ctx, tx, opts.GenerateStoreID, idFileKeys(files)); err != nil {
+			return err
+		}
+		if orphans, err = restorer.ListOrphanCards(ctx); err != nil {
 			return err
 		}
 		if err := restorer.RestorePlan(ctx, snap); err != nil {
@@ -131,7 +147,34 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		report.OK = false
 		return report, err
 	}
+	report.Warnings = append(report.Warnings, orphanWarnings(orphans, "removed")...)
 	return report, nil
+}
+
+func asRestorer(st store.Store) (store.Restorer, error) {
+	r, ok := st.(store.Restorer)
+	if !ok {
+		return nil, errors.New("this store cannot restore a plan")
+	}
+	return r, nil
+}
+
+// orphanWarnings names the cards of the leftover records. Only a task is named
+// by number: an initiative or milestone number may be that of a hidden one.
+func orphanWarnings(orphans []taskmanager.Record, verb string) []string {
+	var out []string
+	for _, r := range orphans {
+		if r.Key == "" {
+			continue
+		}
+		owner := "a deleted " + string(r.Kind)
+		if r.Kind == domain.KindTask {
+			owner = domain.FormatID(r.Kind, r.EntityID)
+		}
+		out = append(out, fmt.Sprintf("%s the leftover %s card %s of %s; close it in the tracker if it is still open",
+			verb, r.Provider, r.Key, owner))
+	}
+	return out
 }
 
 // replaceSyncBase makes the sync base hold exactly the resource files.

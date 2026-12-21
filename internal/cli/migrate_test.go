@@ -11,6 +11,7 @@ import (
 	"github.com/bengearig/ralph/internal/migrate/migratetest"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 func targetState(e *planEnv) string {
@@ -289,6 +290,10 @@ type tamperStore struct{ store.Store }
 
 func (s tamperStore) InTx(ctx context.Context, fn func(store.Store) error) error {
 	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(tamperStore{tx}) })
+}
+
+func (s tamperStore) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
+	return s.Store.(store.Restorer).ListOrphanCards(ctx)
 }
 
 func (s tamperStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {

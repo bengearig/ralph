@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 func TestSentinelErrors(t *testing.T) {
@@ -109,3 +110,5 @@ func TestRestorerIsSeparateFromStore(t *testing.T) {
 type restorerStub struct{}
 
 func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return nil }
+
+func (restorerStub) ListOrphanCards(context.Context) ([]taskmanager.Record, error) { return nil, nil }

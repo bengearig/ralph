@@ -16,6 +16,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 // target is a fresh database to rebuild into.
@@ -500,6 +501,10 @@ func (s retitlingStore) InTx(ctx context.Context, fn func(store.Store) error) er
 	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(retitlingStore{tx}) })
 }
 
+func (s retitlingStore) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
+	return s.Store.(store.Restorer).ListOrphanCards(ctx)
+}
+
 func (s retitlingStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	if err := s.Store.(store.Restorer).RestorePlan(ctx, p); err != nil {
 		return err
@@ -523,6 +528,98 @@ func TestRebuildVerificationFailureRollsBack(t *testing.T) {
 		t.Fatalf("report = %+v", r)
 	}
 	g.wantEmpty(t)
+}
+
+// leftovers saves card records of resources that do not exist and returns them
+// as the store lists them.
+func (g *target) leftovers(t *testing.T) []taskmanager.Record {
+	t.Helper()
+	for _, c := range []taskmanager.Record{
+		{Kind: domain.KindInitiative, EntityID: 801, Provider: "jira", Key: "OLD-1"},
+		{Kind: domain.KindMilestone, EntityID: 802, Provider: "linear", Key: "OLD-2"},
+		{Kind: domain.KindTask, EntityID: 803, Provider: "jira", Key: "OLD-3"},
+		{Kind: domain.KindTask, EntityID: 804, Provider: "jira"},
+	} {
+		ok(t, g.st.SaveCard(t.Context(), c))
+	}
+	return must(g.st.ListOrphanCards(t.Context()))
+}
+
+func leftoverWarnings(r RebuildReport) []string {
+	var out []string
+	for _, w := range r.Warnings {
+		if strings.Contains(w, "leftover") {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func TestRebuildReportsLeftoverCards(t *testing.T) {
+	t.Parallel()
+	_, dir := exported(t)
+	g := newTarget(t)
+	before := g.leftovers(t)
+	want := func(verb string) []string {
+		const close = "; close it in the tracker if it is still open"
+		return []string{
+			verb + " the leftover jira card OLD-1 of a deleted initiative" + close,
+			verb + " the leftover linear card OLD-2 of a deleted milestone" + close,
+			verb + " the leftover jira card OLD-3 of T-803" + close,
+		}
+	}
+
+	dry, err := g.rebuild(t.Context(), dir, RebuildOptions{DryRun: true})
+	ok(t, err)
+	if got := leftoverWarnings(dry); !dry.OK || !slices.Equal(got, want("would remove")) {
+		t.Errorf("dry run: ok = %v, warnings = %q", dry.OK, got)
+	}
+	if got := must(g.st.ListOrphanCards(t.Context())); !slices.Equal(got, before) {
+		t.Errorf("dry run left %+v, want %+v", got, before)
+	}
+
+	r := g.mustRebuild(t, dir)
+	if got := leftoverWarnings(r); !slices.Equal(got, want("removed")) {
+		t.Errorf("warnings = %q", got)
+	}
+	if got := must(g.st.ListOrphanCards(t.Context())); len(got) != 0 {
+		t.Errorf("leftovers = %+v", got)
+	}
+}
+
+func TestRebuildVerificationFailureKeepsLeftoverCards(t *testing.T) {
+	t.Parallel()
+	_, dir := exported(t)
+	g := newTarget(t)
+	before := g.leftovers(t)
+
+	r, err := Rebuild(t.Context(), retitlingStore{g.st}, g.projectID, g.primaryID, dir, RebuildOptions{})
+	ok(t, err)
+	if r.OK || len(leftoverWarnings(r)) != 0 {
+		t.Errorf("report = %+v", r)
+	}
+	if got := must(g.st.ListOrphanCards(t.Context())); !slices.Equal(got, before) {
+		t.Errorf("leftovers = %+v, want %+v", got, before)
+	}
+}
+
+// plainStore hides that its store is a Restorer.
+type plainStore struct{ store.Store }
+
+func (s plainStore) InTx(ctx context.Context, fn func(store.Store) error) error {
+	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(plainStore{tx}) })
+}
+
+func TestRebuildNeedsARestorer(t *testing.T) {
+	t.Parallel()
+	_, dir := exported(t)
+	g := newTarget(t)
+	for _, dry := range []bool{false, true} {
+		r, err := Rebuild(t.Context(), plainStore{g.st}, g.projectID, g.primaryID, dir, RebuildOptions{DryRun: dry})
+		if r.OK || err == nil || !strings.Contains(err.Error(), "cannot restore a plan") {
+			t.Errorf("dry run %v: ok = %v, err = %v", dry, r.OK, err)
+		}
+	}
 }
 
 func TestRebuildWritesNoEventsOrChunks(t *testing.T) {

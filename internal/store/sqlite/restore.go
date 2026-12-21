@@ -9,6 +9,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 var _ store.Restorer = (*Store)(nil)
@@ -17,8 +18,20 @@ var _ store.Restorer = (*Store)(nil)
 // only ones whose counters it sets.
 var restoredTables = []string{"initiatives", "milestones", "tasks", "task_notes", "documents", "imports"}
 
+// orphanCards matches the card records whose resource is in no project.
+const orphanCards = `(kind = 'initiative' AND entity_id NOT IN (SELECT id FROM initiatives))
+	OR (kind = 'milestone' AND entity_id NOT IN (SELECT id FROM milestones))
+	OR (kind = 'task' AND entity_id NOT IN (SELECT id FROM tasks))`
+
+// ListOrphanCards returns the records RestorePlan would delete.
+func (s *Store) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
+	return s.queryCards(ctx, "listing leftover card records",
+		`SELECT `+cardColumns+` FROM cards WHERE `+orphanCards+` ORDER BY kind, entity_id, provider`)
+}
+
 // RestorePlan loads the snapshot into the empty project with its IDs, stable
-// IDs and times, in one transaction. It writes no event and no chunk.
+// IDs and times, and deletes the leftover card records, in one transaction. It
+// writes no event and no chunk.
 func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	return s.inTx(ctx, func(tx *Store) error {
 		if err := checkSnapshotOwners(p); err != nil {
@@ -29,6 +42,10 @@ func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 		}
 		if err := tx.checkSnapshotRepositories(ctx, p); err != nil {
 			return err
+		}
+		// Before the inserts, which can give a leftover record a resource again.
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM cards WHERE `+orphanCards); err != nil {
+			return fmt.Errorf("restoring plan: deleting leftover card records: %w", err)
 		}
 		if err := tx.insertSnapshotRows(ctx, p); err != nil {
 			return err
