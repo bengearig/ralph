@@ -19,7 +19,7 @@ func (b *builder) taskCommand() *cobra.Command {
 		Short: "Manage tasks",
 	}
 	cmd.AddCommand(
-		b.taskCreateCommand(), b.taskQuickCommand(), b.taskListCommand(), b.taskNextCommand(), b.taskShowCommand(),
+		b.taskCreateCommand(), b.taskQuickCommand(), b.taskConvertCommand(), b.taskListCommand(), b.taskNextCommand(), b.taskShowCommand(),
 		b.taskUpdateCommand(), b.taskStatusCommand(), b.taskNoteCommand(), b.taskDeleteCommand(),
 	)
 	return cmd
@@ -83,6 +83,47 @@ func (b *builder) taskQuickCommand() *cobra.Command {
 	f.StringVar(&description, "description", "", "what to do and how")
 	f.StringVar(&criteria, "criteria", "", "acceptance criteria: how to tell it is done")
 	return cmd
+}
+
+func (b *builder) taskConvertCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "convert <id>",
+		Short: "Turn a one-off task into an initiative",
+		Long: "Turn a one-off task into an initiative. The one-off's hidden initiative and milestone become real " +
+			"and keep their titles and slugs, which copy the task's, so rename them afterwards with " +
+			"\"initiative update\" and \"milestone update\". The task, its notes, status and git record are " +
+			"unchanged. Conversion is one way, and is refused for a task that is not a one-off or while a loop " +
+			"is running on it.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindTask, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.ConvertOneOff(ctx, id)
+				if err != nil {
+					return err
+				}
+				if a.json {
+					return writeJSON(a.rt.Out, v)
+				}
+				return renderConverted(a.rt.Out, v)
+			})
+		},
+	}
+}
+
+func renderConverted(w io.Writer, v service.ConvertedOneOff) error {
+	if err := renderTask(w, v.Task); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "\nInitiative: %s %s\nMilestone: %s %s\n"+
+		"Rename: ralph initiative update %s --title ..., ralph milestone update %s --title ...; "+
+		"add work: ralph milestone create %s <title>.\n",
+		v.Initiative.ID, v.Initiative.Title, v.Milestone.ID, v.Milestone.Title,
+		v.Initiative.ID, v.Milestone.ID, v.Initiative.ID)
+	return err
 }
 
 func (b *builder) taskListCommand() *cobra.Command {

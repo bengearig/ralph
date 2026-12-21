@@ -42,6 +42,19 @@ func (t *tools) taskQuick(ctx context.Context, _ *mcp.CallToolRequest, in taskQu
 	return nil, v, toolError(err)
 }
 
+type taskConvertIn struct {
+	ID string `json:"id" jsonschema:"task ID of the one-off task, for example T-12"`
+}
+
+func (t *tools) taskConvert(ctx context.Context, _ *mcp.CallToolRequest, in taskConvertIn) (*mcp.CallToolResult, service.ConvertedOneOff, error) {
+	id, err := domain.ParseID(domain.KindTask, in.ID)
+	if err != nil {
+		return nil, service.ConvertedOneOff{}, err
+	}
+	v, err := t.svc.ConvertOneOff(ctx, id)
+	return nil, v, toolError(err)
+}
+
 type taskListIn struct {
 	MilestoneID     string   `json:"milestone_id,omitempty" jsonschema:"only this milestone"`
 	InitiativeID    string   `json:"initiative_id,omitempty" jsonschema:"only this initiative"`
@@ -196,6 +209,10 @@ func (t *tools) registerTasks(s *mcp.Server) {
 		Description: "Create a one-off task, for work that does not need an initiative, such as a quick bugfix. " +
 			"Give both a description and acceptance criteria to create it TODO, ready for the loop, or neither to create it PROPOSED. " +
 			"The task ID is the only identifier."}, t.taskQuick)
+	mcp.AddTool(s, &mcp.Tool{Name: "task_convert", Annotations: write("Convert one-off task"),
+		Description: "Turn a one-off task's hidden initiative and milestone into a real initiative and milestone, keeping their titles and everything else. " +
+			"Returns the task, initiative and milestone. One way; use it when a one-off needs more than one task. " +
+			"Refused for a task that is not a one-off and while a loop is running on it."}, t.taskConvert)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_list", Annotations: readOnly("List tasks"),
 		Description: "List tasks in loop order (milestone position, then task position), optionally for one milestone or initiative and filtered by status. One-off tasks are included; a one-off task has one_off true and no milestone_id. Tasks of archived initiatives are hidden unless include_archived is set."}, t.taskList)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_get", Annotations: readOnly("Get task"),

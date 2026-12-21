@@ -202,6 +202,9 @@ type Store interface {
 	// SetInitiativeArchived sets the archive time; a zero time clears it.
 	// UpdatedAt is unchanged.
 	SetInitiativeArchived(ctx context.Context, id int64, at time.Time) error
+	// ClearInitiativeImplicit clears the implicit marker. UpdatedAt is
+	// unchanged.
+	ClearInitiativeImplicit(ctx context.Context, id int64) error
 	// DeleteInitiative deletes the initiative with its milestones, tasks, notes
 	// and initiative documents. A project-wide document whose origin is this
 	// initiative keeps existing with the origin cleared. Guards belong to the
