@@ -237,8 +237,10 @@ func (b *builder) planRebuildCommand() *cobra.Command {
 		Use:   "rebuild",
 		Short: "Load the plan files into an empty database",
 		Long: "Load the plan files into this project, which must hold no plan, keeping the display IDs the ID files\n" +
-			"record. Bind any non-primary repository the plan uses first. The load is compared with the files and\n" +
-			"rolled back when they differ. The search index is not built; run \"" + names.Binary + " index --rebuild\" afterwards.",
+			"record. Bind any non-primary repository the plan uses first. A slug that two files share gets a suffix,\n" +
+			"with a warning, and files whose dependencies form a cycle are refused. The load is compared with the\n" +
+			"files and rolled back when they differ. The search index is not built; run \"" + names.Binary + " index --rebuild\"\n" +
+			"afterwards.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {

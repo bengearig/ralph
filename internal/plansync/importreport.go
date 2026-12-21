@@ -34,6 +34,7 @@ const (
 	ConflictDeleteRefused           ConflictReason = "delete_refused"
 	ConflictUnboundRepository       ConflictReason = "unbound_repository"
 	ConflictNoteChanged             ConflictReason = "note_changed"
+	ConflictDependencyCycle         ConflictReason = "dependency_cycle"
 )
 
 var conflictPhrases = map[ConflictReason]string{
@@ -43,6 +44,7 @@ var conflictPhrases = map[ConflictReason]string{
 	ConflictDeleteRefused:           "the delete was refused",
 	ConflictUnboundRepository:       "its repository is not bound to this project",
 	ConflictNoteChanged:             "a note was edited, and notes can only be added",
+	ConflictDependencyCycle:         "it would make a dependency cycle",
 }
 
 const maxConflictValueRunes = 200

@@ -683,3 +683,253 @@ func TestImportNeverNamesHiddenParents(t *testing.T) {
 		t.Errorf("hidden title = %q", got)
 	}
 }
+
+func dependOn(t *testing.T, svc *service.Service, id int64, on ...int64) {
+	t.Helper()
+	must(svc.UpdateMilestone(t.Context(), id, service.MilestonePatch{DependsOn: &on}))
+}
+
+func (p *pair) dependencies(t *testing.T, id int64) []int64 {
+	t.Helper()
+	return must(p.here.st.ListMilestoneDependencies(t.Context(), p.here.projectID, 0))[id]
+}
+
+func milestonePath(f *fixture, t *testing.T, id int64) string {
+	t.Helper()
+	return f.filePath(t, domain.KindMilestone, planfile.KindMilestone, id)
+}
+
+func cycleOf(ids ...int64) string {
+	var out []string
+	for _, id := range append(ids, ids[0]) {
+		out = append(out, ref(domain.KindMilestone, id))
+	}
+	return "cycle " + strings.Join(out, " -> ")
+}
+
+// cycled returns a pair where the other side made First depend on Docs and
+// renamed it, and this one made Docs depend on First.
+func cycled(t *testing.T) (*pair, string) {
+	t.Helper()
+	p := newPair(t)
+	f := p.there
+	dependOn(t, p.svc, f.docsMilestone, f.first)
+	title := "First renamed"
+	must(f.svc.UpdateMilestone(t.Context(), f.first, service.MilestonePatch{Title: &title}))
+	dependOn(t, f.svc, f.first, f.docsMilestone)
+	p.publish(t)
+	return p, "milestone/" + f.stable(t, domain.KindMilestone, f.first)
+}
+
+func TestImportHoldsBackDependencyCycle(t *testing.T) {
+	t.Parallel()
+	p, key := cycled(t)
+	f := p.there
+	base := p.base(t)[key]
+	want := "milestone " + ref(domain.KindMilestone, f.first) + " dependency_cycle"
+	fields := []FieldConflict{{Field: "depends_on", Incoming: f.stable(t, domain.KindMilestone, f.docsMilestone)}}
+
+	for _, opts := range []ImportOptions{{DryRun: true}, {}, {}} {
+		r := p.pull(t, opts)
+		wantConflicts(t, r, want)
+		if len(r.Conflicts) != 1 {
+			t.FailNow()
+		}
+		c := r.Conflicts[0]
+		if !slices.Equal(c.Fields, fields) || c.Detail != cycleOf(f.first, f.docsMilestone) {
+			t.Errorf("conflict = %+v", c)
+		}
+	}
+	if got := must(p.here.st.GetMilestone(t.Context(), f.first)).Title; got != "First renamed" {
+		t.Errorf("title = %q", got)
+	}
+	if got := p.dependencies(t, f.first); len(got) != 0 {
+		t.Errorf("first depends on %v", got)
+	}
+	if got := p.dependencies(t, f.docsMilestone); !slices.Equal(got, []int64{f.first}) {
+		t.Errorf("docs depends on %v", got)
+	}
+	if p.base(t)[key] != base {
+		t.Error("the base of the held back milestone advanced")
+	}
+}
+
+func TestImportCycleTakeOurs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("publishes the local set", func(t *testing.T) {
+		t.Parallel()
+		p, key := cycled(t)
+		f := p.there
+		path := milestonePath(f, t, f.first)
+		incoming := readFile(t, p.dir, path)
+
+		r := p.pull(t, ImportOptions{TakeOurs: []string{ref(domain.KindMilestone, f.first)}})
+		wantConflicts(t, r)
+		if p.base(t)[key] != incoming {
+			t.Error("the base is not the incoming text")
+		}
+		p.publishHere(t)
+		got := must(planfile.Decode(planfile.KindMilestone, []byte(readFile(t, p.dir, path)))).(planfile.Milestone)
+		if len(got.DependsOn) != 0 || got.Title != "First renamed" {
+			t.Errorf("exported = %+v", got)
+		}
+		if !p.status(t).InSync {
+			t.Errorf("status = %+v", p.status(t))
+		}
+		wantClean(t, p.pull(t, ImportOptions{}))
+	})
+
+	// Both changes are incoming, so keeping one local set lets the other in.
+	for name, theirs := range map[string]bool{"one of two": false, "one of two, theirs for the other": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			f := p.there
+			editRecord(t, p.dir, milestonePath(f, t, f.first), planfile.KindMilestone, func(m *planfile.Milestone) {
+				m.DependsOn = []string{f.stable(t, domain.KindMilestone, f.docsMilestone)}
+			})
+			editRecord(t, p.dir, milestonePath(f, t, f.docsMilestone), planfile.KindMilestone, func(m *planfile.Milestone) {
+				m.DependsOn = []string{f.stable(t, domain.KindMilestone, f.first)}
+			})
+			opts := ImportOptions{TakeOurs: []string{ref(domain.KindMilestone, f.first)}}
+			if theirs {
+				opts.TakeTheirs = []string{ref(domain.KindMilestone, f.docsMilestone)}
+			}
+
+			wantConflicts(t, p.pull(t, opts))
+			if first, docs := p.dependencies(t, f.first), p.dependencies(t, f.docsMilestone); len(first) != 0 || !slices.Equal(docs, []int64{f.first}) {
+				t.Errorf("first depends on %v, docs on %v", first, docs)
+			}
+		})
+	}
+}
+
+func TestImportCycleTakeTheirsStaysConflict(t *testing.T) {
+	t.Parallel()
+	p, key := cycled(t)
+	f := p.there
+	base := p.base(t)[key]
+	id := ref(domain.KindMilestone, f.first)
+
+	for _, opts := range []ImportOptions{{TakeTheirs: []string{id}}, {All: TakeTheirs}} {
+		r := p.pull(t, opts)
+		wantConflicts(t, r, "milestone "+id+" dependency_cycle")
+		if len(r.Conflicts) == 1 && r.Conflicts[0].Detail != cycleOf(f.first, f.docsMilestone)+"; remove the other dependency first, then import again" {
+			t.Errorf("detail = %q", r.Conflicts[0].Detail)
+		}
+		if len(p.dependencies(t, f.first)) != 0 || p.base(t)[key] != base {
+			t.Error("the dependency or the base changed")
+		}
+	}
+
+	dependOn(t, p.svc, f.docsMilestone)
+	wantConflicts(t, p.pull(t, ImportOptions{}))
+	if got := p.dependencies(t, f.first); !slices.Equal(got, []int64{f.docsMilestone}) {
+		t.Errorf("first depends on %v", got)
+	}
+}
+
+func TestImportCycleBesideFieldConflict(t *testing.T) {
+	t.Parallel()
+	p, key := cycled(t)
+	f := p.there
+	base := p.base(t)[key]
+	title := "Ours"
+	must(p.svc.UpdateMilestone(t.Context(), f.first, service.MilestonePatch{Title: &title}))
+	id := ref(domain.KindMilestone, f.first)
+
+	wantConflicts(t, p.pull(t, ImportOptions{}), "milestone "+id+" both_changed", "milestone "+id+" dependency_cycle")
+	wantConflicts(t, p.pull(t, ImportOptions{TakeTheirs: []string{id}}), "milestone "+id+" dependency_cycle")
+	if got := must(p.here.st.GetMilestone(t.Context(), f.first)).Title; got != "First renamed" {
+		t.Errorf("title = %q", got)
+	}
+	if p.base(t)[key] != base {
+		t.Error("the base advanced")
+	}
+}
+
+func TestImportCycleAmongNewMilestones(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	f := p.there
+	add := func(title string) int64 {
+		v := must(f.svc.CreateMilestone(t.Context(), service.MilestoneInput{InitiativeID: f.initiative, Title: title}))
+		return idOf(domain.KindMilestone, v.ID)
+	}
+	x, y := add("New X"), add("New Y")
+	dependOn(t, f.svc, x, y)
+	p.publish(t)
+	editRecord(t, p.dir, milestonePath(f, t, y), planfile.KindMilestone, func(m *planfile.Milestone) {
+		m.DependsOn = []string{f.stable(t, domain.KindMilestone, x)}
+	})
+
+	dry := p.pull(t, ImportOptions{DryRun: true})
+	wantConflicts(t, dry, "milestone  dependency_cycle", "milestone  dependency_cycle")
+	for _, c := range dry.Conflicts {
+		if m := displayID.FindString(c.Detail); m != "" || !strings.Contains(c.Detail, `"New X"`) || !strings.Contains(c.Detail, `"New Y"`) {
+			t.Errorf("dry run detail = %q", c.Detail)
+		}
+	}
+
+	r := p.pull(t, ImportOptions{})
+	if a, _, _, c := r.Counts(); a != 2 || c != 2 {
+		t.Fatalf("report = %+v", r)
+	}
+	var ids []int64
+	for _, c := range r.normalized().Conflicts {
+		if c.Reason != ConflictDependencyCycle || c.Ref == "" {
+			t.Fatalf("conflict = %+v", c)
+		}
+		ids = append(ids, idOf(domain.KindMilestone, c.Ref))
+	}
+	for i, c := range r.normalized().Conflicts {
+		if len(p.dependencies(t, ids[i])) != 0 || c.Detail != cycleOf(ids[i], ids[1-i]) {
+			t.Errorf("conflict = %+v", c)
+		}
+		if _, found := p.base(t)["milestone/"+c.Key]; found {
+			t.Error("the base holds a held back milestone")
+		}
+	}
+	// Without a base, the dependencies left out are now an ordinary difference.
+	again := p.pull(t, ImportOptions{})
+	wantConflicts(t, again, "milestone "+ref(domain.KindMilestone, ids[0])+" both_changed",
+		"milestone "+ref(domain.KindMilestone, ids[1])+" both_changed")
+}
+
+func TestImportReversedDependencyIsNotACycle(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	f := p.there
+	dependOn(t, f.svc, f.second)
+	dependOn(t, f.svc, f.first, f.second)
+	p.publish(t)
+
+	wantConflicts(t, p.pull(t, ImportOptions{}))
+	if first, second := p.dependencies(t, f.first), p.dependencies(t, f.second); !slices.Equal(first, []int64{f.second}) || len(second) != 0 {
+		t.Errorf("first depends on %v, second on %v", first, second)
+	}
+	if !p.status(t).InSync {
+		t.Errorf("status = %+v", p.status(t))
+	}
+}
+
+// The delete of a milestone that is still depended on here is refused, so its
+// own dependencies still count.
+func TestImportCycleThroughKeptMilestone(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	f := p.there
+	dependOn(t, p.svc, f.docsMilestone, f.second)
+	must(f.svc.DeleteMilestone(t.Context(), f.second, true))
+	dependOn(t, f.svc, f.first, f.docsMilestone)
+	p.publish(t)
+
+	r := p.pull(t, ImportOptions{})
+	wantConflicts(t, r,
+		"milestone "+ref(domain.KindMilestone, f.first)+" dependency_cycle",
+		"milestone "+ref(domain.KindMilestone, f.second)+" delete_refused")
+	if len(p.dependencies(t, f.first)) != 0 || !slices.Equal(p.dependencies(t, f.second), []int64{f.first}) {
+		t.Errorf("first depends on %v, second on %v", p.dependencies(t, f.first), p.dependencies(t, f.second))
+	}
+}

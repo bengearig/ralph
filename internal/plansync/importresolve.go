@@ -34,6 +34,11 @@ type proposal struct {
 	blocker *proposal
 	// dropped marks an incoming change left out to keep a delete made here.
 	dropped bool
+	// cycle holds the milestones, from this one on, of the dependency cycle its
+	// depends_on change would make, while that is a conflict. forced is set when
+	// theirs was to be taken.
+	cycle  []string
+	forced bool
 }
 
 type merging struct {
@@ -47,6 +52,8 @@ type merging struct {
 	tasks map[string]fileID
 	// takeAll is the side for conflicts that no display ID settles.
 	takeAll string
+	// conflicted holds the display IDs that a side can be taken of.
+	conflicted map[string]bool
 }
 
 type planRef struct {
@@ -176,13 +183,14 @@ func (m *merging) choiceRef(id fileID) string {
 	return m.display[id]
 }
 
-// take applies the chosen sides to the resources in conflict.
+// take applies the chosen sides to the resources in conflict, and refuses an ID
+// that no resource here has.
 func (m *merging) take(chosen takes, refused map[fileID]bool) error {
-	conflicted := map[string]bool{}
+	m.conflicted = map[string]bool{}
 	for _, p := range m.all {
 		p.refused = refused[p.id] && p.action == service.PlanDelete
 		if p.reason != "" || p.refused {
-			conflicted[m.choiceRef(p.id)] = true
+			m.conflicted[m.choiceRef(p.id)] = true
 		}
 	}
 	known := map[string]bool{}
@@ -190,11 +198,8 @@ func (m *merging) take(chosen takes, refused map[fileID]bool) error {
 		known[m.ref(id)] = true
 	}
 	for _, ref := range slices.Sorted(maps.Keys(chosen.byRef)) {
-		switch {
-		case ref == "" || !known[ref]:
+		if ref == "" || !known[ref] {
 			return fmt.Errorf("%w: no resource here has the ID %q; nothing was imported", store.ErrNotFound, ref)
-		case !conflicted[ref]:
-			return fmt.Errorf("%w: %s is not in conflict, so there is nothing to take; nothing was imported", domain.ErrInvalid, ref)
 		}
 	}
 	m.takeAll = chosen.all
@@ -207,6 +212,93 @@ func (m *merging) take(chosen takes, refused map[fileID]bool) error {
 		}
 	}
 	return nil
+}
+
+// checkTaken refuses an ID named for a resource that is not in conflict. It
+// follows holdCycles, which finds conflicts of its own.
+func (m *merging) checkTaken(chosen takes) error {
+	for _, ref := range slices.Sorted(maps.Keys(chosen.byRef)) {
+		if !m.conflicted[ref] {
+			return fmt.Errorf("%w: %s is not in conflict, so there is nothing to take; nothing was imported", domain.ErrInvalid, ref)
+		}
+	}
+	return nil
+}
+
+// holdCycles leaves out the depends_on changes that would make a dependency
+// cycle. Those taken from ours are settled by that and go first, which may let
+// the others through; the rest are conflicts.
+func (m *merging) holdCycles(chosen takes) {
+	for {
+		deps := map[string][]string{}
+		changing := map[string]*proposal{}
+		for _, p := range m.all {
+			if p.id.kind != planfile.KindMilestone {
+				continue
+			}
+			// A deleted milestone stays with its local set: ApplyPlan sets the
+			// dependencies before it deletes, and refuses to delete a milestone
+			// that is still depended on. Otherwise it is on no cycle.
+			sets := p.action == service.PlanAdd || p.action == service.PlanUpdate && slices.Contains(p.fields, fieldDependsOn)
+			if sets && p.blocker == nil {
+				deps[p.id.key], changing[p.id.key] = dependsOn(p.record), p
+			} else if p.local != nil {
+				deps[p.id.key] = dependsOn(p.local)
+			}
+		}
+
+		var all, ours []*proposal
+		cycles := map[*proposal][]string{}
+		for _, cycle := range domain.Cycles(deps) {
+			for i, key := range cycle {
+				p := changing[key]
+				if p == nil || cycles[p] != nil {
+					continue
+				}
+				cycles[p] = slices.Concat(cycle[i:], cycle[:i])
+				all = append(all, p)
+				m.conflicted[m.choiceRef(p.id)] = true
+				if chosen.of(m.choiceRef(p.id)) == TakeOurs {
+					ours = append(ours, p)
+				}
+			}
+		}
+		switch {
+		case len(ours) > 0:
+			for _, p := range ours {
+				holdDependencies(p)
+			}
+		case len(all) > 0:
+			for _, p := range all {
+				holdDependencies(p)
+				p.cycle, p.forced = cycles[p], chosen.of(m.choiceRef(p.id)) == TakeTheirs
+			}
+		default:
+			return
+		}
+	}
+}
+
+const fieldDependsOn = "depends_on"
+
+func dependsOn(r planfile.Record) []string {
+	m, _ := r.(planfile.Milestone)
+	return m.DependsOn
+}
+
+// holdDependencies keeps the local dependencies of a milestone, none for a new
+// one, in what is written.
+func holdDependencies(p *proposal) {
+	record, _ := p.record.(planfile.Milestone)
+	record.DependsOn = dependsOn(p.local)
+	p.record = record
+	if p.action != service.PlanUpdate {
+		return
+	}
+	p.fields = slices.DeleteFunc(slices.Clone(p.fields), func(f string) bool { return f == fieldDependsOn })
+	if len(p.fields) == 0 {
+		p.action = ""
+	}
 }
 
 // settle takes one side of a conflict.

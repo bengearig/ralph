@@ -1,6 +1,7 @@
 package plansync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -168,6 +169,10 @@ func (im *importer) attempt(ctx context.Context, svc *service.Service, chosen ta
 			return err
 		}
 		if err := m.resolve(); err != nil {
+			return err
+		}
+		m.holdCycles(chosen)
+		if err := m.checkTaken(chosen); err != nil {
 			return err
 		}
 		res, err := tx.ApplyPlan(ctx, m.input())
@@ -339,6 +344,11 @@ func (m *merging) outcome(res service.PlanApplyResult, rolledBack bool) attempte
 				Kind: p.id.kind, Key: p.id.key, Ref: m.ref(p.id), Title: m.sides.title(p.id, DirectionExport),
 				Reason: p.reason, Detail: m.detail(p, waiting[p]), Fields: p.clashes, OneOff: m.oneOffTask(p.id),
 			})
+		}
+		if p.cycle != nil {
+			out.conflicts = append(out.conflicts, m.cycleConflict(p, refs))
+		}
+		if p.reason != "" || p.cycle != nil {
 			continue
 		}
 		if p.blocker != nil || p.action != "" && !applied[p.id] {
@@ -390,6 +400,30 @@ func (m *merging) detail(p *proposal, waiting int) string {
 		parts = append(parts, fmt.Sprintf("changes that depend on this wait for it (%d)", waiting))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// cycleConflict reports a held back depends_on change. refs holds the IDs of
+// what was applied, which a new milestone has no other of.
+func (m *merging) cycleConflict(p *proposal, refs map[fileID]string) Conflict {
+	ref := func(id fileID) string { return cmp.Or(refs[id], m.ref(id)) }
+	var path []string
+	for _, key := range append(slices.Clone(p.cycle), p.cycle[0]) {
+		id := fileID{planfile.KindMilestone, key}
+		path = append(path, cmp.Or(ref(id), fmt.Sprintf("%q", m.sides.title(id, DirectionImport))))
+	}
+	detail := "cycle " + strings.Join(path, " -> ")
+	if p.forced {
+		detail += "; remove the other dependency first, then import again"
+	}
+	return Conflict{
+		Kind: p.id.kind, Key: p.id.key, Ref: ref(p.id), Title: m.sides.title(p.id, DirectionExport),
+		Reason: ConflictDependencyCycle, Detail: detail, OneOff: m.oneOffTask(p.id),
+		Fields: []FieldConflict{{
+			Field:    fieldDependsOn,
+			Local:    strings.Join(slices.Sorted(slices.Values(dependsOn(p.local))), "\n"),
+			Incoming: strings.Join(slices.Sorted(slices.Values(dependsOn(p.incoming))), "\n"),
+		}},
+	}
 }
 
 func fieldConflicts(in []planmerge.FieldConflict) []FieldConflict {
