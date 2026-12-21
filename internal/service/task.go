@@ -123,18 +123,25 @@ func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, e
 		}
 		t.Status = domain.StatusTodo
 	}
+	return s.createOneOff(ctx, t, nil)
+}
+
+// createOneOff creates the task with the implicit initiative and milestone
+// that hold it, linking the hidden initiative to src when given, and records
+// task.created alone. It runs in its own transaction.
+func (s *Service) createOneOff(ctx context.Context, t domain.Task, src *domain.InitiativeSource) (TaskView, error) {
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
-		i := domain.Initiative{ProjectID: tx.projectID, Title: title, Brief: desc, Implicit: true}
-		err := createWithSlug("", title, "initiative", func(slug string) error {
+		i := domain.Initiative{ProjectID: tx.projectID, Title: t.Title, Brief: t.Description, Implicit: true}
+		err := createWithSlug("", t.Title, "initiative", func(slug string) error {
 			i.Slug = slug
 			return tx.store.CreateInitiative(ctx, &i)
 		})
 		if err != nil {
 			return err
 		}
-		m := domain.Milestone{InitiativeID: i.ID, Title: title, Position: 1}
-		err = createWithSlug("", title, "milestone", func(slug string) error {
+		m := domain.Milestone{InitiativeID: i.ID, Title: t.Title, Position: 1}
+		err = createWithSlug("", t.Title, "milestone", func(slug string) error {
 			m.Slug = slug
 			return tx.store.CreateMilestone(ctx, &m)
 		})
@@ -149,6 +156,15 @@ func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, e
 			return err
 		}
 		view = taskView(t, nil, false, true)
+		if src != nil {
+			link := *src
+			link.InitiativeID = i.ID
+			if err := tx.store.CreateInitiativeSource(ctx, &link); err != nil {
+				return err
+			}
+			sv := sourceView(link)
+			view.Source = &sv
+		}
 		return tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{})
 	})
 	return view, err

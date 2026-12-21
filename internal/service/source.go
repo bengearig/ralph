@@ -104,6 +104,34 @@ func (s *Service) CreateInitiativeFromIssue(ctx context.Context, issue issuetrac
 	return view, err
 }
 
+// CreateOneOffFromIssue creates a PROPOSED one-off from the issue, its
+// description the issue's text, and links its hidden initiative to the issue,
+// in one transaction. Only task.created is recorded, its view carrying the
+// source. An issue that already sources another one-off or initiative is
+// accepted. A blank title is an error wrapping domain.ErrInvalid.
+func (s *Service) CreateOneOffFromIssue(ctx context.Context, issue issuetracker.Issue) (TaskView, error) {
+	if err := domain.RequireText("title", issue.Title); err != nil {
+		return TaskView{}, err
+	}
+	text := issuetracker.Text(issue)
+	t := domain.Task{
+		Title:       strings.TrimSpace(issue.Title),
+		Description: text,
+		Status:      domain.StatusProposed,
+		Position:    1,
+	}
+	return s.createOneOff(ctx, t, &domain.InitiativeSource{
+		Provider:     issue.Ref.Provider,
+		Namespace:    issue.Ref.Namespace,
+		Repository:   issue.Ref.Repository,
+		IssueNumber:  issue.Ref.Number,
+		URL:          strings.TrimSpace(issue.URL),
+		SnapshotHash: issuetracker.Hash(text),
+		Revision:     issue.Revision,
+		CheckedAt:    time.Now().UTC(),
+	})
+}
+
 // Drift check states.
 const (
 	DriftNone         = "no_drift"
