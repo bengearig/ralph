@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -49,11 +50,15 @@ func Encode(r Record) ([]byte, error) {
 	if err := r.(interface{ validate() error }).validate(); err != nil {
 		return nil, err
 	}
+	node, err := frontNode(reflect.ValueOf(front))
+	if err != nil {
+		return nil, fmt.Errorf("encode %s front matter: %w", r.Kind(), err)
+	}
 	var buf bytes.Buffer
 	buf.WriteString(delimiter + "\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(front); err != nil {
+	if err := enc.Encode(node); err != nil {
 		return nil, fmt.Errorf("encode %s front matter: %w", r.Kind(), err)
 	}
 	if err := enc.Close(); err != nil {
@@ -170,6 +175,44 @@ func splitFile(data []byte) ([]byte, string, error) {
 }
 
 var timeType = reflect.TypeFor[Time]()
+
+// frontNode builds the node tree of a front matter value. The yaml package
+// writes a multi-line string that starts with white space as a block scalar it
+// cannot read back, so such a string is quoted instead.
+func frontNode(v reflect.Value) (*yaml.Node, error) {
+	n := &yaml.Node{}
+	switch {
+	case v.Kind() == reflect.Struct && v.Type() != timeType:
+		n.Kind = yaml.MappingNode
+		for i := range v.NumField() {
+			tag := v.Type().Field(i).Tag.Get("yaml")
+			if tag == "-" || tag == "" {
+				continue
+			}
+			val, err := frontNode(v.Field(i))
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: tag}, val)
+		}
+	case v.Kind() == reflect.Slice:
+		n.Kind = yaml.SequenceNode
+		for i := range v.Len() {
+			val, err := frontNode(v.Index(i))
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, val)
+		}
+	case v.Kind() == reflect.String && strings.Contains(v.String(), "\n") && strings.TrimLeftFunc(v.String(), unicode.IsSpace) != v.String():
+		n.Kind, n.Tag, n.Style, n.Value = yaml.ScalarNode, "!!str", yaml.DoubleQuotedStyle, v.String()
+	default:
+		if err := n.Encode(v.Interface()); err != nil {
+			return nil, err
+		}
+	}
+	return n, nil
+}
 
 // decodeStruct fills v from a mapping node, refusing unknown, repeated and
 // missing keys and null values, and naming the field in every error.

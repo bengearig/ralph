@@ -514,3 +514,22 @@ func TestPlanSort(t *testing.T) {
 		t.Errorf("keys = %v, want %v", keys, want)
 	}
 }
+
+func TestMultilineValueStartingWithSpaceRoundTrips(t *testing.T) {
+	t.Parallel()
+	const id = "00000000-0000-7000-8000-000000000001"
+	for _, s := range []string{"\t\n", "\tfirst\n\tsecond", " first\n", "\nsecond", "\u2028first\n"} {
+		in := Milestone{StableID: id, Initiative: id, Title: s, PullRequest: PullRequest{Provider: s}}
+		data, err := Encode(in)
+		if err != nil {
+			t.Fatalf("Encode %q: %v", s, err)
+		}
+		out, err := Decode(KindMilestone, data)
+		if err != nil {
+			t.Fatalf("Decode %q: %v\n%s", s, err, data)
+		}
+		if got := out.(Milestone); got.Title != s || got.PullRequest.Provider != s {
+			t.Errorf("got %q and %q, want %q", got.Title, got.PullRequest.Provider, s)
+		}
+	}
+}
