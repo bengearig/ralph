@@ -55,6 +55,8 @@ sequenceDiagram
             Note over A,S: Add it with a local display ID, and record the other clones' display IDs in origin_ids, read by the services from every clone's ID file under .ralph/plan/ids/
         else Deleted in the files and the local copy equals the base
             Note over A: Delete it through the service guards
+        else Only times that each clone records for itself differ, such as merged_at or a source's checked_at
+            Note over A: Settle by time, with no conflict
         else Changed on both sides to different values, or deleted against a local edit, or a delete is refused
             Note over A,S: A conflict, reported, left as it is locally, and its base is not advanced
         end

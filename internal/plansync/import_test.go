@@ -1,6 +1,7 @@
 package plansync
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -84,7 +87,12 @@ func (p *pair) publishHere(t *testing.T) {
 
 func (p *pair) events(t *testing.T) []string {
 	t.Helper()
-	db := must(sql.Open("sqlite", "file:"+p.here.path+"?_pragma=busy_timeout(5000)"))
+	return eventsAt(t, p.here.path)
+}
+
+func eventsAt(t *testing.T, path string) []string {
+	t.Helper()
+	db := must(sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)"))
 	defer func() { _ = db.Close() }()
 	rows := must(db.QueryContext(t.Context(), "SELECT type FROM events ORDER BY id"))
 	defer func() { _ = rows.Close() }()
@@ -931,5 +939,150 @@ func TestImportCycleThroughKeptMilestone(t *testing.T) {
 		"milestone "+ref(domain.KindMilestone, f.second)+" delete_refused")
 	if len(p.dependencies(t, f.first)) != 0 || !slices.Equal(p.dependencies(t, f.second), []int64{f.first}) {
 		t.Errorf("first depends on %v, second on %v", p.dependencies(t, f.first), p.dependencies(t, f.second))
+	}
+}
+
+// pullThere imports into the store that wrote the plan first.
+func (p *pair) pullThere(t *testing.T) ImportReport {
+	t.Helper()
+	return must(Import(t.Context(), p.there.st, p.there.svc, p.there.projectID, p.dir, ImportOptions{}))
+}
+
+func (p *pair) wantBothInSync(t *testing.T) {
+	t.Helper()
+	there := must(Status(t.Context(), p.there.st, p.there.projectID, p.dir))
+	if here := p.status(t); !here.InSync || !there.InSync {
+		t.Errorf("status here = %+v\nthere = %+v", here, there)
+	}
+}
+
+func countOf(all []string, want string) int {
+	n := 0
+	for _, v := range all {
+		if v == want {
+			n++
+		}
+	}
+	return n
+}
+
+var (
+	earlierClock = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	// Sorts before earlierClock as text.
+	laterClock = earlierClock.Add(500 * time.Millisecond)
+)
+
+func TestImportMergedTwice(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		there, here time.Time
+	}{
+		{"merged there first", earlierClock, laterClock},
+		{"merged here first", laterClock, earlierClock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			ctx := t.Context()
+			id := p.there.second
+			before := countOf(eventsAt(t, p.there.path), "milestone.merged")
+			must(p.there.svc.RecordMilestoneMerged(ctx, id, tc.there))
+			p.publish(t)
+			must(p.svc.RecordMilestoneMerged(ctx, id, tc.here))
+
+			wantConflicts(t, p.pull(t, ImportOptions{}))
+			p.publishHere(t)
+			wantConflicts(t, p.pullThere(t))
+			p.publish(t)
+
+			for side, st := range map[string]store.Store{"here": p.here.st, "there": p.there.st} {
+				if got := must(st.GetMilestone(ctx, id)).MergedAt; !got.Equal(earlierClock) {
+					t.Errorf("merged_at %s = %v, want %v", side, got, earlierClock)
+				}
+			}
+			p.wantBothInSync(t)
+			if n := countOf(p.events(t), "milestone.merged"); n != 1 {
+				t.Errorf("milestone.merged events here = %d", n)
+			}
+			if n := countOf(eventsAt(t, p.there.path), "milestone.merged") - before; n != 1 {
+				t.Errorf("milestone.merged events there = %d", n)
+			}
+		})
+	}
+}
+
+// issueStub reads one issue.
+type issueStub struct {
+	issuetracker.Tracker
+	issue issuetracker.Issue
+}
+
+func (s issueStub) Read(context.Context, issuetracker.Ref) (issuetracker.Issue, error) {
+	return s.issue, nil
+}
+
+func TestImportSourceCheckedTwice(t *testing.T) {
+	t.Parallel()
+	unchanged := issuetracker.Issue{Title: "Share plans", Body: "Between clones."}
+	edited := issuetracker.Issue{Title: "Share plans", Body: "Between machines."}
+	for _, tc := range []struct {
+		name        string
+		issue       issuetracker.Issue
+		there, here time.Time
+		flagged     time.Time
+	}{
+		{"checked there later", unchanged, laterClock, earlierClock, time.Time{}},
+		{"checked here later", unchanged, earlierClock, laterClock, time.Time{}},
+		{"drift flagged in both", edited, earlierClock, laterClock, earlierClock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPair(t)
+			ctx := t.Context()
+			id := p.there.initiative
+			tracker := issueStub{issue: tc.issue}
+			must(p.there.svc.CheckSource(ctx, id, tracker, tc.there))
+			p.publish(t)
+			must(p.svc.CheckSource(ctx, id, tracker, tc.here))
+
+			wantConflicts(t, p.pull(t, ImportOptions{}))
+			p.publishHere(t)
+			wantConflicts(t, p.pullThere(t))
+			p.publish(t)
+
+			for side, st := range map[string]store.Store{"here": p.here.st, "there": p.there.st} {
+				src := must(st.GetInitiativeSource(ctx, id))
+				if !src.CheckedAt.Equal(laterClock) || !src.DriftFlaggedAt.Equal(tc.flagged) {
+					t.Errorf("source %s: checked_at = %v, drift_flagged_at = %v", side, src.CheckedAt, src.DriftFlaggedAt)
+				}
+			}
+			p.wantBothInSync(t)
+		})
+	}
+}
+
+func TestImportLocalClockValueKeptAdvancesBase(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	ctx := t.Context()
+	id := p.there.second
+	stable := p.there.stable(t, domain.KindMilestone, id)
+	path := milestonePath(p.there, t, id)
+	must(p.there.svc.RecordMilestoneMerged(ctx, id, laterClock))
+	p.publish(t)
+	must(p.svc.RecordMilestoneMerged(ctx, id, earlierClock))
+	incoming := readFile(t, p.dir, path)
+
+	wantClean(t, p.pull(t, ImportOptions{}))
+	if p.base(t)["milestone/"+stable] != incoming {
+		t.Error("the base is not the incoming text")
+	}
+	if s := p.status(t); s.ToExport != 1 || s.ToImport != 0 || s.Diverged != 0 {
+		t.Errorf("status = %+v", s)
+	}
+	p.publishHere(t)
+	if got, want := readFile(t, p.dir, path), earlierClock.Format(time.RFC3339Nano); !strings.Contains(got, want) {
+		t.Errorf("exported file lacks %s:\n%s", want, got)
 	}
 }

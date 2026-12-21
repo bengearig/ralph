@@ -3,6 +3,7 @@ package planmerge
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/bengearig/ralph/internal/planfile"
 )
@@ -42,7 +43,8 @@ type Result struct {
 	Action Action
 	// Merged is the record to hold locally: the incoming one of an add,
 	// otherwise the local one with the Changed fields taken from incoming. It
-	// is nil for none, a delete, and a conflict over a deletion or a note.
+	// is nil for a delete, a conflict over a deletion or a note, and none,
+	// except where a local time stood against a different incoming one.
 	Merged planfile.Record
 	// Changed lists the fields an update takes from incoming.
 	Changed []string
@@ -51,6 +53,23 @@ type Result struct {
 	Conflicts []FieldConflict
 	// Reason is set whenever the merge is in conflict, partial updates included.
 	Reason Reason
+}
+
+type clockField struct {
+	kind planfile.Kind
+	name string
+}
+
+// clockFields holds the times each clone stamps from its own clock, so that two
+// values are no disagreement. It says whether the later one stands; otherwise
+// the earlier one does.
+var clockFields = map[clockField]bool{
+	{planfile.KindMilestone, "merged_at"}:     false,
+	{planfile.KindInitiative, "archived_at"}:  false,
+	{planfile.KindDocument, "archived_at"}:    false,
+	{planfile.KindSource, "drift_flagged_at"}: false,
+	{planfile.KindSource, "created_at"}:       false,
+	{planfile.KindSource, "checked_at"}:       true,
 }
 
 // Merge merges one resource of the kind from the version last synced (base),
@@ -83,14 +102,14 @@ func Merge(kind planfile.Kind, base, local, incoming *planfile.Record) Result {
 		return Result{Action: ActionNone}
 	case kind == planfile.KindNote:
 		// Notes are append-only, so no side of a difference is taken.
-		_, conflicts := compare(nil, l, in)
+		_, conflicts, _ := compare(nil, l, in)
 		return Result{Action: ActionConflict, Conflicts: conflicts, Reason: ReasonNoteChanged}
 	}
 	return mergeFields(b, l, in)
 }
 
 func mergeFields(base, local, incoming planfile.Record) Result {
-	taken, conflicts := compare(base, local, incoming)
+	taken, conflicts, settled := compare(base, local, incoming)
 	res := Result{Action: ActionNone, Conflicts: conflicts}
 	if len(conflicts) > 0 {
 		res.Action, res.Reason = ActionConflict, ReasonBothChanged
@@ -101,7 +120,7 @@ func mergeFields(base, local, incoming planfile.Record) Result {
 			res.Changed = append(res.Changed, f.Name)
 		}
 	}
-	if res.Action == ActionNone {
+	if res.Action == ActionNone && !settled {
 		return res
 	}
 	merged, err := planfile.WithFields(local, taken)
@@ -114,8 +133,9 @@ func mergeFields(base, local, incoming planfile.Record) Result {
 }
 
 // compare returns, in field order, the incoming fields to take and the fields
-// in conflict. Without a base every difference is a conflict.
-func compare(base, local, incoming planfile.Record) (taken []planfile.Field, conflicts []FieldConflict) {
+// in conflict. Without a base every difference is a conflict, except between
+// two clock times, which settled reports.
+func compare(base, local, incoming planfile.Record) (taken []planfile.Field, conflicts []FieldConflict, settled bool) {
 	ours, theirs := planfile.Fields(local), planfile.Fields(incoming)
 	var synced []planfile.Field
 	if base != nil {
@@ -129,10 +149,40 @@ func compare(base, local, incoming planfile.Record) (taken []planfile.Field, con
 			taken = append(taken, in)
 		case synced != nil && in == synced[i]:
 		default:
-			conflicts = append(conflicts, FieldConflict{Field: l.Name, Local: l.Value, Incoming: in.Value})
+			takeIncoming, ok := settleClock(clockField{local.Kind(), l.Name}, l.Value, in.Value)
+			switch {
+			case !ok:
+				conflicts = append(conflicts, FieldConflict{Field: l.Name, Local: l.Value, Incoming: in.Value})
+				continue
+			case takeIncoming:
+				taken = append(taken, in)
+			}
+			settled = true
 		}
 	}
-	return taken, conflicts
+	return taken, conflicts, settled
+}
+
+// settleClock picks between two times of a clock field. ok is false for any
+// other field, and when a side holds no time.
+func settleClock(field clockField, local, incoming string) (takeIncoming, ok bool) {
+	later, ok := clockFields[field]
+	if !ok {
+		return false, false
+	}
+	// As text, times with fractions of different lengths do not sort by time.
+	ours, err := time.Parse(time.RFC3339Nano, local)
+	if err != nil {
+		return false, false
+	}
+	theirs, err := time.Parse(time.RFC3339Nano, incoming)
+	if err != nil {
+		return false, false
+	}
+	if later {
+		return theirs.After(ours), true
+	}
+	return theirs.Before(ours), true
 }
 
 func equal(a, b planfile.Record) bool {

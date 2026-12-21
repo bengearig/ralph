@@ -341,3 +341,119 @@ func TestMergeRandomEdits(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeClockFields(t *testing.T) {
+	t.Parallel()
+	fields := []struct {
+		record planfile.Record
+		field  string
+		later  bool
+	}{
+		{planfile.Milestone{StableID: idA, Initiative: idB}, "merged_at", false},
+		{planfile.Initiative{StableID: idA}, "archived_at", false},
+		{planfile.Document{StableID: idA, DocKind: domain.DocNote}, "archived_at", false},
+		{planfile.Source{Initiative: idA}, "drift_flagged_at", false},
+		{planfile.Source{Initiative: idA}, "created_at", false},
+		{planfile.Source{Initiative: idA}, "checked_at", true},
+	}
+	// Each pair is in time order.
+	pairs := []struct{ name, earlier, later string }{
+		{"days apart", "2026-12-19T10:00:00Z", "2026-12-20T10:00:00Z"},
+		{"a fraction against none", "2026-12-20T10:00:00Z", "2026-12-20T10:00:00.5Z"},
+		{"a longer fraction", "2026-12-20T10:00:00.5Z", "2026-12-20T10:00:00.51Z"},
+	}
+	const old = "2026-12-01T00:00:00Z"
+
+	for _, f := range fields {
+		kind := f.record.Kind()
+		with := func(t *testing.T, value string) planfile.Record {
+			t.Helper()
+			r, err := planfile.WithFields(f.record, []planfile.Field{{Name: f.field, Value: value}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		for _, p := range pairs {
+			stands, other := p.earlier, p.later
+			if f.later {
+				stands, other = p.later, p.earlier
+			}
+			for _, base := range []struct {
+				name    string
+				present bool
+				value   string
+			}{{"no base", false, ""}, {"base without a time", true, ""}, {"base with a time", true, old}} {
+				t.Run(fmt.Sprintf("%s %s, %s, %s", kind, f.field, p.name, base.name), func(t *testing.T) {
+					t.Parallel()
+					var b *planfile.Record
+					if base.present {
+						b = ptr(with(t, base.value))
+					}
+					check(t, Merge(kind, b, ptr(with(t, stands)), ptr(with(t, other))),
+						Result{Action: ActionNone, Merged: with(t, stands)})
+					check(t, Merge(kind, b, ptr(with(t, other)), ptr(with(t, stands))),
+						Result{Action: ActionUpdate, Merged: with(t, stands), Changed: []string{f.field}})
+				})
+			}
+		}
+
+		t.Run(fmt.Sprintf("%s %s, one side changed or cleared", kind, f.field), func(t *testing.T) {
+			t.Parallel()
+			const early, late = "2026-12-20T10:00:00Z", "2026-12-21T10:00:00Z"
+			take := func(value string) Result {
+				return Result{Action: ActionUpdate, Merged: with(t, value), Changed: []string{f.field}}
+			}
+			conflict := func(local, incoming string) Result {
+				return Result{Action: ActionConflict, Merged: with(t, local), Reason: ReasonBothChanged,
+					Conflicts: []FieldConflict{{f.field, local, incoming}}}
+			}
+			none := Result{Action: ActionNone}
+			tests := []struct {
+				base            *planfile.Record
+				local, incoming string
+				want            Result
+			}{
+				{ptr(with(t, early)), early, late, take(late)},
+				{ptr(with(t, late)), late, early, take(early)},
+				{ptr(with(t, early)), late, early, none},
+				{ptr(with(t, late)), early, late, none},
+				{ptr(with(t, early)), early, "", take("")},
+				{ptr(with(t, early)), "", early, none},
+				{ptr(with(t, old)), "", late, conflict("", late)},
+				{ptr(with(t, old)), late, "", conflict(late, "")},
+				{nil, "", late, conflict("", late)},
+				{nil, late, "", conflict(late, "")},
+			}
+			for _, tc := range tests {
+				check(t, Merge(kind, tc.base, ptr(with(t, tc.local)), ptr(with(t, tc.incoming))), tc.want)
+			}
+		})
+	}
+
+	t.Run("other fields still conflict", func(t *testing.T) {
+		t.Parallel()
+		source := func(hash, revision, checked string) planfile.Record {
+			r, err := planfile.WithFields(planfile.Source{Initiative: idA}, []planfile.Field{
+				{Name: "snapshot_hash", Value: hash}, {Name: "revision", Value: revision}, {Name: "checked_at", Value: checked},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		const early, late = "2026-12-20T10:00:00Z", "2026-12-21T10:00:00Z"
+		check(t, Merge(planfile.KindSource, nil, ptr(source("a", "1", early)), ptr(source("b", "2", late))), Result{
+			Action: ActionUpdate, Merged: source("a", "1", late), Changed: []string{"checked_at"}, Reason: ReasonBothChanged,
+			Conflicts: []FieldConflict{{"snapshot_hash", "a", "b"}, {"revision", "1", "2"}},
+		})
+
+		created := func(day int) planfile.Record {
+			return planfile.Milestone{StableID: idA, Initiative: idB, CreatedAt: planfile.Time{Time: time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC)}}
+		}
+		check(t, Merge(planfile.KindMilestone, nil, ptr(created(1)), ptr(created(2))), Result{
+			Action: ActionConflict, Merged: created(1), Reason: ReasonBothChanged,
+			Conflicts: []FieldConflict{{"created_at", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z"}},
+		})
+	})
+}
