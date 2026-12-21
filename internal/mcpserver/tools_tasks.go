@@ -29,6 +29,19 @@ func (t *tools) taskCreate(ctx context.Context, _ *mcp.CallToolRequest, in taskC
 	return nil, v, toolError(err)
 }
 
+type taskQuickIn struct {
+	Title              string `json:"title" jsonschema:"imperative task title"`
+	Description        string `json:"description,omitempty" jsonschema:"what to change and how, with enough context for an agent that has not seen this conversation; give it together with acceptance_criteria or not at all"`
+	AcceptanceCriteria string `json:"acceptance_criteria,omitempty" jsonschema:"verifiable conditions, ideally tests, that show the task is done; give it together with description or not at all"`
+}
+
+func (t *tools) taskQuick(ctx context.Context, _ *mcp.CallToolRequest, in taskQuickIn) (*mcp.CallToolResult, service.TaskView, error) {
+	v, err := t.svc.CreateOneOff(ctx, service.OneOffInput{
+		Title: in.Title, Description: in.Description, AcceptanceCriteria: in.AcceptanceCriteria,
+	})
+	return nil, v, toolError(err)
+}
+
 type taskListIn struct {
 	MilestoneID     string   `json:"milestone_id,omitempty" jsonschema:"only this milestone"`
 	InitiativeID    string   `json:"initiative_id,omitempty" jsonschema:"only this initiative"`
@@ -179,6 +192,10 @@ func (t *tools) noteDelete(ctx context.Context, _ *mcp.CallToolRequest, in delet
 func (t *tools) registerTasks(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "task_create", Annotations: write("Create task"),
 		Description: "Create a task in a milestone. It starts PROPOSED; promote it to TODO with task_set_status once its description and acceptance criteria let an agent with no other context implement and verify it."}, t.taskCreate)
+	mcp.AddTool(s, &mcp.Tool{Name: "task_quick", Annotations: write("Create one-off task"),
+		Description: "Create a one-off task, for work that does not need an initiative, such as a quick bugfix. " +
+			"Give both a description and acceptance criteria to create it TODO, ready for the loop, or neither to create it PROPOSED. " +
+			"The task ID is the only identifier."}, t.taskQuick)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_list", Annotations: readOnly("List tasks"),
 		Description: "List tasks in loop order (milestone position, then task position), optionally for one milestone or initiative and filtered by status. Tasks of archived initiatives are hidden unless include_archived is set."}, t.taskList)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_get", Annotations: readOnly("Get task"),

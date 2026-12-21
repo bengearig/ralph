@@ -94,7 +94,7 @@ func TestTaskToolsListed(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	readOnlyTools := []string{"task_list", "task_get", "task_next"}
-	writeTools := []string{"task_create", "task_update", "task_set_status", "task_add_note"}
+	writeTools := []string{"task_create", "task_quick", "task_update", "task_set_status", "task_add_note"}
 	destructiveTools := []string{"task_delete", "note_delete"}
 	banned := []*regexp.Regexp{regexp.MustCompile(`\bcards?\b`), regexp.MustCompile(`\bimport\b`)}
 
@@ -388,4 +388,22 @@ func TestTaskIDErrors(t *testing.T) {
 	wantToolError(t, cs, "note_delete", map[string]any{"id": "T-1"}, `"T-1" is not a note ID`)
 	wantToolError(t, cs, "note_delete", map[string]any{"id": "N-99"}, "find valid IDs")
 	wantToolError(t, cs, "task_get", map[string]any{"id": "T-99"}, "find valid IDs")
+}
+
+func TestTaskQuickTool(t *testing.T) {
+	t.Parallel()
+	cs := connect(t, newTestService(t), "dev", Options{})
+
+	todo := decodeTool[service.TaskView](t, callTool(t, cs, "task_quick", map[string]any{
+		"title": "Fix it", "description": "d", "acceptance_criteria": "c",
+	}))
+	if todo.Status != "TODO" || !todo.OneOff || todo.MilestoneID != "" {
+		t.Errorf("both given = %+v", todo)
+	}
+	proposed := decodeTool[service.TaskView](t, callTool(t, cs, "task_quick", map[string]any{"title": "Later"}))
+	if proposed.Status != "PROPOSED" || !proposed.OneOff {
+		t.Errorf("neither given = %+v", proposed)
+	}
+	wantToolError(t, cs, "task_quick", map[string]any{"title": "x", "description": "d"}, "both")
+	wantToolError(t, cs, "task_quick", map[string]any{"title": "x", "acceptance_criteria": "c"}, "both")
 }
