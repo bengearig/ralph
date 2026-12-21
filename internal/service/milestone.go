@@ -112,6 +112,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 		ProjectID:       s.projectID,
 		InitiativeID:    initiativeID,
 		ExcludeArchived: !opts.IncludeArchived,
+		Implicit:        s.implicitMode(),
 	})
 	if err != nil {
 		return nil, err

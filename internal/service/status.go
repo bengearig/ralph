@@ -19,15 +19,15 @@ func (s *Service) Status(ctx context.Context, initiativeID int64, opts ListOptio
 		}
 	}
 	exclude := !opts.IncludeArchived
-	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: exclude})
+	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: exclude, Implicit: s.implicitMode()})
 	if err != nil {
 		return StatusView{}, err
 	}
-	ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, InitiativeID: initiativeID, ExcludeArchived: exclude})
+	ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, InitiativeID: initiativeID, ExcludeArchived: exclude, Implicit: s.implicitMode()})
 	if err != nil {
 		return StatusView{}, err
 	}
-	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, InitiativeID: initiativeID, ExcludeArchived: exclude})
+	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, InitiativeID: initiativeID, ExcludeArchived: exclude, Implicit: s.implicitMode()})
 	if err != nil {
 		return StatusView{}, err
 	}

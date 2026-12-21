@@ -12,7 +12,33 @@ import (
 // The own* methods load a row and return store.ErrNotFound when it belongs to
 // another project, so a row's existence is never revealed.
 
+// ownInitiative and ownMilestone also treat an implicit initiative, and its
+// milestone, as not found unless s.implicitOK.
 func (s *Service) ownInitiative(ctx context.Context, id int64) (domain.Initiative, error) {
+	i, err := s.loadInitiative(ctx, id)
+	if err != nil {
+		return domain.Initiative{}, err
+	}
+	if i.Implicit && !s.implicitOK {
+		return domain.Initiative{}, store.ErrNotFound
+	}
+	return i, nil
+}
+
+func (s *Service) ownMilestone(ctx context.Context, id int64) (domain.Milestone, domain.Initiative, error) {
+	m, i, err := s.loadMilestone(ctx, id)
+	if err != nil {
+		return domain.Milestone{}, domain.Initiative{}, err
+	}
+	if i.Implicit && !s.implicitOK {
+		return domain.Milestone{}, domain.Initiative{}, store.ErrNotFound
+	}
+	return m, i, nil
+}
+
+// loadInitiative and loadMilestone check the project only, so they also load
+// the implicit rows that a one-off task reaches through its milestone.
+func (s *Service) loadInitiative(ctx context.Context, id int64) (domain.Initiative, error) {
 	i, err := s.store.GetInitiative(ctx, id)
 	if err != nil {
 		return domain.Initiative{}, err
@@ -23,16 +49,24 @@ func (s *Service) ownInitiative(ctx context.Context, id int64) (domain.Initiativ
 	return i, nil
 }
 
-func (s *Service) ownMilestone(ctx context.Context, id int64) (domain.Milestone, domain.Initiative, error) {
+func (s *Service) loadMilestone(ctx context.Context, id int64) (domain.Milestone, domain.Initiative, error) {
 	m, err := s.store.GetMilestone(ctx, id)
 	if err != nil {
 		return domain.Milestone{}, domain.Initiative{}, err
 	}
-	i, err := s.ownInitiative(ctx, m.InitiativeID)
+	i, err := s.loadInitiative(ctx, m.InitiativeID)
 	if err != nil {
 		return domain.Milestone{}, domain.Initiative{}, err
 	}
 	return m, i, nil
+}
+
+// implicitMode is the filter for lists that leave out implicit initiatives.
+func (s *Service) implicitMode() store.ImplicitMode {
+	if s.implicitOK {
+		return store.ImplicitAny
+	}
+	return store.ImplicitExclude
 }
 
 func (s *Service) ownTask(ctx context.Context, id int64) (domain.Task, domain.Milestone, domain.Initiative, error) {
@@ -40,7 +74,7 @@ func (s *Service) ownTask(ctx context.Context, id int64) (domain.Task, domain.Mi
 	if err != nil {
 		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, err
 	}
-	m, i, err := s.ownMilestone(ctx, t.MilestoneID)
+	m, i, err := s.loadMilestone(ctx, t.MilestoneID)
 	if err != nil {
 		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, err
 	}

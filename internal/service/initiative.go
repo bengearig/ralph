@@ -124,7 +124,7 @@ func (s *Service) GetInitiative(ctx context.Context, id int64) (InitiativeView, 
 // ListInitiatives returns the project's initiatives in ascending ID order;
 // archived ones only with opts.IncludeArchived.
 func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]InitiativeView, error) {
-	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: !opts.IncludeArchived})
+	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: !opts.IncludeArchived, Implicit: s.implicitMode()})
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,9 @@ type Service struct {
 	cardProvider   string
 	cardKinds      map[domain.Kind]bool
 	storeID        string
+	// implicitOK lets the own* checks see implicit initiatives and their
+	// milestones; see WithImplicit.
+	implicitOK bool
 	// inTx is set on a Service bound to a transaction.
 	inTx bool
 }
@@ -94,6 +97,15 @@ func New(st store.Store, opts Options) (*Service, error) {
 
 // Store returns the store the service is bound to.
 func (s *Service) Store() store.Store { return s.store }
+
+// WithImplicit returns a copy that can see implicit initiatives and their
+// milestones. Use it only in code that works on a one-off through its task,
+// never for an ID a person supplied.
+func (s *Service) WithImplicit() *Service {
+	c := *s
+	c.implicitOK = true
+	return &c
+}
 
 // InTx runs fn with a Service bound to one store transaction: if fn returns an
 // error, none of its writes persist. fn must use only the Service it is given;

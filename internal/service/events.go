@@ -57,7 +57,7 @@ func (s *Service) recordMilestoneStatus(ctx context.Context, milestoneID int64, 
 	if err != nil || to == from {
 		return err
 	}
-	m, _, err := s.ownMilestone(ctx, milestoneID)
+	m, _, err := s.loadMilestone(ctx, milestoneID)
 	if err != nil {
 		return err
 	}
