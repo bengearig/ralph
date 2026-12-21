@@ -58,7 +58,7 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 	if err != nil {
 		return err
 	}
-	if err := a.checkRestoreTarget(ctx); err != nil {
+	if err := store.CheckRestoreTarget(ctx, a.st, a.project.Project.ID); err != nil {
 		return err
 	}
 	report := migrate.NewReport(src, mapping, a.project.Project.Name, dryRun)
@@ -141,32 +141,6 @@ func (b *builder) migrateVerifyCommand() *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "", "the proof of concept database file (required)")
 	_ = cmd.MarkFlagRequired("from")
 	return cmd
-}
-
-// checkRestoreTarget fails the way RestorePlan does when the project already holds a plan.
-func (a *app) checkRestoreTarget(ctx context.Context) error {
-	id := a.project.Project.ID
-	initiatives, err := a.st.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: id})
-	if err != nil {
-		return err
-	}
-	documents, err := a.st.ListDocuments(ctx, store.DocumentFilter{ProjectID: id})
-	if err != nil {
-		return err
-	}
-	imports, err := a.st.ListImports(ctx, id, nil)
-	if err != nil {
-		return err
-	}
-	sources, err := a.st.ListInitiativeSources(ctx, id)
-	if err != nil {
-		return err
-	}
-	cards, err := a.st.ListProjectCards(ctx, id)
-	if err != nil {
-		return err
-	}
-	return store.RestoreTargetError(len(initiatives), len(documents), len(imports), len(sources), len(cards))
 }
 
 func renderMigrateReport(w io.Writer, r migrate.Report) error {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/plansync"
 )
 
@@ -171,5 +172,113 @@ func TestPlanDirSetting(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.rt.WorkDir, ".ralph", "plan")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("default directory exists: %v", err)
+	}
+}
+
+// cloneWithPlan returns a fresh project holding a copy of from's plan files.
+func cloneWithPlan(t *testing.T, from *planEnv) *planEnv {
+	t.Helper()
+	e := newPlanEnv(t)
+	dir := func(x *planEnv) string { return filepath.Join(x.rt.WorkDir, ".ralph", "plan") }
+	if err := os.CopyFS(dir(e), os.DirFS(dir(from))); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestPlanRebuildCommand(t *testing.T) {
+	t.Parallel()
+	source := newPlanEnv(t)
+	source.seedPlan()
+	source.mustRun("plan", "export")
+	const next = `next: run "ralph index --rebuild" to build the search index; search finds nothing until then`
+
+	e := cloneWithPlan(t, source)
+	out := e.mustRun("plan", "rebuild", "--dry-run")
+	if !strings.Contains(out, "dry run: nothing was written") || strings.Contains(out, "next:") {
+		t.Errorf("dry run output = %q", out)
+	}
+
+	out = e.mustRun("plan", "rebuild")
+	for _, want := range []string{`(?m)^plan files: \.ralph/plan$`, `(?m)^KIND +COUNT$`, `(?m)^initiative +2$`, `(?m)^task +1$`} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if !strings.HasSuffix(out, next+"\n") {
+		t.Errorf("output lacks the next step:\n%s", out)
+	}
+	if _, err := e.run("plan", "rebuild"); err == nil || !strings.Contains(err.Error(), "already holds") {
+		t.Errorf("second rebuild err = %v", err)
+	}
+
+	var r plansync.RebuildReport
+	cloneWithPlan(t, source).mustJSON(&r, "plan", "rebuild")
+	if !r.OK || r.DryRun || r.Dir == "" || r.Counts[planfile.KindTask] != 1 || len(r.Differences) != 0 || len(r.Warnings) == 0 {
+		t.Errorf("report = %+v", r)
+	}
+}
+
+func TestPlanRebuildNoHiddenIDs(t *testing.T) {
+	t.Parallel()
+	source := newPlanEnv(t)
+	source.mustRun("task", "quick", "Fix it", "--description", "d", "--criteria", "c")
+	source.mustRun("plan", "export")
+	// The one-off is the only work, so its hidden parents are numbered 1.
+	hidden := regexp.MustCompile(`\b[IM]-[0-9]+\b`)
+
+	for _, args := range [][]string{{"plan", "rebuild"}, {"plan", "rebuild", "--json"}, {"plan", "rebuild", "--dry-run"}} {
+		out := cloneWithPlan(t, source).mustRun(args...)
+		if hidden.MatchString(out) {
+			t.Errorf("%v names a hidden parent: %s", args, out)
+		}
+	}
+
+	e := cloneWithPlan(t, source)
+	e.mustRun("plan", "rebuild")
+	if _, err := e.run("plan", "rebuild"); err == nil || hidden.MatchString(err.Error()) {
+		t.Errorf("refusal = %v", err)
+	}
+}
+
+func TestPlanRebuildFailedVerificationExitCode(t *testing.T) {
+	t.Parallel()
+	source := newPlanEnv(t)
+	source.seedPlan()
+	source.mustRun("plan", "export")
+	e := cloneWithPlan(t, source)
+	var task string
+	for _, p := range e.planFiles(".ralph/plan") {
+		if filepath.Base(filepath.Dir(p)) == "tasks" {
+			task = p
+		}
+	}
+	// Quoting the title keeps the file valid but not as ralph writes it.
+	data, err := os.ReadFile(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(data), "title: Fix it", `title: "Fix it"`, 1)
+	if edited == string(data) {
+		t.Fatalf("no title to quote in %s", data)
+	}
+	if err := os.WriteFile(task, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := e.run("plan", "rebuild")
+	var exit *errs.ExitError
+	if err == nil || err.Error() != "verification failed: the target was not changed" ||
+		errors.As(err, &exit) || errors.Is(err, errs.ErrNeedsHuman) || errors.Is(err, errs.ErrNotImplemented) {
+		t.Fatalf("err = %v, want a plain error, which exits 1", err)
+	}
+	want := "tasks/" + filepath.Base(task) + ": " + plansync.ReasonDiffers
+	if !strings.Contains(out, want) || strings.Contains(out, "next:") {
+		t.Errorf("output = %q, want %q", out, want)
+	}
+	var tasks []any
+	e.mustJSON(&tasks, "task", "list")
+	if len(tasks) != 0 {
+		t.Errorf("%d tasks after the failed rebuild", len(tasks))
 	}
 }

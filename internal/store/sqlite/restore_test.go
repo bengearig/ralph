@@ -675,3 +675,48 @@ func TestRestorePlanWritesNoEventOrChunk(t *testing.T) {
 		}
 	}
 }
+
+func TestRestorePlanKeepsMilestoneRepository(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	repo := domain.Repository{ProjectID: p.ID, Name: "docs", BaseBranch: "main"}
+	if err := s.CreateRepository(t.Context(), &repo); err != nil {
+		t.Fatal(err)
+	}
+	snap := testSnapshot(t, p.ID)
+	snap.Milestones[0].RepositoryID = ptr(repo.ID)
+	if err := s.RestorePlan(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range snap.Milestones {
+		got, err := s.GetMilestone(t.Context(), want.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.RepositoryID, want.RepositoryID) {
+			t.Errorf("milestone %d repository = %v, want %v", want.ID, got.RepositoryID, want.RepositoryID)
+		}
+	}
+}
+
+func TestRestorePlanRefusesUnboundRepository(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	other := domain.Project{Slug: "other", Name: "Other"}
+	if err := s.CreateProject(t.Context(), &other); err != nil {
+		t.Fatal(err)
+	}
+	repo := domain.Repository{ProjectID: other.ID, Name: "theirs", BaseBranch: "main"}
+	if err := s.CreateRepository(t.Context(), &repo); err != nil {
+		t.Fatal(err)
+	}
+	snap := testSnapshot(t, p.ID)
+	snap.Milestones[0].RepositoryID = ptr(repo.ID)
+	before := rowCounts(t, s)
+	if err := s.RestorePlan(t.Context(), snap); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("error = %v, want %v", err, store.ErrNotFound)
+	}
+	if after := rowCounts(t, s); !reflect.DeepEqual(before, after) {
+		t.Errorf("rows changed from %v to %v", before, after)
+	}
+}

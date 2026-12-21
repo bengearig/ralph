@@ -52,6 +52,32 @@ type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
 }
 
+// CheckRestoreTarget fails the way RestorePlan does when the project already
+// holds a plan, so a caller can tell before writing.
+func CheckRestoreTarget(ctx context.Context, st Store, projectID int64) error {
+	initiatives, err := st.ListInitiatives(ctx, InitiativeFilter{ProjectID: projectID, Implicit: ImplicitAny})
+	if err != nil {
+		return err
+	}
+	documents, err := st.ListDocuments(ctx, DocumentFilter{ProjectID: projectID})
+	if err != nil {
+		return err
+	}
+	imports, err := st.ListImports(ctx, projectID, nil)
+	if err != nil {
+		return err
+	}
+	sources, err := st.ListInitiativeSources(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	cards, err := st.ListProjectCards(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	return RestoreTargetError(len(initiatives), len(documents), len(imports), len(sources), len(cards))
+}
+
 // RestoreTargetError returns the error RestorePlan gives when the project
 // already holds the given numbers of initiatives, documents, imports, source
 // links and card records, or nil when all are zero.

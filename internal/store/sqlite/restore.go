@@ -27,6 +27,9 @@ func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 		if err := tx.requireEmptyProject(ctx, p.ProjectID); err != nil {
 			return err
 		}
+		if err := tx.checkSnapshotRepositories(ctx, p); err != nil {
+			return err
+		}
 		if err := tx.insertSnapshotRows(ctx, p); err != nil {
 			return err
 		}
@@ -97,6 +100,26 @@ func checkSnapshotOwners(p store.PlanSnapshot) error {
 	return nil
 }
 
+// checkSnapshotRepositories requires the repository a milestone names to be one
+// of the project's, which the foreign key alone does not.
+func (s *Store) checkSnapshotRepositories(ctx context.Context, p store.PlanSnapshot) error {
+	repos, err := s.ListRepositories(ctx, p.ProjectID)
+	if err != nil {
+		return fmt.Errorf("restoring plan: %w", err)
+	}
+	bound := map[int64]bool{}
+	for _, r := range repos {
+		bound[r.ID] = true
+	}
+	for _, m := range p.Milestones {
+		if m.RepositoryID != nil && !bound[*m.RepositoryID] {
+			return fmt.Errorf("restoring plan: milestone %d (%s): repository %d is not bound to the project: %w",
+				m.ID, m.Slug, *m.RepositoryID, store.ErrNotFound)
+		}
+	}
+	return nil
+}
+
 func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) error {
 	insert := func(what, query string, args ...any) error {
 		if _, err := s.q.ExecContext(ctx, query, args...); err != nil {
@@ -117,8 +140,8 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 		if err := insert(fmt.Sprintf("milestone %d (%s)", m.ID, m.Slug),
 			`INSERT INTO milestones (id, stable_id, initiative_id, repository_id, slug, title, description, position,
 				branch, base_commit, head_commit, pr_provider, pr_namespace, pr_repository, pr_number, merged_at, created_at, updated_at)
-			 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			m.ID, m.StableID, m.InitiativeID, m.Slug, m.Title, m.Description, m.Position,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			m.ID, m.StableID, m.InitiativeID, nullableID(m.RepositoryID), m.Slug, m.Title, m.Description, m.Position,
 			m.Git.Branch, m.Git.BaseCommit, m.Git.HeadCommit,
 			m.PullRequest.Provider, m.PullRequest.Namespace, m.PullRequest.Repository, m.PullRequest.Number,
 			mergedAtColumn(m.MergedAt), formatTime(m.CreatedAt), formatTime(m.UpdatedAt)); err != nil {

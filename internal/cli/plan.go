@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/plansync"
 )
 
@@ -19,7 +22,7 @@ func (b *builder) planCommand() *cobra.Command {
 		Use:   "plan",
 		Short: "Share the plan between clones as files",
 	}
-	cmd.AddCommand(b.planExportCommand())
+	cmd.AddCommand(b.planExportCommand(), b.planRebuildCommand())
 	return cmd
 }
 
@@ -63,6 +66,79 @@ func (a *app) planExport(ctx context.Context, opts plansync.ExportOptions) error
 		return planExportRefusal(report)
 	}
 	return nil
+}
+
+func (b *builder) planRebuildCommand() *cobra.Command {
+	var opts plansync.RebuildOptions
+	cmd := &cobra.Command{
+		Use:   "rebuild",
+		Short: "Load the plan files into an empty database",
+		Long: "Load the plan files into this project, which must hold no plan, keeping the display IDs the ID files\n" +
+			"record. Bind any non-primary repository the plan uses first. The load is compared with the files and\n" +
+			"rolled back when they differ. The search index is not built; run \"" + names.Binary + " index --rebuild\" afterwards.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.planRebuild(ctx, opts)
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "read and check the files and the target without writing")
+	return cmd
+}
+
+func (a *app) planRebuild(ctx context.Context, opts plansync.RebuildOptions) error {
+	dir := config.PlanDir(a.projectDir, a.cfg)
+	report, err := plansync.Rebuild(ctx, a.st, a.project.Project.ID, a.project.Repository.ID, dir, opts)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		err = writeJSON(a.rt.Out, report)
+	} else {
+		err = a.writePlanRebuild(report)
+	}
+	if err != nil {
+		return err
+	}
+	if !report.OK {
+		return errors.New("verification failed: the target was not changed")
+	}
+	return nil
+}
+
+func (a *app) writePlanRebuild(r plansync.RebuildReport) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "plan files: %s\n", a.displayPlanDir(r.Dir))
+	if r.DryRun {
+		b.WriteString("dry run: nothing was written\n")
+	}
+	var rows [][]string
+	for _, k := range planfile.Kinds() {
+		if n, ok := r.Counts[k]; ok {
+			rows = append(rows, []string{string(k), strconv.Itoa(n)})
+		}
+	}
+	if err := writeTable(&b, []string{"KIND", "COUNT"}, rows); err != nil {
+		return err
+	}
+	if len(r.Warnings) > 0 {
+		fmt.Fprintf(&b, "warnings (%d):\n", len(r.Warnings))
+		for _, w := range r.Warnings {
+			fmt.Fprintf(&b, "  %s\n", w)
+		}
+	}
+	if len(r.Differences) > 0 {
+		fmt.Fprintf(&b, "differences (%d):\n", len(r.Differences))
+		for _, d := range r.Differences {
+			fmt.Fprintf(&b, "  %s: %s\n", d.Path, d.Reason)
+		}
+	}
+	if r.OK && !r.DryRun {
+		fmt.Fprintf(&b, "next: run \"%s index --rebuild\" to build the search index; search finds nothing until then\n", names.Binary)
+	}
+	_, err := fmt.Fprint(a.rt.Out, b.String())
+	return err
 }
 
 func (a *app) displayPlanDir(dir string) string {
