@@ -452,6 +452,17 @@ type Store interface {
 	// every other record, including every record that has a key.
 	ClaimCard(ctx context.Context, kind domain.Kind, entityID int64, provider string, now time.Time, stale time.Duration) (bool, error)
 
+	// ListSyncBase returns the project's plan sync base rows ordered by kind
+	// then key. The result is never nil.
+	ListSyncBase(ctx context.Context, projectID int64) ([]SyncBaseRow, error)
+	// SaveSyncBase inserts the rows or overwrites the content and time of those
+	// whose kind and key exist, in one transaction. No rows is a no-op. It
+	// records no event.
+	SaveSyncBase(ctx context.Context, projectID int64, rows []SyncBaseRow) error
+	// DeleteSyncBase removes the rows with the keys; a missing key is not an
+	// error.
+	DeleteSyncBase(ctx context.Context, projectID int64, keys []SyncBaseKey) error
+
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
 	// due at the given time. An owner already queued keeps its attempts, error
 	// and next attempt. A missing project returns ErrNotFound and an owner that
@@ -495,3 +506,14 @@ type Store interface {
 	// Close releases the store. Closing inside a transaction is an error.
 	Close() error
 }
+
+// SyncBaseRow is one resource's plan file text as last exported or imported by
+// this clone. Kind is initiative, milestone, task, task_note, document, card or
+// source; Key is the stable ID, or the file key for a card or source.
+type SyncBaseRow struct {
+	Kind, Key, Content string
+	SyncedAt           time.Time
+}
+
+// SyncBaseKey names a sync base row.
+type SyncBaseKey struct{ Kind, Key string }
