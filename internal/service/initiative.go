@@ -93,8 +93,10 @@ func (s *Service) createInitiative(ctx context.Context, in InitiativeInput) (Ini
 	if err != nil {
 		return InitiativeView{}, err
 	}
-	if err := s.chunk(ctx, initiativeItem(i)); err != nil {
-		return InitiativeView{}, err
+	if !i.Implicit {
+		if err := s.chunk(ctx, initiativeItem(i)); err != nil {
+			return InitiativeView{}, err
+		}
 	}
 	view := initiativeView(i)
 	return view, s.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, view, event.Change{})
@@ -124,7 +126,7 @@ func (s *Service) GetInitiative(ctx context.Context, id int64) (InitiativeView, 
 // ListInitiatives returns the project's initiatives in ascending ID order;
 // archived ones only with opts.IncludeArchived.
 func (s *Service) ListInitiatives(ctx context.Context, opts ListOptions) ([]InitiativeView, error) {
-	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: !opts.IncludeArchived})
+	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: !opts.IncludeArchived, Implicit: s.implicitMode()})
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +190,10 @@ func (s *Service) UpdateInitiative(ctx context.Context, id int64, p InitiativePa
 		if err := tx.store.UpdateInitiative(ctx, &i); err != nil {
 			return err
 		}
-		if err := tx.chunk(ctx, initiativeItem(i)); err != nil {
-			return err
+		if !i.Implicit {
+			if err := tx.chunk(ctx, initiativeItem(i)); err != nil {
+				return err
+			}
 		}
 		view = initiativeView(i)
 		return tx.record(ctx, event.InitiativeUpdated, domain.KindInitiative, id, view, renamed(before.Title, i.Title))

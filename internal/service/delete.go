@@ -87,14 +87,17 @@ func (s *Service) deleteRow(ctx context.Context, kind domain.Kind, id int64) err
 	if err != nil {
 		return err
 	}
-	var milestoneID int64
+	var milestoneID, oneOffInitiative int64
 	var before string
 	if kind == domain.KindTask {
-		t, _, _, err := s.ownTask(ctx, id)
+		t, _, parent, err := s.ownTask(ctx, id)
 		if err != nil {
 			return err
 		}
 		milestoneID = t.MilestoneID
+		if parent.Implicit {
+			oneOffInitiative = parent.ID
+		}
 		if before, err = s.derivedStatus(ctx, milestoneID); err != nil {
 			return err
 		}
@@ -119,6 +122,9 @@ func (s *Service) deleteRow(ctx context.Context, kind domain.Kind, id int64) err
 			return err
 		}
 	}
+	if oneOffInitiative != 0 {
+		return s.store.DeleteInitiative(ctx, oneOffInitiative)
+	}
 	if milestoneID != 0 {
 		return s.recordMilestoneStatus(ctx, milestoneID, before)
 	}
@@ -129,13 +135,17 @@ func (s *Service) deleteRow(ctx context.Context, kind domain.Kind, id int64) err
 // before parents: tasks, then milestones, then documents, then the resource.
 func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int64) ([]deletedResource, error) {
 	var out []deletedResource
+	oneOff, err := s.oneOffMilestones(ctx)
+	if err != nil {
+		return nil, err
+	}
 	addTasks := func(f store.TaskFilter) error {
 		ts, err := s.store.ListTasks(ctx, f)
 		if err != nil {
 			return err
 		}
 		for _, t := range ts {
-			out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, t.ID, taskView(t, nil, false)})
+			out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, t.ID, taskView(t, nil, false, oneOff[t.MilestoneID])})
 		}
 		return nil
 	}
@@ -145,16 +155,16 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, taskView(t, nil, false)})
+		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, taskView(t, nil, false, oneOff[t.MilestoneID])})
 	case domain.KindMilestone:
-		m, _, err := s.ownMilestone(ctx, id)
+		m, parent, err := s.ownMilestone(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		if err := addTasks(store.TaskFilter{ProjectID: s.projectID, MilestoneID: id}); err != nil {
 			return nil, err
 		}
-		view, err := s.milestoneViewOf(ctx, m, false)
+		view, err := s.milestoneViewOf(ctx, m, false, parent.Implicit)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +192,7 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 			return nil, err
 		}
 		for _, m := range ms {
-			view, err := s.milestoneViewOf(ctx, m, false)
+			view, err := s.milestoneViewOf(ctx, m, false, i.Implicit)
 			if err != nil {
 				return nil, err
 			}

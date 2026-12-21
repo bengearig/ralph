@@ -48,7 +48,7 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 			return err
 		}
-		ms, _, err := tx.ownMilestone(ctx, in.MilestoneID)
+		ms, mi, err := tx.ownMilestone(ctx, in.MilestoneID)
 		if err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
-		view = taskView(t, []domain.TaskNote{n}, false)
+		view = taskView(t, []domain.TaskNote{n}, false, mi.Implicit)
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
 			return err
 		}

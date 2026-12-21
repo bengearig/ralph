@@ -81,6 +81,28 @@ func TestMigrations(t *testing.T) {
 		}
 	})
 
+	t.Run("initiatives gain an implicit column defaulting to 0 that refuses other values", func(t *testing.T) {
+		t.Parallel()
+		s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
+		ctx := t.Context()
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (stable_id, slug, name, created_at, updated_at) VALUES ('p', 'p', 'P', 'x', 'x')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO initiatives (stable_id, project_id, slug, title, brief, created_at, updated_at) VALUES ('i', 1, 'i', 'I', '', 'x', 'x')`); err != nil {
+			t.Fatal(err)
+		}
+		var implicit int
+		if err := s.db.QueryRowContext(ctx, `SELECT implicit FROM initiatives`).Scan(&implicit); err != nil {
+			t.Fatal(err)
+		}
+		if implicit != 0 {
+			t.Errorf("default = %d, want 0", implicit)
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO initiatives (stable_id, project_id, slug, title, brief, implicit, created_at, updated_at) VALUES ('j', 1, 'j', 'J', '', 2, 'x', 'x')`); err == nil {
+			t.Error("implicit = 2 accepted, want the CHECK to refuse it")
+		}
+	})
+
 	t.Run("cards gain an empty parent key column", func(t *testing.T) {
 		t.Parallel()
 		s := openStore(t, filepath.Join(t.TempDir(), "ralph.db"))

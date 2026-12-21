@@ -67,7 +67,7 @@ func TestViews(t *testing.T) {
 		t.Parallel()
 		ms := domain.Milestone{ID: 2, InitiativeID: 1, Slug: "ms", Title: "MS", Description: "d", Position: 2, CreatedAt: created, UpdatedAt: created}
 		tasks := []domain.Task{{Status: domain.StatusDone}, {Status: domain.StatusDone}, {Status: domain.StatusTodo}}
-		v := milestoneView(ms, tasks, false)
+		v := milestoneView(ms, tasks, false, false)
 		m := jsonKeys(t, v)
 		wantKeys(t, "milestone", m, "id", "initiative_id", "slug", "title", "description", "position", "status", "task_counts", "created_at", "updated_at")
 		if m["id"] != "M-2" || m["initiative_id"] != "I-1" || m["created_at"] != createdUTC {
@@ -79,13 +79,13 @@ func TestViews(t *testing.T) {
 		if want := map[string]int{"DONE": 2, "TODO": 1}; !reflect.DeepEqual(v.TaskCounts, want) {
 			t.Errorf("task_counts = %v, want %v", v.TaskCounts, want)
 		}
-		if empty := milestoneView(ms, nil, false); empty.Status != domain.MilestoneEmpty || len(empty.TaskCounts) != 0 {
+		if empty := milestoneView(ms, nil, false, false); empty.Status != domain.MilestoneEmpty || len(empty.TaskCounts) != 0 {
 			t.Errorf("empty milestone = %+v", empty)
 		}
 
 		ms.Git = domain.MilestoneGit{Branch: "b", BaseCommit: "c1", HeadCommit: "c2"}
 		ms.PullRequest = domain.PullRequestRecord{Provider: "github", Namespace: "o", Repository: "r", Number: 7}
-		full := milestoneView(ms, tasks, true)
+		full := milestoneView(ms, tasks, true, false)
 		full.DependsOn = []string{"M-1"}
 		m = jsonKeys(t, full)
 		wantKeys(t, "full milestone", m, "id", "initiative_id", "slug", "title", "description", "position", "status", "task_counts",
@@ -98,7 +98,7 @@ func TestViews(t *testing.T) {
 	t.Run("task", func(t *testing.T) {
 		t.Parallel()
 		task := domain.Task{ID: 12, MilestoneID: 4, Title: "T", Description: "d", AcceptanceCriteria: "a", Status: domain.StatusInProgress, Position: 1, CreatedAt: created, UpdatedAt: created}
-		v := taskView(task, nil, false)
+		v := taskView(task, nil, false, false)
 		m := jsonKeys(t, v)
 		wantKeys(t, "task", m, "id", "milestone_id", "title", "description", "acceptance_criteria", "status", "allowed_next", "position", "failure_count", "created_at", "updated_at")
 		if m["id"] != "T-12" || m["milestone_id"] != "M-4" || m["updated_at"] != createdUTC {
@@ -111,13 +111,13 @@ func TestViews(t *testing.T) {
 		if !reflect.DeepEqual(v.AllowedNext, want) {
 			t.Errorf("allowed_next = %v, want %v", v.AllowedNext, want)
 		}
-		if done := taskView(domain.Task{Status: domain.StatusDone}, nil, false); done.AllowedNext == nil || len(done.AllowedNext) != 0 {
+		if done := taskView(domain.Task{Status: domain.StatusDone}, nil, false, false); done.AllowedNext == nil || len(done.AllowedNext) != 0 {
 			t.Errorf("terminal allowed_next = %#v, want empty non-nil", done.AllowedNext)
 		}
 
 		task.BlockedReason, task.Commit, task.FailureCount = "why", "abc", 2
 		notes := []domain.TaskNote{{ID: 5, Kind: domain.NoteIteration, Body: "b", CreatedAt: created}}
-		m = jsonKeys(t, taskView(task, notes, true))
+		m = jsonKeys(t, taskView(task, notes, true, false))
 		wantKeys(t, "full task", m, "id", "milestone_id", "title", "description", "acceptance_criteria", "status", "allowed_next", "position", "failure_count",
 			"blocked_reason", "commit", "notes", "created_at", "updated_at", "archived")
 		note := m["notes"].([]any)[0].(map[string]any)
@@ -153,7 +153,7 @@ func TestViews(t *testing.T) {
 		t.Parallel()
 		status := StatusView{Initiatives: []InitiativeStatus{{ID: "I-1", Title: "T", TaskCounts: map[string]int{}, Milestones: []MilestoneView{}}}}
 		m := jsonKeys(t, status)
-		wantKeys(t, "status", m, "initiatives")
+		wantKeys(t, "status", m, "initiatives", "one_off_tasks")
 		wantKeys(t, "initiative status", m["initiatives"].([]any)[0].(map[string]any), "id", "title", "task_counts", "milestones", "documents")
 
 		wantKeys(t, "delete", jsonKeys(t, DeleteView{ID: "T-1", Kind: "task", Deleted: map[string]int{"tasks": 1}}), "id", "kind", "deleted")

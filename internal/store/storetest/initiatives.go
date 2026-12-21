@@ -159,6 +159,30 @@ var initiativeCases = []Case{
 		},
 	},
 	{
+		Name:   "implicit-round-trips-and-filters-the-list",
+		Covers: []string{"CreateInitiative", "GetInitiative", "ListInitiatives"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			hidden := initiativeValue(p.ID)
+			hidden.Implicit = true
+			noErr(t, "CreateInitiative", st.CreateInitiative(t.Context(), &hidden))
+			got, err := st.GetInitiative(t.Context(), hidden.ID)
+			noErr(t, "GetInitiative", err)
+			sameValue(t, "implicit initiative", got, hidden)
+			normal := newInitiative(t, st, p.ID)
+			if normal.Implicit {
+				t.Fatal("a normal initiative came back implicit")
+			}
+
+			list := func(mode store.ImplicitMode) []int64 {
+				return initiativeIDs(listInitiatives(t, st, store.InitiativeFilter{ProjectID: p.ID, Implicit: mode}))
+			}
+			wantIDs(t, "any", list(store.ImplicitAny), []int64{hidden.ID, normal.ID})
+			wantIDs(t, "exclude", list(store.ImplicitExclude), []int64{normal.ID})
+			wantIDs(t, "only", list(store.ImplicitOnly), []int64{hidden.ID})
+		},
+	},
+	{
 		Name:   "update-validation-failure-writes-nothing",
 		Covers: []string{"UpdateInitiative", "GetInitiative"},
 		Run: func(t *testing.T, st store.Store) {

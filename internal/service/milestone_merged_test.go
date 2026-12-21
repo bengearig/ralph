@@ -105,14 +105,14 @@ func TestRecordMilestoneMergedArchived(t *testing.T) {
 func TestMilestoneViewMergedAt(t *testing.T) {
 	t.Parallel()
 	m := domain.Milestone{ID: 1, InitiativeID: 1, CreatedAt: mergedTime, UpdatedAt: mergedTime}
-	if v := milestoneView(m, nil, false); v.MergedAt != "" {
+	if v := milestoneView(m, nil, false, false); v.MergedAt != "" {
 		t.Errorf("unmerged MergedAt = %q, want empty", v.MergedAt)
 	}
-	if _, ok := jsonKeys(t, milestoneView(m, nil, false))["merged_at"]; ok {
+	if _, ok := jsonKeys(t, milestoneView(m, nil, false, false))["merged_at"]; ok {
 		t.Error("unmerged view carries merged_at")
 	}
 	m.MergedAt = time.Date(2026, 12, 20, 12, 0, 0, 0, time.FixedZone("x", 2*3600))
-	v := milestoneView(m, nil, false)
+	v := milestoneView(m, nil, false, false)
 	if v.MergedAt != "2026-12-20T10:00:00Z" {
 		t.Errorf("MergedAt = %q", v.MergedAt)
 	}

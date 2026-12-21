@@ -23,11 +23,26 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
+// ImplicitMode selects by the implicit flag of an initiative, which a
+// milestone or task takes from its initiative.
+type ImplicitMode int
+
+const (
+	// ImplicitAny selects implicit and normal rows alike.
+	ImplicitAny ImplicitMode = iota
+	// ImplicitExclude drops rows of implicit initiatives.
+	ImplicitExclude
+	// ImplicitOnly keeps only rows of implicit initiatives.
+	ImplicitOnly
+)
+
 // InitiativeFilter selects initiatives. ProjectID is required and non-zero.
 type InitiativeFilter struct {
 	ProjectID int64
 	// ExcludeArchived drops archived initiatives.
 	ExcludeArchived bool
+	// Implicit selects by the implicit flag.
+	Implicit ImplicitMode
 }
 
 // MilestoneFilter selects milestones. ProjectID is required and non-zero.
@@ -37,6 +52,8 @@ type MilestoneFilter struct {
 	InitiativeID int64
 	// ExcludeArchived drops milestones of archived initiatives.
 	ExcludeArchived bool
+	// Implicit selects by the implicit flag of the initiative.
+	Implicit ImplicitMode
 }
 
 // TaskFilter selects tasks. ProjectID is required and non-zero.
@@ -50,6 +67,8 @@ type TaskFilter struct {
 	Statuses []domain.Status
 	// ExcludeArchived drops tasks of archived initiatives.
 	ExcludeArchived bool
+	// Implicit selects by the implicit flag of the initiative.
+	Implicit ImplicitMode
 }
 
 // DocumentFilter selects documents. ProjectID is required and non-zero.

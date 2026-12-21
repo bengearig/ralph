@@ -93,6 +93,7 @@ func (s *Store) ListTasks(ctx context.Context, f store.TaskFilter) ([]domain.Tas
 	if f.ExcludeArchived {
 		b.WriteString(` AND i.archived_at IS NULL`)
 	}
+	b.WriteString(implicitClause("i", f.Implicit))
 	b.WriteString(` ORDER BY i.id, m.position, t.position, t.id`)
 	rows, err := s.q.QueryContext(ctx, b.String(), args...)
 	if err != nil {

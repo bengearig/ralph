@@ -1,0 +1,1 @@
+ALTER TABLE initiatives ADD COLUMN implicit INTEGER NOT NULL DEFAULT 0 CHECK (implicit IN (0, 1));

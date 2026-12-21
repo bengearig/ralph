@@ -453,3 +453,20 @@ func TestReceiveTextSuggestsRefreshOnDrift(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiveOffersOneOff(t *testing.T) {
+	t.Parallel()
+	for target, out := range bothTargets(t, "receive") {
+		flat := strings.Join(strings.Fields(out), " ")
+		for _, want := range []string{
+			"`task_quick`",
+			"one-off",
+			"quick bugfix",
+			"create no initiative, milestone or document",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s: lacks %q", target, want)
+			}
+		}
+	}
+}

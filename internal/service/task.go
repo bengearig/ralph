@@ -47,7 +47,7 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 			return err
 		}
-		ms, _, err := tx.ownMilestone(ctx, in.MilestoneID)
+		ms, mi, err := tx.ownMilestone(ctx, in.MilestoneID)
 		if err != nil {
 			return err
 		}
@@ -78,11 +78,75 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
-		view = taskView(t, nil, false)
+		view = taskView(t, nil, false, mi.Implicit)
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
 			return err
 		}
 		return tx.recordMilestoneStatus(ctx, in.MilestoneID, before)
+	})
+	return view, err
+}
+
+// OneOffInput is the input of CreateOneOff. A description and acceptance
+// criteria both given create the task TODO; both blank create it PROPOSED.
+type OneOffInput struct {
+	Title, Description, AcceptanceCriteria string
+}
+
+// CreateOneOff creates a task with the implicit initiative and milestone that
+// hold it, in one transaction. It returns an error wrapping domain.ErrInvalid
+// for a blank title or for exactly one of description and acceptance criteria.
+func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, error) {
+	if err := domain.RequireText("title", in.Title); err != nil {
+		return TaskView{}, err
+	}
+	title := strings.TrimSpace(in.Title)
+	desc := strings.TrimSpace(in.Description)
+	criteria := strings.TrimSpace(in.AcceptanceCriteria)
+	if (desc == "") != (criteria == "") {
+		return TaskView{}, fmt.Errorf("%w: a one-off needs both a description and acceptance criteria, or neither", domain.ErrInvalid)
+	}
+	t := domain.Task{
+		Title:              title,
+		Description:        desc,
+		AcceptanceCriteria: criteria,
+		Status:             domain.StatusProposed,
+		Position:           1,
+	}
+	if desc != "" {
+		probe := t
+		if err := probe.CheckTransition(domain.StatusTodo, ""); err != nil {
+			return TaskView{}, err
+		}
+		t.Status = domain.StatusTodo
+	}
+	var view TaskView
+	err := s.InTx(ctx, func(tx *Service) error {
+		i := domain.Initiative{ProjectID: tx.projectID, Title: title, Brief: desc, Implicit: true}
+		err := createWithSlug("", title, "initiative", func(slug string) error {
+			i.Slug = slug
+			return tx.store.CreateInitiative(ctx, &i)
+		})
+		if err != nil {
+			return err
+		}
+		m := domain.Milestone{InitiativeID: i.ID, Title: title, Position: 1}
+		err = createWithSlug("", title, "milestone", func(slug string) error {
+			m.Slug = slug
+			return tx.store.CreateMilestone(ctx, &m)
+		})
+		if err != nil {
+			return err
+		}
+		t.MilestoneID = m.ID
+		if err := tx.store.CreateTask(ctx, &t); err != nil {
+			return err
+		}
+		if err := tx.chunk(ctx, taskItem(t, i.ID)); err != nil {
+			return err
+		}
+		view = taskView(t, nil, false, true)
+		return tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{})
 	})
 	return view, err
 }
@@ -98,7 +162,7 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 	if err != nil {
 		return TaskView{}, err
 	}
-	v := taskView(t, notes, !i.ArchivedAt.IsZero())
+	v := taskView(t, notes, !i.ArchivedAt.IsZero(), i.Implicit)
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
 		return TaskView{}, err
 	}
@@ -133,16 +197,34 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 	if err != nil {
 		return nil, err
 	}
+	oneOff, err := s.oneOffMilestones(ctx)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]TaskView, 0, len(tasks))
 	cards := s.newCardReader(true)
 	for _, t := range tasks {
-		v := taskView(t, nil, archived[t.MilestoneID])
+		v := taskView(t, nil, archived[t.MilestoneID], oneOff[t.MilestoneID])
 		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
 			return nil, err
 		}
 		views = append(views, v)
 	}
 	return views, nil
+}
+
+// oneOffMilestones is the set of the project's milestones that belong to
+// implicit initiatives.
+func (s *Service) oneOffMilestones(ctx context.Context) (map[int64]bool, error) {
+	ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(ms))
+	for _, m := range ms {
+		out[m.ID] = true
+	}
+	return out, nil
 }
 
 // archivedMilestones maps each milestone of the project to whether its
@@ -174,7 +256,7 @@ func (s *Service) archivedMilestones(ctx context.Context) (map[int64]bool, error
 func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskView, error) {
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
-		t, m, _, err := tx.ownTask(ctx, id)
+		t, m, i, err := tx.ownTask(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -217,7 +299,7 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 		if err := tx.chunk(ctx, taskItem(t, m.InitiativeID)); err != nil {
 			return err
 		}
-		view = taskView(t, nil, false)
+		view = taskView(t, nil, false, i.Implicit)
 		if err := tx.record(ctx, event.TaskUpdated, domain.KindTask, id, view, renamed(previous, t.Title)); err != nil {
 			return err
 		}

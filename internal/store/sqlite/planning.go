@@ -11,15 +11,17 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
-const initiativeColumns = `id, stable_id, project_id, slug, title, brief, parent_card, sprint, archived_at, created_at, updated_at`
+const initiativeColumns = `id, stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, archived_at, created_at, updated_at`
 
 func scanInitiative(row scanner) (domain.Initiative, error) {
 	var i domain.Initiative
 	var archived sql.NullString
 	var created, updated string
-	if err := row.Scan(&i.ID, &i.StableID, &i.ProjectID, &i.Slug, &i.Title, &i.Brief, &i.ParentCard, &i.Sprint, &archived, &created, &updated); err != nil {
+	var implicit int
+	if err := row.Scan(&i.ID, &i.StableID, &i.ProjectID, &i.Slug, &i.Title, &i.Brief, &i.ParentCard, &i.Sprint, &implicit, &archived, &created, &updated); err != nil {
 		return domain.Initiative{}, err
 	}
+	i.Implicit = implicit == 1
 	var err error
 	if archived.Valid {
 		if i.ArchivedAt, err = parseTime(archived.String); err != nil {
@@ -33,6 +35,26 @@ func scanInitiative(row scanner) (domain.Initiative, error) {
 		return domain.Initiative{}, err
 	}
 	return i, nil
+}
+
+// implicitColumn encodes the implicit marker as 0 or 1.
+func implicitColumn(implicit bool) int {
+	if implicit {
+		return 1
+	}
+	return 0
+}
+
+// implicitClause is the SQL condition selecting by the implicit flag of the
+// initiative aliased as alias; it is empty for ImplicitAny.
+func implicitClause(alias string, mode store.ImplicitMode) string {
+	switch mode {
+	case store.ImplicitExclude:
+		return ` AND ` + alias + `.implicit = 0`
+	case store.ImplicitOnly:
+		return ` AND ` + alias + `.implicit = 1`
+	}
+	return ""
 }
 
 // nullableTime is NULL for the zero time.
@@ -63,9 +85,9 @@ func (s *Store) CreateInitiative(ctx context.Context, i *domain.Initiative) erro
 	what := fmt.Sprintf("creating initiative %q", i.Slug)
 	now := s.now().UTC()
 	res, err := s.q.ExecContext(ctx,
-		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, parent_card, sprint, archived_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, nullableTime(i.ArchivedAt), formatTime(now), formatTime(now))
+		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, archived_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit), nullableTime(i.ArchivedAt), formatTime(now), formatTime(now))
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -92,6 +114,7 @@ func (s *Store) ListInitiatives(ctx context.Context, f store.InitiativeFilter) (
 	if f.ExcludeArchived {
 		query += ` AND archived_at IS NULL`
 	}
+	query += implicitClause("initiatives", f.Implicit)
 	rows, err := s.q.QueryContext(ctx, query+` ORDER BY id`, f.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("listing initiatives: %w", err)
@@ -272,6 +295,7 @@ func (s *Store) ListMilestones(ctx context.Context, f store.MilestoneFilter) ([]
 	if f.ExcludeArchived {
 		query += ` AND i.archived_at IS NULL`
 	}
+	query += implicitClause("i", f.Implicit)
 	rows, err := s.q.QueryContext(ctx, query+` ORDER BY m.initiative_id, m.position, m.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing milestones: %w", err)

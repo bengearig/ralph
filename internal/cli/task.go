@@ -19,7 +19,7 @@ func (b *builder) taskCommand() *cobra.Command {
 		Short: "Manage tasks",
 	}
 	cmd.AddCommand(
-		b.taskCreateCommand(), b.taskListCommand(), b.taskNextCommand(), b.taskShowCommand(),
+		b.taskCreateCommand(), b.taskQuickCommand(), b.taskListCommand(), b.taskNextCommand(), b.taskShowCommand(),
 		b.taskUpdateCommand(), b.taskStatusCommand(), b.taskNoteCommand(), b.taskDeleteCommand(),
 	)
 	return cmd
@@ -55,6 +55,33 @@ func (b *builder) taskCreateCommand() *cobra.Command {
 	f.StringVar(&description, "description", "", "what to do and how")
 	f.StringVar(&criteria, "criteria", "", "acceptance criteria: how to tell it is done")
 	f.IntVar(&position, "position", 0, "order within the milestone (default: last)")
+	return cmd
+}
+
+func (b *builder) taskQuickCommand() *cobra.Command {
+	var description, criteria string
+	cmd := &cobra.Command{
+		Use:   "quick <title>",
+		Short: "Create a one-off task",
+		Long: "Create a one-off task, for work that does not need an initiative, such as a quick bugfix. " +
+			"With both --description and --criteria the task is created TODO, ready for the loop; with neither " +
+			"it is created PROPOSED. One flag alone is refused. Only the task ID is shown.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				v, err := a.svc.CreateOneOff(ctx, service.OneOffInput{
+					Title: args[0], Description: description, AcceptanceCriteria: criteria,
+				})
+				if err != nil {
+					return err
+				}
+				return a.writeTask(v)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&description, "description", "", "what to do and how")
+	f.StringVar(&criteria, "criteria", "", "acceptance criteria: how to tell it is done")
 	return cmd
 }
 
@@ -112,7 +139,7 @@ func (b *builder) taskListCommand() *cobra.Command {
 					return views, err
 				}
 				return runList(ctx, a, lw, scope, fetch, func(w io.Writer, views []service.TaskView) error {
-					return writeTaskTable(w, views, a.cardColumn())
+					return writeTaskList(w, views, a.cardColumn())
 				})
 			})
 		},
@@ -351,10 +378,17 @@ func transitionTable() string {
 }
 
 func taskPairs(v service.TaskView) []keyValue {
-	pairs := []keyValue{
-		{"ID", v.ID}, {"Milestone", v.MilestoneID}, {"Title", v.Title}, {"Status", v.Status},
-		{"Position", fmt.Sprint(v.Position)},
-		{"Next", orNone(strings.Join(v.AllowedNext, ", "))},
+	pairs := []keyValue{{"ID", v.ID}}
+	if v.MilestoneID != "" {
+		pairs = append(pairs, keyValue{"Milestone", v.MilestoneID})
+	}
+	pairs = append(pairs,
+		keyValue{"Title", v.Title}, keyValue{"Status", v.Status},
+		keyValue{"Position", fmt.Sprint(v.Position)},
+		keyValue{"Next", orNone(strings.Join(v.AllowedNext, ", "))},
+	)
+	if v.OneOff {
+		pairs = append(pairs, keyValue{"One-off", "yes"})
 	}
 	if v.FailureCount > 0 {
 		pairs = append(pairs, keyValue{"Failures", fmt.Sprint(v.FailureCount)})
@@ -420,3 +454,43 @@ func writeTaskTable(w io.Writer, views []service.TaskView, card bool) error {
 	}
 	return writeTable(w, header, rows)
 }
+
+func writeTaskList(w io.Writer, views []service.TaskView, card bool) error {
+	var regular, oneOff []service.TaskView
+	for _, v := range views {
+		if v.OneOff {
+			oneOff = append(oneOff, v)
+		} else {
+			regular = append(regular, v)
+		}
+	}
+	if len(oneOff) == 0 || len(regular) > 0 {
+		if err := writeTaskTable(w, regular, card); err != nil {
+			return err
+		}
+	}
+	if len(oneOff) == 0 {
+		return nil
+	}
+	if len(regular) > 0 {
+		if _, err := fmt.Fprintln(w); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintln(w, oneOffHeading); err != nil {
+		return err
+	}
+	rows := make([][]string, len(oneOff))
+	cards := make([]*service.CardView, len(oneOff))
+	for i, v := range oneOff {
+		cards[i] = v.Card
+		rows[i] = []string{v.ID, v.Status, v.Title}
+	}
+	header := []string{"ID", "STATUS", "TITLE"}
+	if card {
+		header, rows = withCardColumn(header, rows, cards)
+	}
+	return writeTable(w, header, rows)
+}
+
+const oneOffHeading = "One-off tasks"

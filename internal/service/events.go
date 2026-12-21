@@ -19,6 +19,9 @@ func (s *Service) record(ctx context.Context, typ event.Type, kind domain.Kind, 
 	if typ.Kind() != kind {
 		return fmt.Errorf("record an event: %s is not an event of a %s", typ, kind)
 	}
+	if implicitResource(resource) {
+		return nil
+	}
 	payload, err := event.EncodePayload(resource, change)
 	if err != nil {
 		return err
@@ -31,6 +34,18 @@ func (s *Service) record(ctx context.Context, typ event.Type, kind domain.Kind, 
 		ResourceID: id,
 		Payload:    payload,
 	})
+}
+
+// implicitResource reports whether the resource is the view of an implicit
+// initiative or milestone, which record no events.
+func implicitResource(resource any) bool {
+	switch v := resource.(type) {
+	case InitiativeView:
+		return v.Implicit
+	case MilestoneView:
+		return v.Implicit
+	}
+	return false
 }
 
 // renamed returns the change for a title edit: the old title when it differs.
@@ -57,11 +72,11 @@ func (s *Service) recordMilestoneStatus(ctx context.Context, milestoneID int64, 
 	if err != nil || to == from {
 		return err
 	}
-	m, _, err := s.ownMilestone(ctx, milestoneID)
+	m, parent, err := s.loadMilestone(ctx, milestoneID)
 	if err != nil {
 		return err
 	}
-	view, err := s.milestoneViewOf(ctx, m, false)
+	view, err := s.milestoneViewOf(ctx, m, false, parent.Implicit)
 	if err != nil {
 		return err
 	}

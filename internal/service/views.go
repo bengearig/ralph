@@ -28,6 +28,7 @@ type InitiativeView struct {
 	PromotedDocuments []string    `json:"promoted_documents,omitempty"`
 	Card              *CardView   `json:"card,omitempty"`
 	Source            *SourceView `json:"source,omitempty"`
+	Implicit          bool        `json:"-"`
 }
 
 // MilestoneView is a milestone as callers see it.
@@ -50,6 +51,7 @@ type MilestoneView struct {
 	Archived     bool             `json:"archived,omitempty"`
 	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
 	Card         *CardView        `json:"card,omitempty"`
+	Implicit     bool             `json:"-"`
 }
 
 // PullRequestView is a milestone's recorded pull request; URL is empty when it
@@ -65,7 +67,8 @@ type PullRequestView struct {
 // TaskView is a task as callers see it.
 type TaskView struct {
 	ID                 string     `json:"id"`
-	MilestoneID        string     `json:"milestone_id"`
+	MilestoneID        string     `json:"milestone_id,omitempty"`
+	OneOff             bool       `json:"one_off,omitempty"`
 	Title              string     `json:"title"`
 	Description        string     `json:"description"`
 	AcceptanceCriteria string     `json:"acceptance_criteria"`
@@ -105,9 +108,11 @@ type DocumentView struct {
 	Archived           bool   `json:"archived,omitempty"`
 }
 
-// StatusView is the project's progress across initiatives.
+// StatusView is the project's progress across initiatives; OneOffTasks lists
+// the one-off tasks, which belong to no listed initiative.
 type StatusView struct {
 	Initiatives []InitiativeStatus `json:"initiatives"`
+	OneOffTasks []TaskView         `json:"one_off_tasks"`
 }
 
 // InitiativeStatus is one initiative's progress.
@@ -149,11 +154,12 @@ func initiativeView(i domain.Initiative) InitiativeView {
 		CreatedAt:  ts(i.CreatedAt),
 		UpdatedAt:  ts(i.UpdatedAt),
 		ArchivedAt: tsIfSet(i.ArchivedAt),
+		Implicit:   i.Implicit,
 	}
 }
 
 // milestoneView leaves DependsOn for the caller, which holds the dependencies.
-func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) MilestoneView {
+func milestoneView(m domain.Milestone, tasks []domain.Task, archived, implicit bool) MilestoneView {
 	counts := map[string]int{}
 	for _, t := range tasks {
 		counts[string(t.Status)]++
@@ -174,6 +180,7 @@ func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) Miles
 		UpdatedAt:    ts(m.UpdatedAt),
 		MergedAt:     tsIfSet(m.MergedAt),
 		Archived:     archived,
+		Implicit:     implicit,
 	}
 	if r := m.PullRequest; !r.IsZero() {
 		v.PullRequest = &PullRequestView{Provider: r.Provider, Namespace: r.Namespace, Repository: r.Repository, Number: r.Number}
@@ -181,14 +188,14 @@ func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) Miles
 	return v
 }
 
-func taskView(t domain.Task, notes []domain.TaskNote, archived bool) TaskView {
+// taskView hides the milestone of a one-off task, whose parents are implicit.
+func taskView(t domain.Task, notes []domain.TaskNote, archived, oneOff bool) TaskView {
 	next := make([]string, 0, 4)
 	for _, s := range t.Status.AllowedNext() {
 		next = append(next, string(s))
 	}
 	v := TaskView{
 		ID:                 domain.FormatID(domain.KindTask, t.ID),
-		MilestoneID:        domain.FormatID(domain.KindMilestone, t.MilestoneID),
 		Title:              t.Title,
 		Description:        t.Description,
 		AcceptanceCriteria: t.AcceptanceCriteria,
@@ -201,6 +208,10 @@ func taskView(t domain.Task, notes []domain.TaskNote, archived bool) TaskView {
 		CreatedAt:          ts(t.CreatedAt),
 		UpdatedAt:          ts(t.UpdatedAt),
 		Archived:           archived,
+		OneOff:             oneOff,
+	}
+	if !oneOff {
+		v.MilestoneID = domain.FormatID(domain.KindMilestone, t.MilestoneID)
 	}
 	for _, n := range notes {
 		v.Notes = append(v.Notes, NoteView{ID: domain.FormatID(domain.KindNote, n.ID), Kind: string(n.Kind), Body: n.Body, CreatedAt: ts(n.CreatedAt)})
