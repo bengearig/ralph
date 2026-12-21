@@ -21,10 +21,20 @@ var ErrUnresolved = errors.New("unresolved reference")
 func Collect(ctx context.Context, st store.Store, projectID int64) (planfile.Plan, error) {
 	var plan planfile.Plan
 	err := st.InTx(ctx, func(tx store.Store) error {
+		storeID, err := store.StoreID(ctx, tx)
+		if err != nil {
+			return fmt.Errorf("this store has no identifier to name its ID file: %w", err)
+		}
 		c := &collector{ctx: ctx, st: tx, projectID: projectID}
-		var err error
-		plan, err = c.collect()
-		return err
+		if err := c.collect(); err != nil {
+			return err
+		}
+		if err := c.add(planfile.IDFile{Store: storeID, Entries: c.entries}, "ID file"); err != nil {
+			return err
+		}
+		c.plan.Sort()
+		plan = c.plan
+		return nil
 	})
 	if err != nil {
 		return planfile.Plan{}, err
@@ -45,11 +55,8 @@ type collector struct {
 	tasks       map[int64]string
 }
 
-func (c *collector) collect() (planfile.Plan, error) {
-	storeID, err := store.StoreID(c.ctx, c.st)
-	if err != nil {
-		return planfile.Plan{}, fmt.Errorf("this store has no identifier to name its ID file: %w", err)
-	}
+// collect adds the resource files and gathers the entries of the ID file.
+func (c *collector) collect() error {
 	steps := []func() error{
 		c.initiativeFiles,
 		c.milestoneFiles,
@@ -60,14 +67,10 @@ func (c *collector) collect() (planfile.Plan, error) {
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
-			return planfile.Plan{}, err
+			return err
 		}
 	}
-	if err := c.add(planfile.IDFile{Store: storeID, Entries: c.entries}, "ID file"); err != nil {
-		return planfile.Plan{}, err
-	}
-	c.plan.Sort()
-	return c.plan, nil
+	return nil
 }
 
 func (c *collector) add(r planfile.Record, what string) error {

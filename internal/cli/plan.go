@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -22,7 +24,7 @@ func (b *builder) planCommand() *cobra.Command {
 		Use:   "plan",
 		Short: "Share the plan between clones as files",
 	}
-	cmd.AddCommand(b.planExportCommand(), b.planRebuildCommand())
+	cmd.AddCommand(b.planExportCommand(), b.planRebuildCommand(), b.planStatusCommand())
 	return cmd
 }
 
@@ -66,6 +68,83 @@ func (a *app) planExport(ctx context.Context, opts plansync.ExportOptions) error
 		return planExportRefusal(report)
 	}
 	return nil
+}
+
+func (b *builder) planStatusCommand() *cobra.Command {
+	var check bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Report how the plan files and the database differ",
+		Long: "Report what is to be exported to the plan files, what is to be imported from them, and what changed\n" +
+			"on both sides since the last sync. It writes nothing. With --check it exits 3 unless everything is\n" +
+			"in sync and the plan directory holds a plan.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.planStatus(ctx, check)
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&check, "check", false, "exit 3 when the plan files and the database are not in sync")
+	return cmd
+}
+
+func (a *app) planStatus(ctx context.Context, check bool) error {
+	report, err := plansync.Status(ctx, a.st, a.project.Project.ID, config.PlanDir(a.projectDir, a.cfg))
+	if err != nil {
+		return err
+	}
+	if a.json {
+		err = writeJSON(a.rt.Out, report)
+	} else {
+		err = a.writePlanStatus(report)
+	}
+	if err != nil {
+		return err
+	}
+	if check && (!report.Exists || !report.InSync) {
+		return &errs.ExitError{Code: 3}
+	}
+	return nil
+}
+
+// planDifferences renders the totals of a plan that is not in sync.
+func planDifferences(toExport, toImport, diverged int) string {
+	return fmt.Sprintf("%d to export, %d to import, %d diverged", toExport, toImport, diverged)
+}
+
+func (a *app) writePlanStatus(r plansync.StatusReport) error {
+	var b strings.Builder
+	switch {
+	case !r.Exists:
+		fmt.Fprintf(&b, "no plan files: run %s plan export\n", names.Binary)
+	case r.InSync:
+		fmt.Fprintf(&b, "plan files in %s: in sync\n", a.displayPlanDir(r.Dir))
+	default:
+		fmt.Fprintf(&b, "plan files in %s: %s\n", a.displayPlanDir(r.Dir), planDifferences(r.ToExport, r.ToImport, r.Diverged))
+		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		for _, i := range r.Items {
+			cells := []string{"  " + string(i.Direction), string(i.Kind), cmp.Or(i.Title, "-"), cmp.Or(i.Path, "-")}
+			if err := writeTabbed(tw, cells); err != nil {
+				return err
+			}
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		// Import comes first: an export is refused while the files hold changes.
+		if r.ToImport > 0 {
+			fmt.Fprintf(&b, "run: %s plan import\n", names.Binary)
+		}
+		if r.Diverged > 0 {
+			fmt.Fprintf(&b, "run: %s plan import and settle the conflicts\n", names.Binary)
+		}
+		if r.ToExport > 0 {
+			fmt.Fprintf(&b, "run: %s plan export\n", names.Binary)
+		}
+	}
+	_, err := fmt.Fprint(a.rt.Out, b.String())
+	return err
 }
 
 func (b *builder) planRebuildCommand() *cobra.Command {

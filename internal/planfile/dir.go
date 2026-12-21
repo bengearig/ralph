@@ -178,6 +178,15 @@ func ReadDir(dir string) ([]File, error) {
 	return files, nil
 }
 
+// Exists reports whether dir holds a plan, which its FORMAT file marks.
+func Exists(dir string) (bool, error) {
+	_, err := os.Stat(filepath.Join(dir, formatFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // checkVersion refuses a FORMAT file that is not valid or is newer than this
 // build; a missing one is accepted only when missingOK.
 func checkVersion(dir string, missingOK bool) error {

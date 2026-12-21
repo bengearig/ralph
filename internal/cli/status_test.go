@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,5 +111,67 @@ func TestStatusFilters(t *testing.T) {
 	e.mustJSON(&view, "status", "--initiative", "I-2")
 	if len(view.Initiatives) != 1 || view.Initiatives[0].Title != "Beta" {
 		t.Errorf("filtered view = %+v", view)
+	}
+}
+
+func TestStatusShowsPlanLineOnlyWithDirectory(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.seedPlan()
+	text, js := e.mustRun("status"), e.mustRun("status", "--json")
+	if strings.Contains(text, "plan:") || strings.Contains(js, `"plan"`) {
+		t.Fatalf("plan shown without a directory:\n%s%s", text, js)
+	}
+
+	e.mustRun("plan", "export")
+	if out := e.mustRun("status"); out != text+"plan: in sync\n" {
+		t.Errorf("in sync: %q", out)
+	}
+	var v statusDetail
+	e.mustJSON(&v, "status")
+	if v.Plan == nil || *v.Plan != (statusPlanSummary{InSync: true}) {
+		t.Errorf("plan = %+v", v.Plan)
+	}
+
+	editFile(t, e.planFiles(".ralph/plan/tasks")[0], "title: Fix it", "title: Theirs")
+	e.mustRun("initiative", "create", "Later")
+	out := e.mustRun("status")
+	if !strings.HasSuffix(out, "\nplan: 1 to export, 1 to import, 0 diverged\n") {
+		t.Errorf("differing: %q", out)
+	}
+	e.mustJSON(&v, "status")
+	if v.Plan == nil || *v.Plan != (statusPlanSummary{ToExport: 1, ToImport: 1}) {
+		t.Errorf("plan = %+v", v.Plan)
+	}
+	raw := e.mustRun("status", "--json")
+	for _, key := range []string{`"in_sync": false`, `"to_export": 1`, `"to_import": 1`, `"diverged": 0`} {
+		if !strings.Contains(raw, key) {
+			t.Errorf("JSON lacks %s:\n%s", key, raw)
+		}
+	}
+
+	e.mustRun("initiative", "delete", "I-3", "--yes")
+	if err := os.RemoveAll(filepath.Join(e.rt.WorkDir, ".ralph", "plan")); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mustRun("status"); got != text {
+		t.Errorf("text without the directory = %q, want %q", got, text)
+	}
+	if got := e.mustRun("status", "--json"); got != js {
+		t.Errorf("JSON without the directory = %q, want %q", got, js)
+	}
+}
+
+func TestStatusWarnsOnUnreadablePlanFiles(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.seedPlan()
+	before := e.mustRun("status")
+	e.write(".ralph/plan/FORMAT", "99\n")
+	if out := e.mustRun("status"); out != before {
+		t.Errorf("status = %q, want %q", out, before)
+	}
+	if !strings.Contains(e.errOut.String(), "upgrade ralph") {
+		t.Errorf("stderr = %q", e.errOut.String())
 	}
 }

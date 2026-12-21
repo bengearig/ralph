@@ -282,3 +282,118 @@ func TestPlanRebuildFailedVerificationExitCode(t *testing.T) {
 		t.Errorf("%d tasks after the failed rebuild", len(tasks))
 	}
 }
+
+// exportedPlan returns a project with an exported plan and the path of the
+// file of its one task.
+func exportedPlan(t *testing.T) (*planEnv, string) {
+	t.Helper()
+	e := newPlanEnv(t)
+	e.seedPlan()
+	e.mustRun("plan", "export")
+	tasks := e.planFiles(".ralph/plan/tasks")
+	if len(tasks) != 1 {
+		t.Fatalf("task files = %v", tasks)
+	}
+	return e, tasks[0]
+}
+
+func editFile(t *testing.T, path, old, new string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), old) {
+		t.Fatalf("%s lacks %q:\n%s", path, old, data)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, new, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlanStatusText(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.seedPlan()
+	if out := e.mustRun("plan", "status"); out != "no plan files: run ralph plan export\n" {
+		t.Errorf("without a plan: %q", out)
+	}
+	e.mustRun("plan", "export")
+	if out := e.mustRun("plan", "status"); out != "plan files in .ralph/plan: in sync\n" {
+		t.Errorf("after export: %q", out)
+	}
+
+	task := e.planFiles(".ralph/plan/tasks")[0]
+	name := "tasks/" + filepath.Base(task)
+	e.mustRun("initiative", "create", "Later")
+	editFile(t, task, "title: Fix it", "title: Theirs")
+	out := e.mustRun("plan", "status")
+	want := regexp.MustCompile(`^plan files in \.ralph/plan: 1 to export, 1 to import, 0 diverged\n` +
+		`  export +initiative +Later +initiatives/\S+\.md\n` +
+		`  import +task +Theirs +` + regexp.QuoteMeta(name) + `\n` +
+		"run: ralph plan import\nrun: ralph plan export\n$")
+	if !want.MatchString(out) {
+		t.Errorf("output = %q", out)
+	}
+
+	editFile(t, task, "title: Theirs", "title: Other")
+	e.mustRun("task", "update", "T-1", "--title", "Ours")
+	out = e.mustRun("plan", "status")
+	for _, want := range []string{"1 to export, 0 to import, 1 diverged", "run: ralph plan import and settle the conflicts\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if !regexp.MustCompile(`(?m)^  diverged +task +Ours +`+regexp.QuoteMeta(name)+`$`).MatchString(out) ||
+		strings.Contains(out, "run: ralph plan import\n") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlanStatusJSON(t *testing.T) {
+	t.Parallel()
+	e, task := exportedPlan(t)
+	var r plansync.StatusReport
+	e.mustJSON(&r, "plan", "status")
+	if !r.InSync || !r.Exists || r.Items == nil || len(r.Items) != 0 || r.Dir == "" {
+		t.Errorf("report = %+v", r)
+	}
+
+	editFile(t, task, "title: Fix it", "title: Theirs")
+	e.mustJSON(&r, "plan", "status")
+	want := plansync.StatusItem{
+		Kind: planfile.KindTask, Path: "tasks/" + filepath.Base(task), Title: "Theirs",
+		State: plansync.StateChanged, Direction: plansync.DirectionImport,
+	}
+	if r.InSync || r.ToImport != 1 || r.Counts[plansync.StateChanged][planfile.KindTask] != 1 || len(r.Items) != 1 || r.Items[0] != want {
+		t.Errorf("report = %+v", r)
+	}
+
+	out := newPlanEnv(t).mustRun("plan", "status", "--json")
+	if !strings.Contains(out, `"exists": false`) {
+		t.Errorf("without a plan: %s", out)
+	}
+}
+
+func TestPlanStatusCheckExitCode(t *testing.T) {
+	t.Parallel()
+	exitsThree := func(e *planEnv, args ...string) {
+		t.Helper()
+		_, err := e.run(args...)
+		var exit *errs.ExitError
+		if !errors.As(err, &exit) || exit.Code != 3 {
+			t.Errorf("%v: err = %v, want exit 3", args, err)
+		}
+	}
+	empty := newPlanEnv(t)
+	exitsThree(empty, "plan", "status", "--check")
+	exitsThree(empty, "plan", "status", "--check", "--json")
+	empty.mustRun("plan", "status")
+
+	e, task := exportedPlan(t)
+	e.mustRun("plan", "status", "--check")
+	editFile(t, task, "title: Fix it", "title: Theirs")
+	exitsThree(e, "plan", "status", "--check")
+	exitsThree(e, "plan", "status", "--check", "--json")
+	e.mustRun("plan", "status")
+}

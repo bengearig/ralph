@@ -2,14 +2,20 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/loop"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/plansync"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -20,8 +26,9 @@ func (b *builder) statusCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Summarize initiatives, milestones, and task progress",
-		Long:  "Summarize initiatives, milestones, and task progress.\n\n" + listWatchHelp("overview"),
-		Args:  cobra.NoArgs,
+		Long: "Summarize initiatives, milestones, and task progress. When the plan directory exists, a last line\n" +
+			"says how the whole plan differs from the plan files; see \"" + names.Binary + " plan status\".\n\n" + listWatchHelp("overview"),
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := lw.check(cmd); err != nil {
 				return err
@@ -62,10 +69,19 @@ type statusInitiative struct {
 type statusDetail struct {
 	Initiatives []statusInitiative `json:"initiatives"`
 	OneOffTasks []service.TaskView `json:"one_off_tasks"`
+	Plan        *statusPlanSummary `json:"plan,omitempty"`
+}
+
+type statusPlanSummary struct {
+	InSync   bool `json:"in_sync"`
+	ToExport int  `json:"to_export"`
+	ToImport int  `json:"to_import"`
+	Diverged int  `json:"diverged"`
 }
 
 func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context) (statusDetail, error) {
 	waiting := a.newWaitingChecker()
+	plan := a.newPlanSummary()
 	return func(ctx context.Context) (statusDetail, error) {
 		v, err := a.svc.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
 		if err != nil {
@@ -85,11 +101,55 @@ func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context
 			}
 			out.Initiatives[i] = statusInitiative{InitiativeStatus: in, Milestones: ms}
 		}
+		if out.Plan, err = plan(ctx); err != nil {
+			return statusDetail{}, err
+		}
 		return out, nil
 	}
 }
 
+// newPlanSummary returns a function that compares the plan files with the
+// database, giving nil without a plan directory. Files that cannot be read only
+// warn, once per message, so that status still reports the database.
+func (a *app) newPlanSummary() func(context.Context) (*statusPlanSummary, error) {
+	warned := ""
+	return func(ctx context.Context) (*statusPlanSummary, error) {
+		dir := config.PlanDir(a.projectDir, a.cfg)
+		info, err := os.Stat(dir)
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
+			return nil, nil
+		}
+		var r plansync.StatusReport
+		if err == nil {
+			r, err = plansync.Status(ctx, a.st, a.project.Project.ID, dir)
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			if msg := err.Error(); msg != warned {
+				warned = msg
+				a.warn("comparing the plan files: " + msg)
+			}
+			return nil, nil
+		}
+		return &statusPlanSummary{InSync: r.InSync, ToExport: r.ToExport, ToImport: r.ToImport, Diverged: r.Diverged}, nil
+	}
+}
+
 func writeStatus(w io.Writer, v statusDetail) error {
+	if err := writeStatusWork(w, v); err != nil || v.Plan == nil {
+		return err
+	}
+	line := "in sync"
+	if !v.Plan.InSync {
+		line = planDifferences(v.Plan.ToExport, v.Plan.ToImport, v.Plan.Diverged)
+	}
+	_, err := fmt.Fprintf(w, "plan: %s\n", line)
+	return err
+}
+
+func writeStatusWork(w io.Writer, v statusDetail) error {
 	if len(v.Initiatives) == 0 && len(v.OneOffTasks) == 0 {
 		_, err := fmt.Fprintln(w, "no initiatives")
 		return err

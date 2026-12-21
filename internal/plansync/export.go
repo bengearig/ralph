@@ -84,6 +84,47 @@ type fileID struct {
 	key  string
 }
 
+func (id fileID) path() string { return id.kind.Dir() + "/" + id.key + ".md" }
+
+// sides holds the resource files of the database, the plan directory and the
+// sync base, and every file they name, in layout order.
+type sides struct {
+	local, disk map[fileID]planfile.File
+	base        map[fileID]string
+	order       []fileID
+}
+
+func compareSides(local, disk []planfile.File, baseRows []store.SyncBaseRow) sides {
+	s := sides{local: map[fileID]planfile.File{}, disk: map[fileID]planfile.File{}, base: map[fileID]string{}}
+	ids := map[fileID]bool{}
+	for _, side := range []struct {
+		files []planfile.File
+		into  map[fileID]planfile.File
+	}{{local, s.local}, {disk, s.disk}} {
+		for _, f := range side.files {
+			if f.Kind != planfile.KindIDs {
+				side.into[fileID{f.Kind, f.Key}] = f
+				ids[fileID{f.Kind, f.Key}] = true
+			}
+		}
+	}
+	for _, r := range baseRows {
+		k := planfile.Kind(r.Kind)
+		if r.Kind == "task_note" {
+			k = planfile.KindNote
+		}
+		s.base[fileID{k, r.Key}] = r.Content
+		ids[fileID{k, r.Key}] = true
+	}
+	for id := range ids {
+		s.order = append(s.order, id)
+	}
+	slices.SortFunc(s.order, func(a, b fileID) int {
+		return cmp.Or(cmp.Compare(kindIndex(a.kind), kindIndex(b.kind)), cmp.Compare(a.key, b.key))
+	})
+	return s
+}
+
 // Export writes the project's plan into dir. A resource file is replaced only
 // when it still holds what the last export or import left in the sync base, so
 // a change made in the files and not imported is never lost without Force.
@@ -107,51 +148,20 @@ func Export(ctx context.Context, st store.Store, projectID int64, dir string, op
 		return report, err
 	}
 
-	local := map[fileID]planfile.File{}
-	disk := map[fileID]planfile.File{}
-	base := map[fileID]string{}
-	ids := map[fileID]bool{}
 	var own *planfile.File
 	for _, f := range plan.Files {
 		if f.Kind == planfile.KindIDs {
 			own = &f
-			continue
-		}
-		local[fileID{f.Kind, f.Key}] = f
-		ids[fileID{f.Kind, f.Key}] = true
-	}
-	for _, f := range onDisk {
-		if f.Kind != planfile.KindIDs {
-			disk[fileID{f.Kind, f.Key}] = f
-			ids[fileID{f.Kind, f.Key}] = true
 		}
 	}
-	for _, r := range baseRows {
-		k := planfile.Kind(r.Kind)
-		if r.Kind == "task_note" {
-			k = planfile.KindNote
-		}
-		base[fileID{k, r.Key}] = r.Content
-		ids[fileID{k, r.Key}] = true
-	}
-	order := make([]fileID, 0, len(ids))
-	for id := range ids {
-		order = append(order, id)
-	}
-	slices.SortFunc(order, func(a, b fileID) int {
-		if a.kind != b.kind {
-			return kindIndex(a.kind) - kindIndex(b.kind)
-		}
-		return cmp.Compare(a.key, b.key)
-	})
+	all := compareSides(plan.Files, onDisk, baseRows)
 
 	var final []planfile.File
 	var staleBase []store.SyncBaseKey
-	for _, id := range order {
-		l, hasL := local[id]
-		f, hasF := disk[id]
-		b, hasB := base[id]
-		path := id.kind.Dir() + "/" + id.key + ".md"
+	for _, id := range all.order {
+		l, hasL := all.local[id]
+		f, hasF := all.disk[id]
+		b, hasB := all.base[id]
 		fEqB := hasF && hasB && string(f.Data) == b
 		fEqL := hasF && hasL && bytes.Equal(f.Data, l.Data)
 
@@ -172,7 +182,7 @@ func Export(ctx context.Context, st store.Store, projectID int64, dir string, op
 			reason = ReasonRemoved
 		}
 		if reason != "" {
-			report.Unimported = append(report.Unimported, Unimported{Path: path, Reason: reason})
+			report.Unimported = append(report.Unimported, Unimported{Path: id.path(), Reason: reason})
 			if !opts.Force {
 				if hasF {
 					final = append(final, f)
