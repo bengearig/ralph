@@ -12,7 +12,7 @@ import (
 	"github.com/bengearig/ralph/internal/issuetracker/fake"
 )
 
-const writeBackConfig = "processor:\n  auto: false\nissue_tracker:\n  provider: github\n"
+const writeBackConfig = "embeddings:\n  provider: none\nprocessor:\n  auto: false\nissue_tracker:\n  provider: github\n"
 
 // writeProjectConfig replaces the project's configuration file.
 func writeProjectConfig(t *testing.T, e *planEnv, yaml string) {
@@ -170,7 +170,7 @@ func TestSourceAfterConversion(t *testing.T) {
 
 func TestNotifyOneOffWriteBackOff(t *testing.T) {
 	t.Parallel()
-	e, b, fk := issueLoopEnv(t, "processor:\n  auto: false\nissue_tracker:\n  provider: github\n  write_back: false\n")
+	e, b, fk := issueLoopEnv(t, "embeddings:\n  provider: none\nprocessor:\n  auto: false\nissue_tracker:\n  provider: github\n  write_back: false\n")
 	id := e.startIssueOneOff(b)
 
 	e.runOK(b, "loop", "--task", id)
