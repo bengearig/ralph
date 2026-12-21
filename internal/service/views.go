@@ -28,6 +28,7 @@ type InitiativeView struct {
 	PromotedDocuments []string    `json:"promoted_documents,omitempty"`
 	Card              *CardView   `json:"card,omitempty"`
 	Source            *SourceView `json:"source,omitempty"`
+	Implicit          bool        `json:"-"`
 }
 
 // MilestoneView is a milestone as callers see it.
@@ -50,6 +51,7 @@ type MilestoneView struct {
 	Archived     bool             `json:"archived,omitempty"`
 	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
 	Card         *CardView        `json:"card,omitempty"`
+	Implicit     bool             `json:"-"`
 }
 
 // PullRequestView is a milestone's recorded pull request; URL is empty when it
@@ -149,11 +151,12 @@ func initiativeView(i domain.Initiative) InitiativeView {
 		CreatedAt:  ts(i.CreatedAt),
 		UpdatedAt:  ts(i.UpdatedAt),
 		ArchivedAt: tsIfSet(i.ArchivedAt),
+		Implicit:   i.Implicit,
 	}
 }
 
 // milestoneView leaves DependsOn for the caller, which holds the dependencies.
-func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) MilestoneView {
+func milestoneView(m domain.Milestone, tasks []domain.Task, archived, implicit bool) MilestoneView {
 	counts := map[string]int{}
 	for _, t := range tasks {
 		counts[string(t.Status)]++
@@ -174,6 +177,7 @@ func milestoneView(m domain.Milestone, tasks []domain.Task, archived bool) Miles
 		UpdatedAt:    ts(m.UpdatedAt),
 		MergedAt:     tsIfSet(m.MergedAt),
 		Archived:     archived,
+		Implicit:     implicit,
 	}
 	if r := m.PullRequest; !r.IsZero() {
 		v.PullRequest = &PullRequestView{Provider: r.Provider, Namespace: r.Namespace, Repository: r.Repository, Number: r.Number}

@@ -40,7 +40,11 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 	}
 	var view MilestoneView
 	err := s.InTx(ctx, func(tx *Service) error {
-		if err := tx.CheckInitiativeWritable(ctx, in.InitiativeID); err != nil {
+		parent, err := tx.ownInitiative(ctx, in.InitiativeID)
+		if err != nil {
+			return err
+		}
+		if err := tx.requireWritable(ctx, domain.KindInitiative, in.InitiativeID); err != nil {
 			return err
 		}
 		pos := in.Position
@@ -57,23 +61,24 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 			Description:  strings.TrimSpace(in.Description),
 			Position:     pos,
 		}
-		err := createWithSlug(in.Slug, m.Title, "milestone", func(slug string) error {
+		err = createWithSlug(in.Slug, m.Title, "milestone", func(slug string) error {
 			m.Slug = slug
 			return tx.store.CreateMilestone(ctx, &m)
 		})
 		if err != nil {
 			return err
 		}
-		it := milestoneItem(m)
-		if err := tx.chunk(ctx, it); err != nil {
-			return err
+		if !parent.Implicit {
+			if err := tx.chunk(ctx, milestoneItem(m)); err != nil {
+				return err
+			}
 		}
 		if len(in.DependsOn) > 0 {
 			if err := tx.setDependencies(ctx, m.ID, in.DependsOn); err != nil {
 				return err
 			}
 		}
-		view, err = tx.milestoneViewOf(ctx, m, false)
+		view, err = tx.milestoneViewOf(ctx, m, false, parent.Implicit)
 		if err != nil {
 			return err
 		}
@@ -89,7 +94,7 @@ func (s *Service) GetMilestone(ctx context.Context, id int64) (MilestoneView, er
 	if err != nil {
 		return MilestoneView{}, err
 	}
-	v, err := s.milestoneViewOf(ctx, m, !i.ArchivedAt.IsZero())
+	v, err := s.milestoneViewOf(ctx, m, !i.ArchivedAt.IsZero(), i.Implicit)
 	if err != nil {
 		return MilestoneView{}, err
 	}
@@ -122,8 +127,10 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 		return nil, err
 	}
 	archived := map[int64]bool{}
+	implicit := map[int64]bool{}
 	for _, i := range is {
 		archived[i.ID] = !i.ArchivedAt.IsZero()
+		implicit[i.ID] = i.Implicit
 	}
 	deps, err := s.store.ListMilestoneDependencies(ctx, s.projectID, initiativeID)
 	if err != nil {
@@ -136,7 +143,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 		if err != nil {
 			return nil, err
 		}
-		v := milestoneView(m, tasks, archived[m.InitiativeID])
+		v := milestoneView(m, tasks, archived[m.InitiativeID], implicit[m.InitiativeID])
 		v.DependsOn = formatDependsOn(deps[m.ID])
 		if v.Card, err = cards.view(ctx, domain.KindMilestone, m.ID); err != nil {
 			return nil, err
@@ -153,7 +160,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatch) (MilestoneView, error) {
 	var view MilestoneView
 	err := s.InTx(ctx, func(tx *Service) error {
-		m, _, err := tx.ownMilestone(ctx, id)
+		m, parent, err := tx.ownMilestone(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -179,15 +186,17 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		if err := tx.store.UpdateMilestone(ctx, &m); err != nil {
 			return err
 		}
-		if err := tx.chunk(ctx, milestoneItem(m)); err != nil {
-			return err
+		if !parent.Implicit {
+			if err := tx.chunk(ctx, milestoneItem(m)); err != nil {
+				return err
+			}
 		}
 		if p.DependsOn != nil {
 			if err := tx.setDependencies(ctx, id, *p.DependsOn); err != nil {
 				return err
 			}
 		}
-		view, err = tx.milestoneViewOf(ctx, m, false)
+		view, err = tx.milestoneViewOf(ctx, m, false, parent.Implicit)
 		if err != nil {
 			return err
 		}
@@ -197,7 +206,7 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 }
 
 // milestoneViewOf builds the view with the milestone's tasks and dependencies.
-func (s *Service) milestoneViewOf(ctx context.Context, m domain.Milestone, archived bool) (MilestoneView, error) {
+func (s *Service) milestoneViewOf(ctx context.Context, m domain.Milestone, archived, implicit bool) (MilestoneView, error) {
 	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, MilestoneID: m.ID})
 	if err != nil {
 		return MilestoneView{}, err
@@ -206,7 +215,7 @@ func (s *Service) milestoneViewOf(ctx context.Context, m domain.Milestone, archi
 	if err != nil {
 		return MilestoneView{}, err
 	}
-	v := milestoneView(m, tasks, archived)
+	v := milestoneView(m, tasks, archived, implicit)
 	v.DependsOn = formatDependsOn(deps[m.ID])
 	return v, nil
 }

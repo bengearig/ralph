@@ -147,14 +147,14 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 		}
 		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, taskView(t, nil, false)})
 	case domain.KindMilestone:
-		m, _, err := s.ownMilestone(ctx, id)
+		m, parent, err := s.ownMilestone(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		if err := addTasks(store.TaskFilter{ProjectID: s.projectID, MilestoneID: id}); err != nil {
 			return nil, err
 		}
-		view, err := s.milestoneViewOf(ctx, m, false)
+		view, err := s.milestoneViewOf(ctx, m, false, parent.Implicit)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +182,7 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 			return nil, err
 		}
 		for _, m := range ms {
-			view, err := s.milestoneViewOf(ctx, m, false)
+			view, err := s.milestoneViewOf(ctx, m, false, i.Implicit)
 			if err != nil {
 				return nil, err
 			}

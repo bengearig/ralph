@@ -54,8 +54,10 @@ func (s *Service) Status(ctx context.Context, initiativeID int64, opts ListOptio
 	view := StatusView{Initiatives: make([]InitiativeStatus, 0, len(is))}
 	index := map[int64]int{}
 	archived := map[int64]bool{}
+	implicit := map[int64]bool{}
 	for _, i := range is {
 		archived[i.ID] = !i.ArchivedAt.IsZero()
+		implicit[i.ID] = i.Implicit
 		if initiativeID != 0 && i.ID != initiativeID {
 			continue
 		}
@@ -74,7 +76,7 @@ func (s *Service) Status(ctx context.Context, initiativeID int64, opts ListOptio
 			continue
 		}
 		mt := tasksOf[m.ID]
-		v := milestoneView(m, mt, archived[m.InitiativeID])
+		v := milestoneView(m, mt, archived[m.InitiativeID], implicit[m.InitiativeID])
 		v.DependsOn = formatDependsOn(deps[m.ID])
 		st := &view.Initiatives[pos]
 		st.Milestones = append(st.Milestones, v)

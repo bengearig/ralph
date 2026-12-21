@@ -106,11 +106,11 @@ func (s *Service) RecordMilestoneMerged(ctx context.Context, milestoneID int64, 
 
 // recordPullRequest records the event with the milestone as it is now.
 func (s *Service) recordPullRequest(ctx context.Context, typ event.Type, milestoneID int64) error {
-	m, _, err := s.ownMilestone(ctx, milestoneID)
+	m, parent, err := s.ownMilestone(ctx, milestoneID)
 	if err != nil {
 		return err
 	}
-	view, err := s.milestoneViewOf(ctx, m, false)
+	view, err := s.milestoneViewOf(ctx, m, false, parent.Implicit)
 	if err != nil {
 		return err
 	}

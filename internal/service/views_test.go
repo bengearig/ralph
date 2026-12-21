@@ -67,7 +67,7 @@ func TestViews(t *testing.T) {
 		t.Parallel()
 		ms := domain.Milestone{ID: 2, InitiativeID: 1, Slug: "ms", Title: "MS", Description: "d", Position: 2, CreatedAt: created, UpdatedAt: created}
 		tasks := []domain.Task{{Status: domain.StatusDone}, {Status: domain.StatusDone}, {Status: domain.StatusTodo}}
-		v := milestoneView(ms, tasks, false)
+		v := milestoneView(ms, tasks, false, false)
 		m := jsonKeys(t, v)
 		wantKeys(t, "milestone", m, "id", "initiative_id", "slug", "title", "description", "position", "status", "task_counts", "created_at", "updated_at")
 		if m["id"] != "M-2" || m["initiative_id"] != "I-1" || m["created_at"] != createdUTC {
@@ -79,13 +79,13 @@ func TestViews(t *testing.T) {
 		if want := map[string]int{"DONE": 2, "TODO": 1}; !reflect.DeepEqual(v.TaskCounts, want) {
 			t.Errorf("task_counts = %v, want %v", v.TaskCounts, want)
 		}
-		if empty := milestoneView(ms, nil, false); empty.Status != domain.MilestoneEmpty || len(empty.TaskCounts) != 0 {
+		if empty := milestoneView(ms, nil, false, false); empty.Status != domain.MilestoneEmpty || len(empty.TaskCounts) != 0 {
 			t.Errorf("empty milestone = %+v", empty)
 		}
 
 		ms.Git = domain.MilestoneGit{Branch: "b", BaseCommit: "c1", HeadCommit: "c2"}
 		ms.PullRequest = domain.PullRequestRecord{Provider: "github", Namespace: "o", Repository: "r", Number: 7}
-		full := milestoneView(ms, tasks, true)
+		full := milestoneView(ms, tasks, true, false)
 		full.DependsOn = []string{"M-1"}
 		m = jsonKeys(t, full)
 		wantKeys(t, "full milestone", m, "id", "initiative_id", "slug", "title", "description", "position", "status", "task_counts",

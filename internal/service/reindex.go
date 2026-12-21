@@ -83,7 +83,7 @@ func (s *Service) rechunkAll(ctx context.Context) (int, error) {
 
 func (s *Service) allItems(ctx context.Context, st store.Store) ([]search.Item, error) {
 	var items []search.Item
-	inits, err := st.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID})
+	inits, err := st.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, Implicit: store.ImplicitExclude})
 	if err != nil {
 		return nil, err
 	}
@@ -94,9 +94,15 @@ func (s *Service) allItems(ctx context.Context, st store.Store) ([]search.Item, 
 	if err != nil {
 		return nil, err
 	}
+	explicit, err := st.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, Implicit: store.ImplicitExclude})
+	if err != nil {
+		return nil, err
+	}
 	initiativeOf := make(map[int64]int64, len(ms))
 	for _, m := range ms {
 		initiativeOf[m.ID] = m.InitiativeID
+	}
+	for _, m := range explicit {
 		items = append(items, milestoneItem(m))
 	}
 	tasks, err := st.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID})
