@@ -564,3 +564,121 @@ func TestSyncResultDeleteBranchesSkipsBase(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// newOneOff creates a one-off driven to DONE, on a branch one commit beyond
+// main, and returns its task ID.
+func (e *mergeEnv) newOneOff(t *testing.T, title, branch string) string {
+	t.Helper()
+	ctx := t.Context()
+	svc := e.svc.WithImplicit()
+	tv, err := svc.CreateOneOff(ctx, service.OneOffInput{Title: title, Description: "d", AcceptanceCriteria: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tid := mustID(t, domain.KindTask, tv.ID)
+	for _, s := range []domain.Status{domain.StatusInProgress, domain.StatusDone} {
+		if _, err := svc.SetTaskStatus(ctx, tid, s, "r"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := svc.ResolveWork(ctx, tv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := e.rev(t, "main")
+	e.git(t, "switch", "--quiet", "-c", branch)
+	e.commitFile(t, branch[strings.LastIndex(branch, "/")+1:]+".txt")
+	head := e.rev(t, "HEAD")
+	e.git(t, "switch", "--quiet", "main")
+	if err := svc.RecordMilestoneGit(ctx, w.MilestoneID, domain.MilestoneGit{Branch: branch, BaseCommit: base, HeadCommit: head}); err != nil {
+		t.Fatal(err)
+	}
+	return tv.ID
+}
+
+func TestNewlyMergedIncludesOneOff(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	task := e.newOneOff(t, "Fix login", "ralph/t-oneoff")
+	e.mergeOnRemote(t, map[string]string{mergeBranch: "", "ralph/t-oneoff": ""})
+	from := e.rev(t, "main")
+	e.git(t, "fetch", "--quiet", "origin", "main")
+	to := e.rev(t, "origin/main")
+	got, warnings, err := NewlyMerged(t.Context(), e.svc, e.cfg, e.dir, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []MergedMilestone{
+		{ID: "M-1", Branch: mergeBranch, BranchExists: true, MergedBy: drift.MergedByAncestry},
+		{ID: task, OneOff: true, Branch: "ralph/t-oneoff", BranchExists: true, MergedBy: drift.MergedByAncestry},
+	}
+	if len(warnings) != 0 || !reflect.DeepEqual(got, want) {
+		t.Errorf("merged = %+v, warnings = %q, want %+v", got, warnings, want)
+	}
+}
+
+func TestNewlyMergedOneOffNotMerged(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	e.newOneOff(t, "Fix login", "ralph/t-oneoff")
+	e.mergeOnRemote(t, map[string]string{mergeBranch: ""})
+	from := e.rev(t, "main")
+	e.git(t, "fetch", "--quiet", "origin", "main")
+	to := e.rev(t, "origin/main")
+	got, warnings, err := NewlyMerged(t.Context(), e.svc, e.cfg, e.dir, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 0 || len(got) != 1 || got[0].ID != "M-1" || got[0].OneOff {
+		t.Errorf("merged = %+v, warnings = %q", got, warnings)
+	}
+}
+
+func TestSyncDeleteBranchesOneOff(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	task := e.newOneOff(t, "Fix login", "ralph/t-oneoff")
+	e.mergeOnRemote(t, map[string]string{"ralph/t-oneoff": ""})
+	res, err := e.sync(t, SyncOptions{DeleteBranches: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NewlyMerged) != 1 || res.NewlyMerged[0].ID != task || !res.NewlyMerged[0].OneOff {
+		t.Fatalf("result = %+v", res)
+	}
+	if m := res.NewlyMerged[0]; !m.BranchDeleted || m.DeleteError != "" || e.branchExists(t, "ralph/t-oneoff") {
+		t.Errorf("one-off branch: %+v", m)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings = %q", res.Warnings)
+	}
+}
+
+func TestNewlyMergedWarningUsesTaskID(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	from := e.rev(t, "main")
+	e.git(t, "fetch", "--quiet", "origin", "main")
+	to := e.rev(t, "origin/main")
+	task := e.newOneOff(t, "Fix login", "ralph/t-broken")
+	tip := e.rev(t, "ralph/t-broken")
+	object := filepath.Join(e.dir, ".git", "objects", tip[:2], tip[2:])
+	if err := os.Chmod(object, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(object, []byte("corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, warnings, err := NewlyMerged(t.Context(), e.svc, e.cfg, e.dir, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) == 0 || !strings.HasPrefix(warnings[len(warnings)-1], "could not check "+task+": ") {
+		t.Errorf("warnings = %q, want one for %s", warnings, task)
+	}
+	for _, w := range warnings {
+		if strings.Contains(w, "M-2") {
+			t.Errorf("warning names the hidden milestone: %q", w)
+		}
+	}
+}

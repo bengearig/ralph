@@ -71,6 +71,7 @@ type SyncResult struct {
 // MergedMilestone is a milestone a sync merged into the base branch.
 type MergedMilestone struct {
 	ID           string `json:"id"`
+	OneOff       bool   `json:"one_off,omitempty"`
 	Branch       string `json:"branch"`
 	BranchExists bool   `json:"branch_exists"`
 	MergedBy     string `json:"merged_by"`
@@ -217,9 +218,11 @@ func (r *SyncResult) deleteBranches(ctx context.Context, repo git.Repo) {
 }
 
 // NewlyMerged lists the DONE milestones, in initiatives that are not archived,
-// merged into the commit to but not into the commit from, in ascending ID
-// order. A milestone whose check fails is skipped with a warning.
+// merged into the commit to but not into the commit from, in ascending
+// milestone ID order. A one-off is listed by its task ID. A milestone whose
+// check fails is skipped with a warning.
 func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, from, to string) ([]MergedMilestone, []string, error) {
+	svc = svc.WithImplicit()
 	out, warnings := []MergedMilestone{}, []string{}
 	ms, err := svc.ListMilestones(ctx, 0, service.ListOptions{})
 	if err != nil {
@@ -242,21 +245,27 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 	}
 	slices.SortFunc(cands, func(a, b candidate) int { return cmp.Compare(a.n, b.n) })
 	for _, c := range cands {
-		in, err := drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+		display := c.id
+		w, err := svc.WorkOf(ctx, c.n)
 		if err == nil {
-			var after, before drift.Report
-			in.BaseRef = to
-			after, err = drift.Check(ctx, in)
-			if err == nil && after.State == drift.StateMerged {
-				in.BaseRef = from
-				before, err = drift.Check(ctx, in)
-				if err == nil && before.State != drift.StateMerged {
-					out = append(out, MergedMilestone{ID: c.id, Branch: after.Branch, BranchExists: after.BranchExists, MergedBy: after.MergedBy})
+			display = w.DisplayID
+			var in drift.Input
+			in, err = drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+			if err == nil {
+				var after, before drift.Report
+				in.BaseRef = to
+				after, err = drift.Check(ctx, in)
+				if err == nil && after.State == drift.StateMerged {
+					in.BaseRef = from
+					before, err = drift.Check(ctx, in)
+					if err == nil && before.State != drift.StateMerged {
+						out = append(out, MergedMilestone{ID: display, OneOff: w.OneOff, Branch: after.Branch, BranchExists: after.BranchExists, MergedBy: after.MergedBy})
+					}
 				}
 			}
 		}
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", c.id, err))
+			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", display, err))
 		}
 	}
 	return out, warnings, nil
