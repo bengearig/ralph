@@ -209,8 +209,12 @@ func check(ctx context.Context, in Input, branch string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	work, err := in.Service.WorkOf(ctx, in.MilestoneID)
+	if err != nil {
+		return Report{}, err
+	}
 	r := Report{
-		Milestone:           m.ID,
+		Milestone:           work.DisplayID,
 		Recorded:            Recorded{Branch: m.Branch, BaseCommit: m.BaseCommit, HeadCommit: m.HeadCommit},
 		remote:              in.Remote,
 		Tasks:               []TaskFinding{},
@@ -221,7 +225,7 @@ func check(ctx context.Context, in Input, branch string) (Report, error) {
 		r.Branch = in.TemplateBranch
 	}
 	if r.Branch == "" {
-		return Report{}, fmt.Errorf("%w: %s has no recorded branch and no template branch was given", domain.ErrInvalid, m.ID)
+		return Report{}, fmt.Errorf("%w: %s has no recorded branch and no template branch was given", domain.ErrInvalid, work.DisplayID)
 	}
 	if in.BaseRef != "" {
 		ok, err := in.Repo.RefExists(ctx, in.BaseRef)

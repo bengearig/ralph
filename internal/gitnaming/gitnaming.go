@@ -74,17 +74,28 @@ func lookupKey(ctx context.Context, l KeyLookup, kind domain.Kind, id string) st
 	return key
 }
 
+// isTaskID reports whether id is a task ID, as the refs of a one-off carry.
+func isTaskID(id string) bool {
+	_, err := domain.ParseID(domain.KindTask, id)
+	return err == nil && strings.Contains(id, "-")
+}
+
 // LookupMilestoneBranch is MilestoneBranch with the initiative's and the
 // milestone's card keys read through l. A recorded branch is returned without
-// a lookup. The loop, `pr create` and the drift check all name branches
+// a lookup. For a one-off both refs carry its task ID and the key is the
+// task's. The loop, `pr create` and the drift check all name branches
 // through it.
 func LookupMilestoneBranch(ctx context.Context, l KeyLookup, tmpl string, initiative, milestone Ref, recorded string) (string, error) {
 	if recorded != "" {
 		return recorded, nil
 	}
 	if usesKey(tmpl) {
-		initiative.CardKey = lookupKey(ctx, l, domain.KindInitiative, initiative.ID)
-		milestone.CardKey = lookupKey(ctx, l, domain.KindMilestone, milestone.ID)
+		iKind, mKind := domain.KindInitiative, domain.KindMilestone
+		if isTaskID(initiative.ID) && isTaskID(milestone.ID) {
+			iKind, mKind = domain.KindTask, domain.KindTask
+		}
+		initiative.CardKey = lookupKey(ctx, l, iKind, initiative.ID)
+		milestone.CardKey = lookupKey(ctx, l, mKind, milestone.ID)
 	}
 	return BranchName(tmpl, initiative, milestone)
 }

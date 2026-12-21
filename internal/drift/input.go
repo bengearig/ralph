@@ -18,7 +18,10 @@ import (
 // milestone and an error wrapping domain.ErrInvalid for a milestone outside
 // the project's primary repository or a repository without a base branch.
 func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
-	view, err := svc.GetMilestone(ctx, milestoneID)
+	if _, err := svc.GetMilestone(ctx, milestoneID); err != nil {
+		return Input{}, err
+	}
+	w, err := svc.WorkOf(ctx, milestoneID)
 	if err != nil {
 		return Input{}, err
 	}
@@ -33,7 +36,7 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 	}
 	if !repo.Primary {
 		return Input{}, fmt.Errorf("%w: %s belongs to repository %q, which is not the project's primary repository; git commands work on the project's own work tree only",
-			domain.ErrInvalid, view.ID, repo.Name)
+			domain.ErrInvalid, w.DisplayID, repo.Name)
 	}
 	if strings.TrimSpace(repo.BaseBranch) == "" {
 		return Input{}, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repo.Name)
@@ -42,12 +45,7 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 	if err != nil {
 		return Input{}, err
 	}
-	initiative, err := st.GetInitiative(ctx, m.InitiativeID)
-	if err != nil {
-		return Input{}, err
-	}
-	iRef := gitnaming.Ref{ID: domain.FormatID(domain.KindInitiative, initiative.ID), Slug: initiative.Slug, Title: initiative.Title}
-	mRef := gitnaming.Ref{ID: view.ID, Slug: m.Slug, Title: m.Title}
+	iRef, mRef := w.NamingRefs()
 	branch, err := gitnaming.LookupMilestoneBranch(ctx, svc, cfg.Git.BranchTemplate, iRef, mRef, "")
 	if err != nil {
 		return Input{}, err

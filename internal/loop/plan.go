@@ -31,9 +31,13 @@ type Ref struct {
 // Plan is everything a loop run would do, resolved from configuration and the
 // store.
 type Plan struct {
-	Project        string             `json:"project"`
-	Initiative     Ref                `json:"initiative"`
-	Milestone      Ref                `json:"milestone"`
+	Project    string `json:"project"`
+	Initiative Ref    `json:"initiative"`
+	Milestone  Ref    `json:"milestone"`
+	// OneOff marks a task run on its own: both refs are the task's, and
+	// MilestoneID is the hidden milestone that holds it.
+	OneOff         bool               `json:"one_off,omitempty"`
+	MilestoneID    int64              `json:"-"`
 	Branch         string             `json:"branch"`
 	BaseBranch     string             `json:"base_branch"`
 	Harness        string             `json:"harness"`
@@ -68,6 +72,10 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if err := p.Service.CheckMilestoneWritable(ctx, milestoneID); err != nil {
 		return Plan{}, err
 	}
+	work, err := p.Service.WorkOf(ctx, milestoneID)
+	if err != nil {
+		return Plan{}, err
+	}
 	var warnings []string
 	if !p.Force && p.Dependencies != nil {
 		unmet, err := p.Dependencies(ctx, milestoneID)
@@ -77,7 +85,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		if len(unmet) > 0 {
 			if !p.WarnOnly {
 				return Plan{}, fmt.Errorf("%w: milestone %s depends on unfinished work:\n- %s",
-					errs.ErrNeedsHuman, domain.FormatID(domain.KindMilestone, milestoneID), strings.Join(unmet, "\n- "))
+					errs.ErrNeedsHuman, work.DisplayID, strings.Join(unmet, "\n- "))
 			}
 			warnings = unmet
 		}
@@ -87,19 +95,14 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	iID, err := domain.ParseID(domain.KindInitiative, m.InitiativeID)
-	if err != nil {
-		return Plan{}, err
-	}
-	i, err := p.Service.GetInitiative(ctx, iID)
-	if err != nil {
-		return Plan{}, err
-	}
 	cfg := p.Config
+	iRef, mRef := work.NamingRefs()
 	plan := Plan{
 		Project:        cfg.ProjectName(p.ProjectDir),
-		Initiative:     Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
-		Milestone:      Ref{ID: m.ID, Slug: m.Slug, Title: m.Title},
+		Initiative:     Ref(work.Initiative),
+		Milestone:      Ref(work.Milestone),
+		OneOff:         work.OneOff,
+		MilestoneID:    milestoneID,
 		MaxIterations:  cfg.Loop.MaxIterations,
 		StallThreshold: cfg.Loop.StallThreshold,
 		CommitPerTask:  cfg.Loop.CommitPerTask,
@@ -107,8 +110,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		Warnings:       warnings,
 	}
 	plan.Branch, err = gitnaming.LookupMilestoneBranch(ctx, p.Service, cfg.Git.BranchTemplate,
-		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
-		gitnaming.Ref{ID: m.ID, Slug: m.Slug, Title: m.Title}, m.Branch)
+		iRef, mRef, m.Branch)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -158,7 +160,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	plan.Tasks = append(plan.Tasks, todo...)
 	if proposed > 0 {
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d PROPOSED task(s) will not be looped; run /%s:articulate %s to promote them",
-			proposed, names.CommandNamespace, m.ID))
+			proposed, names.CommandNamespace, work.DisplayID))
 	}
 	if blocked > 0 {
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d BLOCKED task(s) will not be looped; unblock them", blocked))
@@ -169,6 +171,9 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if len(plan.Tasks) == 0 {
 		if p.WarnOnly {
 			return plan, nil
+		}
+		if work.OneOff && len(all) == 1 {
+			return Plan{}, fmt.Errorf("%w: %s is %s", ErrNothingToLoop, work.DisplayID, all[0].Status)
 		}
 		return Plan{}, ErrNothingToLoop
 	}
@@ -186,6 +191,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		Server:         names.MCPServerName,
 		Initiative:     plan.Initiative,
 		Milestone:      plan.Milestone,
+		OneOff:         plan.OneOff,
 		Branch:         plan.Branch,
 		Iteration:      1,
 		MaxIterations:  plan.MaxIterations,

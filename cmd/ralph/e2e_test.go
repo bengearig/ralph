@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -304,6 +305,66 @@ func TestLoopInitiativeEndToEnd(t *testing.T) {
 	if err != nil || string(work) != "T-1\nT-2\nT-3\n" {
 		t.Errorf("work.txt = %q, %v", work, err)
 	}
+}
+
+func TestOneOffEndToEnd(t *testing.T) {
+	t.Parallel()
+	p := newE2EProject(t)
+	hidden := regexp.MustCompile(`\b[MI]-[0-9]+\b`)
+	step := func(want int, args ...string) string {
+		t.Helper()
+		r := p.run(args...)
+		if r.code != want {
+			t.Fatalf("%v: exit code %d, want %d\nstdout: %s\nstderr: %s", args, r.code, want, r.out, r.errOut)
+		}
+		for name, text := range map[string]string{"stdout": r.out, "stderr": r.errOut} {
+			if id := hidden.FindString(text); id != "" {
+				t.Errorf("%v: %s shows hidden ID %s:\n%s", args, name, id, text)
+			}
+		}
+		return r.out
+	}
+
+	step(0, "task", "quick", "Fix login bug", "--description", "do it", "--criteria", "it is done")
+	if got := p.taskStatus("T-1"); got != "TODO" {
+		t.Fatalf("T-1 = %s, want TODO", got)
+	}
+
+	if out := step(0, "loop", "--task", "T-1"); !strings.Contains(out, "T-1") {
+		t.Errorf("loop output does not name T-1:\n%s", out)
+	}
+	if got := p.taskStatus("T-1"); got != "DONE" {
+		t.Fatalf("T-1 = %s, want DONE", got)
+	}
+
+	status := step(0, "status")
+	if !strings.Contains(status, "T-1") {
+		t.Errorf("status does not show T-1:\n%s", status)
+	}
+	step(0, "status", "--json")
+	list := step(0, "task", "list")
+	if !strings.Contains(list, "T-1") || !strings.Contains(list, "Fix login bug") {
+		t.Errorf("task list does not show the one-off:\n%s", list)
+	}
+
+	step(0, "milestone", "reconcile", "T-1")
+	step(0, "milestone", "reconcile", "T-1", "--json")
+	step(0, "milestone", "merge", "T-1")
+
+	body := p.git(p.dir, "log", "--format=%B", "--grep=^Ralph-Task: T-1$", "main")
+	if !strings.Contains(body, "Ralph-Task: T-1") {
+		t.Errorf("no commit on main carries the trailer of T-1:\n%s", body)
+	}
+	if hidden.MatchString(body) {
+		t.Errorf("commit message shows a hidden ID:\n%s", body)
+	}
+	branches := p.git(p.dir, "branch", "--list", "ralph/t-1-*")
+	if !strings.Contains(branches, "ralph/t-1-fix-login-bug") {
+		t.Errorf("branch not named from the task:\n%s", branches)
+	}
+
+	step(0, "sync")
+	step(0, "sync", "--json")
 }
 
 func TestLoopInterruptedEndToEnd(t *testing.T) {

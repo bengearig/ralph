@@ -47,9 +47,11 @@ type Options struct {
 // Result reports what Open did, or in a dry run what it would do.
 type Result struct {
 	Milestone string `json:"milestone"`
-	Provider  string `json:"provider"`
-	Branch    string `json:"branch"`
-	Remote    string `json:"remote"`
+	// OneOff marks a one-off task's pull request; Milestone is then the task ID.
+	OneOff   bool   `json:"one_off,omitempty"`
+	Provider string `json:"provider"`
+	Branch   string `json:"branch"`
+	Remote   string `json:"remote"`
 	// Outcome is "opened", "adopted" or "exists"; it is empty in a dry run.
 	Outcome            string                   `json:"outcome,omitempty"`
 	DryRun             bool                     `json:"dry_run"`
@@ -93,9 +95,17 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	branch, err := gitnaming.LookupMilestoneBranch(ctx, svc, cfg.Git.BranchTemplate,
-		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title},
-		gitnaming.Ref{ID: m.ID, Slug: m.Slug, Title: m.Title}, m.Branch)
+	work, err := svc.WorkOf(ctx, milestoneID)
+	if err != nil {
+		return Result{}, err
+	}
+	ref := work.DisplayID
+	kindWord, flag := "milestone", "--milestone "+ref
+	if work.OneOff {
+		kindWord, flag = "task", "--task "+ref
+	}
+	iRef, mRef := work.NamingRefs()
+	branch, err := gitnaming.LookupMilestoneBranch(ctx, svc, cfg.Git.BranchTemplate, iRef, mRef, m.Branch)
 	if err != nil {
 		return Result{}, err
 	}
@@ -110,11 +120,19 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		}
 	}
 	res := Result{
-		Milestone: m.ID,
+		Milestone: ref,
+		OneOff:    work.OneOff,
 		Branch:    branch,
 		Remote:    cfg.Git.Remote,
 		DryRun:    opts.DryRun,
-		Request:   BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch, source),
+	}
+	if work.OneOff {
+		if len(tasks) != 1 {
+			return Result{}, fmt.Errorf("one-off %s has %d tasks, want 1", ref, len(tasks))
+		}
+		res.Request = BuildOneOffRequest(cfg, in.BaseBranch, work, tasks[0], branch)
+	} else {
+		res.Request = BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch, source)
 	}
 
 	base, err := stalebase.Ensure(ctx, stalebase.Input{
@@ -134,7 +152,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 			return res, driftErr
 		}
 		if !report.Clean() {
-			return res, fmt.Errorf("%w: %s; run: %s milestone reconcile %s", errs.ErrNeedsHuman, report.Summary(), names.Binary, m.ID)
+			return res, fmt.Errorf("%w: %s; run: %s milestone reconcile %s", errs.ErrNeedsHuman, report.Summary(), names.Binary, ref)
 		}
 	}
 	if driftErr != nil {
@@ -143,7 +161,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		res.Drift = &report
 	}
 
-	if !opts.Force {
+	if !opts.Force && !work.OneOff {
 		unmet, err := loop.UnmetDependencies(ctx, svc, cfg, d.ProjectDir, milestoneID)
 		switch {
 		case err != nil && !opts.DryRun:
@@ -158,15 +176,17 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	}
 
 	if !opts.Force && m.PullRequest == nil {
-		reasons, err := Readiness(ctx, in.Repo, looplock.Path(d.ProjectDir), cfg, m, tasks, branch)
+		rm := m
+		rm.ID = ref
+		reasons, err := Readiness(ctx, in.Repo, looplock.Path(d.ProjectDir), cfg, rm, tasks, branch)
 		switch {
 		case err != nil && !opts.DryRun:
 			return res, err
 		case err != nil:
 			res.ReadinessWarnings = []string{"readiness check failed: " + err.Error()}
 		case len(reasons) > 0 && !opts.DryRun:
-			return res, fmt.Errorf("%w: milestone %s is not ready for a pull request:\n  - %s\nwait for the loop to finish and rerun: %s pr create --milestone %s, or pass --force to open it anyway",
-				errs.ErrNeedsHuman, m.ID, strings.Join(reasons, "\n  - "), names.Binary, m.ID)
+			return res, fmt.Errorf("%w: %s %s is not ready for a pull request:\n  - %s\nwait for the loop to finish and rerun: %s pr create %s, or pass --force to open it anyway",
+				errs.ErrNeedsHuman, kindWord, ref, strings.Join(reasons, "\n  - "), names.Binary, flag)
 		default:
 			res.ReadinessWarnings = reasons
 		}
@@ -213,8 +233,8 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 
 	pushed, err := in.Repo.Push(ctx, cfg.Git.Remote, branch)
 	if err != nil {
-		return res, fmt.Errorf("%w: pushing %s to %s failed: %w; fix the push, then rerun: %s pr create --milestone %s",
-			errs.ErrNeedsHuman, branch, cfg.Git.Remote, err, names.Binary, m.ID)
+		return res, fmt.Errorf("%w: pushing %s to %s failed: %w; fix the push, then rerun: %s pr create %s",
+			errs.ErrNeedsHuman, branch, cfg.Git.Remote, err, names.Binary, flag)
 	}
 	res.Pushed = pushed.Pushed
 

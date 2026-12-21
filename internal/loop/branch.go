@@ -26,7 +26,7 @@ type branchRun struct {
 }
 
 func (r branchRun) milestoneID() (int64, error) {
-	return domain.ParseID(domain.KindMilestone, r.plan.Milestone.ID)
+	return r.plan.MilestoneID, nil
 }
 
 // prepareBranch checks out the milestone branch, creating it from the base
@@ -45,7 +45,7 @@ func prepareBranch(ctx context.Context, r branchRun) error {
 	}
 	recorded, branch := m.Branch, r.plan.Branch
 	if recorded != "" && recorded != branch {
-		return fmt.Errorf("%s's recorded branch %s differs from the planned %s; plan again", m.ID, recorded, branch)
+		return fmt.Errorf("%s's recorded branch %s differs from the planned %s; plan again", r.plan.Milestone.ID, recorded, branch)
 	}
 
 	var report *drift.Report

@@ -341,3 +341,70 @@ func TestPlanDependenciesHook(t *testing.T) {
 		t.Errorf("hook error: %v", err)
 	}
 }
+
+// oneOff creates a TODO one-off and returns its hidden milestone ID and task ID.
+func (e *env) oneOff(t *testing.T, title string) (int64, string) {
+	t.Helper()
+	ctx := t.Context()
+	v, err := e.svc.CreateOneOff(ctx, service.OneOffInput{Title: title, Description: "do " + title, AcceptanceCriteria: title + " works"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := e.svc.WithImplicit().ResolveWork(ctx, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w.MilestoneID, v.ID
+}
+
+func TestPlanOneOffBranch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	mid, tid := e.oneOff(t, "Fix login bug")
+	plan, err := Planner{Service: e.svc.WithImplicit(), Config: e.cfg, ProjectDir: e.dir, Harness: fakeHarness{}}.Plan(t.Context(), mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ralph/" + strings.ToLower(tid) + "-fix-login-bug"
+	if plan.Branch != want {
+		t.Errorf("Branch = %q, want %q", plan.Branch, want)
+	}
+	if plan.Milestone.ID != tid || plan.Initiative.ID != tid {
+		t.Errorf("refs = %+v, %+v; want %s", plan.Initiative, plan.Milestone, tid)
+	}
+}
+
+func TestPlanOneOffRecordedBranchWins(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	mid, _ := e.oneOff(t, "Fix login bug")
+	if err := e.svc.WithImplicit().RecordMilestoneGit(t.Context(), mid, domain.MilestoneGit{Branch: "feature/custom", BaseCommit: strings.Repeat("a", 40)}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Planner{Service: e.svc.WithImplicit(), Config: e.cfg, ProjectDir: e.dir, Harness: fakeHarness{}}.Plan(t.Context(), mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Branch != "feature/custom" {
+		t.Errorf("Branch = %q", plan.Branch)
+	}
+}
+
+func TestPlanTwoOneOffsSameTitleDifferentBranches(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	m1, _ := e.oneOff(t, "Fix typo")
+	m2, _ := e.oneOff(t, "Fix typo")
+	p := Planner{Service: e.svc.WithImplicit(), Config: e.cfg, ProjectDir: e.dir, Harness: fakeHarness{}}
+	a, err := p.Plan(t.Context(), m1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := p.Plan(t.Context(), m2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Branch == b.Branch {
+		t.Errorf("both branches are %q", a.Branch)
+	}
+}

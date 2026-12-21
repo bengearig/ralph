@@ -47,6 +47,7 @@ type Runner struct {
 // Outcome summarizes a loop run.
 type Outcome struct {
 	Milestone  string   `json:"milestone"`
+	OneOff     bool     `json:"one_off,omitempty"`
 	Branch     string   `json:"branch"`
 	StopReason string   `json:"stop_reason"`
 	Iterations int      `json:"iterations"`
@@ -65,6 +66,7 @@ type Outcome struct {
 func newOutcome(plan Plan) Outcome {
 	return Outcome{
 		Milestone:  plan.Milestone.ID,
+		OneOff:     plan.OneOff,
 		Branch:     plan.Branch,
 		StopReason: StopError,
 		Done:       []string{},
@@ -84,16 +86,13 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 	out := newOutcome(plan)
 	f := feed{w: r.Out}
 
-	milestoneID, err := domain.ParseID(domain.KindMilestone, plan.Milestone.ID)
-	if err != nil {
-		return out, err
-	}
+	milestoneID := plan.MilestoneID
 
 	lockPath := looplock.Path(r.ProjectDir)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		return out, fmt.Errorf("creating the project directory: %w", err)
 	}
-	lock, err := looplock.Acquire(lockPath, "milestone "+plan.Milestone.ID)
+	lock, err := looplock.Acquire(lockPath, lockHolder(plan))
 	if err != nil {
 		return out, err
 	}
@@ -173,6 +172,7 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 			Server:         names.MCPServerName,
 			Initiative:     plan.Initiative,
 			Milestone:      plan.Milestone,
+			OneOff:         plan.OneOff,
 			Branch:         plan.Branch,
 			Iteration:      iter,
 			MaxIterations:  plan.MaxIterations,
@@ -259,9 +259,14 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 	if err != nil {
 		return out, err
 	}
+	ref := plan.Milestone.ID
 	if m.Status == domain.MilestoneDone {
 		out.StopReason = StopCompleted
-		f.printf("■ %s is %s; next: %s pr create --milestone %s\n", m.ID, m.Status, names.Binary, m.ID)
+		if plan.OneOff {
+			f.printf("■ %s is %s; next: %s pr create --task %s\n", ref, m.Status, names.Binary, ref)
+		} else {
+			f.printf("■ %s is %s; next: %s pr create --milestone %s\n", ref, m.Status, names.Binary, ref)
+		}
 		return out, nil
 	}
 	out.StopReason = StopNeedsHuman
@@ -271,9 +276,16 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 	detail := strings.Join(remaining, "; ")
 	if detail == "" {
 		detail = "the milestone is " + m.Status
+		if plan.OneOff {
+			detail = "the task is " + m.Status
+		}
 	}
-	return out, fmt.Errorf("%w: %s stopped: %s; see `%s task list --milestone %s`",
-		errs.ErrNeedsHuman, m.ID, detail, names.Binary, m.ID)
+	see := fmt.Sprintf("task list --milestone %s", ref)
+	if plan.OneOff {
+		see = "task show " + ref
+	}
+	return out, fmt.Errorf("%w: %s stopped: %s; see `%s %s`",
+		errs.ErrNeedsHuman, ref, detail, names.Binary, see)
 }
 
 // runSession writes the prompt, opens the transcript and runs one session. A
@@ -392,4 +404,11 @@ func sessionReason(res harness.Result) string {
 		why += ": " + s
 	}
 	return why
+}
+
+func lockHolder(plan Plan) string {
+	if plan.OneOff {
+		return "task " + plan.Milestone.ID
+	}
+	return "milestone " + plan.Milestone.ID
 }

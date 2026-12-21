@@ -119,8 +119,12 @@ func reopenable(ctx context.Context, in Input, milestone string, a Actions) ([]i
 		if err != nil {
 			return nil, fmt.Errorf("reopening %s: %w", domain.FormatID(domain.KindTask, id), err)
 		}
-		if t.MilestoneID != milestone {
-			return nil, fmt.Errorf("%w: %s belongs to %s, not %s", domain.ErrInvalid, t.ID, t.MilestoneID, milestone)
+		owner := t.MilestoneID
+		if t.OneOff {
+			owner = t.ID
+		}
+		if owner != milestone {
+			return nil, fmt.Errorf("%w: %s belongs to %s, not %s", domain.ErrInvalid, t.ID, owner, milestone)
 		}
 		if t.Status != string(domain.StatusDone) {
 			return nil, fmt.Errorf("%w: only DONE tasks can be reopened; %s is %s", domain.ErrInvalid, t.ID, t.Status)

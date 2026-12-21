@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -1325,4 +1326,37 @@ func TestNewInput(t *testing.T) {
 			t.Errorf("err = %v, want ErrNotGitRepo", err)
 		}
 	})
+}
+
+func TestNewInputOneOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "login")
+	ctx := context.Background()
+	svc := e.svc.WithImplicit()
+	v, err := svc.CreateOneOff(ctx, service.OneOffInput{Title: "Fix login bug", Description: "d", AcceptanceCriteria: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := svc.ResolveWork(ctx, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := NewInput(ctx, svc, loadConfig(t), e.root, w.MilestoneID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ralph/" + strings.ToLower(v.ID) + "-fix-login-bug"
+	if in.TemplateBranch != want {
+		t.Errorf("TemplateBranch = %q, want %q", in.TemplateBranch, want)
+	}
+	r, err := Check(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Milestone != v.ID {
+		t.Errorf("Milestone = %q, want %q", r.Milestone, v.ID)
+	}
+	if s := r.Summary(); !strings.Contains(s, v.ID) || regexp.MustCompile(`\b[MI]-\d+\b`).MatchString(s) {
+		t.Errorf("Summary = %q", s)
+	}
 }

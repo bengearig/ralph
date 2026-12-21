@@ -216,3 +216,56 @@ func TestSyncPrintsRecordedMerges(t *testing.T) {
 		t.Errorf("recorded_merges = %#v, want []", res.Recorded)
 	}
 }
+
+// mergeOneOffOnRemote runs a one-off through the loop and merges its branch
+// on the remote; it returns the task ID and the branch.
+func (e *loopEnv) mergeOneOffOnRemote() (string, string) {
+	e.t.Helper()
+	id := e.oneOff("Fix login")
+	if out, err := e.loop("--task", id); err != nil {
+		e.t.Fatalf("loop: %v\n%s", err, out)
+	}
+	branch := "ralph/t-1-fix-login"
+	e.git("push", "--quiet", "origin", branch)
+	clone := filepath.Join(e.t.TempDir(), "clone")
+	gitIn(e.t, e.t.TempDir(), "clone", "-q", "--branch", "main", e.remote, clone)
+	gitIn(e.t, clone, "config", "user.name", "Other")
+	gitIn(e.t, clone, "config", "user.email", "other@example.com")
+	gitIn(e.t, clone, "merge", "--quiet", "--no-ff", "-m", "merge one-off", "origin/"+branch)
+	gitIn(e.t, clone, "push", "--quiet", "origin", "main")
+	return id, branch
+}
+
+func TestSyncReportsMergedOneOff(t *testing.T) {
+	t.Parallel()
+	e := newLoopEnv(t, 0)
+	id, branch := e.mergeOneOffOnRemote()
+
+	out := e.mustRun("sync", "--dry-run", "--delete-branches")
+	if !strings.HasSuffix(out, "\nwould be merged: "+id+" (branch "+branch+", kept locally)\n  would delete branch "+branch+"\n") {
+		t.Errorf("dry run: %q", out)
+	}
+	e.noHiddenIDs("dry run output", out)
+
+	var res struct {
+		NewlyMerged []struct {
+			ID     string `json:"id"`
+			OneOff bool   `json:"one_off"`
+		} `json:"newly_merged"`
+	}
+	e.mustJSON(&res, "sync", "--dry-run")
+	if len(res.NewlyMerged) != 1 || res.NewlyMerged[0].ID != id || !res.NewlyMerged[0].OneOff {
+		t.Errorf("JSON = %+v", res)
+	}
+	e.noHiddenIDs("JSON output", e.out.String())
+
+	out = e.mustRun("sync", "--delete-branches")
+	if !strings.Contains(out, "\nmerged: "+id+" (branch "+branch+", kept locally)\n  deleted branch "+branch+"\n") {
+		t.Errorf("text: %q", out)
+	}
+	e.noHiddenIDs("text output", out)
+	e.noHiddenIDs("error stream", e.errOut.String())
+	if e.git("branch", "--list", branch) != "" {
+		t.Error("branch not deleted")
+	}
+}

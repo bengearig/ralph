@@ -332,3 +332,30 @@ func TestCommitUsesCardKeyAndTrailer(t *testing.T) {
 		}
 	})
 }
+
+func TestCommitSubjectOneOff(t *testing.T) {
+	t.Parallel()
+	b := newBranchEnv(t)
+	mid, tid := b.oneOff(t, "Fix login bug")
+	b.cfg.Git.CommitTemplate = "{{.Milestone.ID}}: {{.Task.Title}}"
+	plan, err := Planner{Service: b.svc.WithImplicit(), Config: b.cfg, ProjectDir: b.dir}.Plan(t.Context(), mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := b.run()
+	run.plan = plan
+	run.svc = b.svc.WithImplicit()
+	b.write(t, "fix.go", "package fix\n")
+	task, err := run.svc.ListTasks(t.Context(), service.TaskFilter{MilestoneID: mid})
+	if err != nil || len(task) != 1 {
+		t.Fatalf("ListTasks = %v, %v", task, err)
+	}
+	hash, err := commitTask(t.Context(), run, task[0])
+	if err != nil || hash == "" {
+		t.Fatalf("commitTask = %q, %v", hash, err)
+	}
+	want := tid + ": Fix login bug"
+	if got := gitCmd(t, b.dir, "log", "-1", "--format=%s"); got != want {
+		t.Errorf("subject = %q, want %q", got, want)
+	}
+}
