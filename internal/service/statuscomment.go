@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/pr"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 // StatusComment is the text of an initiative's status comment on its issue;
@@ -25,6 +26,9 @@ func (s *Service) StatusComment(ctx context.Context, initiativeID int64) (Status
 	if err != nil {
 		return StatusComment{}, err
 	}
+	if in.Implicit {
+		return s.oneOffStatusComment(ctx, in)
+	}
 	ms, err := s.ListMilestones(ctx, initiativeID, ListOptions{IncludeArchived: true})
 	if err != nil {
 		return StatusComment{}, err
@@ -41,6 +45,39 @@ func (s *Service) StatusComment(ctx context.Context, initiativeID int64) (Status
 	}
 	lines = append(lines, "", "Written by ralph from its plan. Edits to this comment are overwritten.")
 	return StatusComment{Marker: marker, Body: strings.Join(lines, "\n")}, nil
+}
+
+// oneOffStatusComment renders the comment of a one-off from its hidden
+// initiative. It names the task only, never the hidden initiative or milestone.
+func (s *Service) oneOffStatusComment(ctx context.Context, in domain.Initiative) (StatusComment, error) {
+	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, InitiativeID: in.ID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return StatusComment{}, err
+	}
+	if len(tasks) != 1 {
+		return StatusComment{}, fmt.Errorf("render the status comment: a one-off has %d tasks, want 1", len(tasks))
+	}
+	t := tasks[0]
+	m, err := s.store.GetMilestone(ctx, t.MilestoneID)
+	if err != nil {
+		return StatusComment{}, err
+	}
+	status := string(t.Status)
+	if !m.MergedAt.IsZero() {
+		status = "MERGED"
+	}
+	var prView *PullRequestView
+	if r := m.PullRequest; !r.IsZero() {
+		prView = &PullRequestView{Provider: r.Provider, Namespace: r.Namespace, Repository: r.Repository, Number: r.Number}
+	}
+	task := fmt.Sprintf("%s: %s", domain.FormatID(domain.KindTask, t.ID), tableCell(t.Title))
+	lines := []string{
+		fmt.Sprintf("**ralph progress for %s**", task), "",
+		"| Task | Status | Pull request |", "|---|---|---|",
+		fmt.Sprintf("| %s | %s | %s |", task, status, pullRequestCell(prView)),
+		"", "Written by ralph from its plan. Edits to this comment are overwritten.",
+	}
+	return StatusComment{Marker: domain.FormatID(domain.KindInitiative, in.ID), Body: strings.Join(lines, "\n")}, nil
 }
 
 func statusCell(m MilestoneView) string {

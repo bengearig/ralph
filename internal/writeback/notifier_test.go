@@ -68,7 +68,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{st: st, svc: svc, project: p.Project.ID, clock: &clock{t: t0}, fake: fake.New()}
 	w.n, err = writeback.New(writeback.Notifier{
 		Store:   st,
-		Source:  svc,
+		Source:  svc.WithImplicit(),
 		Tracker: func() (issuetracker.Tracker, error) { return w.fake, nil },
 		Now:     w.clock.Now,
 	})
@@ -213,6 +213,7 @@ func TestNameAndTypes(t *testing.T) {
 		event.MilestoneStatusChanged, event.MilestoneMerged,
 		event.PullRequestRecorded, event.PullRequestCleared,
 		event.TaskCreated, event.TaskStatusChanged, event.TaskDeleted,
+		event.TaskUpdated, event.TaskMerged,
 	}
 	got := map[event.Type]bool{}
 	for _, ty := range w.n.Types() {

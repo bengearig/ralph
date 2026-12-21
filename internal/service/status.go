@@ -108,7 +108,11 @@ func (s *Service) oneOffTasks(ctx context.Context, excludeArchived bool) ([]Task
 	sort.Slice(tasks, func(a, b int) bool { return tasks[a].ID < tasks[b].ID })
 	views := make([]TaskView, 0, len(tasks))
 	for _, t := range tasks {
-		views = append(views, taskView(t, nil, archived[t.MilestoneID], true))
+		v := taskView(t, nil, archived[t.MilestoneID], true)
+		if v.Source, err = s.oneOffSource(ctx, t, true); err != nil {
+			return nil, err
+		}
+		views = append(views, v)
 	}
 	return views, nil
 }

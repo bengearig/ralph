@@ -130,7 +130,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		if len(tasks) != 1 {
 			return Result{}, fmt.Errorf("one-off %s has %d tasks, want 1", ref, len(tasks))
 		}
-		res.Request = BuildOneOffRequest(cfg, in.BaseBranch, work, tasks[0], branch)
+		res.Request = BuildOneOffRequest(cfg, in.BaseBranch, work, tasks[0], branch, source)
 	} else {
 		res.Request = BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch, source)
 	}

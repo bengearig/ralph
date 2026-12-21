@@ -252,3 +252,96 @@ func TestMergeRecordingFailureIsAWarning(t *testing.T) {
 		t.Errorf("main = %s, want %s", got, e.tip)
 	}
 }
+
+func (e *mergeEnv) eventCount(t *testing.T, typ event.Type) int {
+	t.Helper()
+	es, err := e.st.ListEvents(t.Context(), e.pid, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, ev := range es {
+		if ev.Type == typ {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRecordMergesIncludesOneOff(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	task := e.newOneOff(t, "Fix login", "ralph/t-oneoff")
+	e.git(t, "merge", "--quiet", "--ff-only", mergeBranch)
+	e.git(t, "merge", "--quiet", "--no-ff", "-m", "merge one-off", "ralph/t-oneoff")
+	ids, warnings := e.recordMerges(t, "main")
+	if want := []string{"M-1", task}; !reflect.DeepEqual(ids, want) || len(warnings) != 0 {
+		t.Fatalf("recorded %v, warnings %v, want %v", ids, warnings, want)
+	}
+	if n := e.eventCount(t, event.TaskMerged); n != 1 {
+		t.Errorf("%d task.merged events, want 1", n)
+	}
+	if n := e.eventCount(t, event.MilestoneMerged); n != 1 {
+		t.Errorf("%d milestone.merged events, want 1", n)
+	}
+}
+
+func TestRecordMergesOneOffNotMerged(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	e.newOneOff(t, "Fix login", "ralph/t-oneoff")
+	e.git(t, "merge", "--quiet", "--ff-only", mergeBranch)
+	ids, warnings := e.recordMerges(t, "main")
+	if !reflect.DeepEqual(ids, []string{"M-1"}) || len(warnings) != 0 {
+		t.Errorf("recorded %v, warnings %v", ids, warnings)
+	}
+	if n := e.eventCount(t, event.TaskMerged); n != 0 {
+		t.Errorf("%d task.merged events, want 0", n)
+	}
+}
+
+func TestRecordMergesOneOffAlreadyRecorded(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	task := e.newOneOff(t, "Fix login", "ralph/t-oneoff")
+	e.git(t, "merge", "--quiet", "--ff-only", "ralph/t-oneoff")
+	if ids, _ := e.recordMerges(t, "main"); !reflect.DeepEqual(ids, []string{task}) {
+		t.Fatalf("first call recorded %v", ids)
+	}
+	ids, warnings := e.recordMerges(t, "main")
+	if len(ids) != 0 || ids == nil || len(warnings) != 0 {
+		t.Errorf("second call recorded %v, warnings %v", ids, warnings)
+	}
+	if n := e.eventCount(t, event.TaskMerged); n != 1 {
+		t.Errorf("%d task.merged events, want 1", n)
+	}
+}
+
+func TestRecordMergesWarningUsesTaskID(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	task := e.newOneOff(t, "Fix login", "ralph/t-broken")
+	tip := e.rev(t, "ralph/t-broken")
+	object := filepath.Join(e.dir, ".git", "objects", tip[:2], tip[2:])
+	if err := os.Chmod(object, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(object, []byte("corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, warnings := e.recordMerges(t, "main")
+	if len(warnings) == 0 || !strings.HasPrefix(warnings[len(warnings)-1], "could not check "+task+": ") {
+		t.Errorf("warnings = %q, want one for %s", warnings, task)
+	}
+	for _, w := range warnings {
+		if strings.Contains(w, "M-2") {
+			t.Errorf("warning names the hidden milestone: %q", w)
+		}
+	}
+	fail := func(context.Context, int64, time.Time) (bool, error) { return false, errors.New("boom") }
+	e.git(t, "merge", "--quiet", "--ff-only", mergeBranch)
+	_, warnings, err := recordMerges(t.Context(), e.svc, fail, e.cfg, e.dir, "main", recordTime)
+	if err != nil || len(warnings) == 0 || !strings.Contains(strings.Join(warnings, "\n"), "could not record M-1 as merged: boom") {
+		t.Errorf("warnings = %q, err %v", warnings, err)
+	}
+}

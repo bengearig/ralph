@@ -145,7 +145,11 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 			return err
 		}
 		for _, t := range ts {
-			out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, t.ID, taskView(t, nil, false, oneOff[t.MilestoneID])})
+			v := taskView(t, nil, false, oneOff[t.MilestoneID])
+			if v.Source, err = s.oneOffSource(ctx, t, v.OneOff); err != nil {
+				return err
+			}
+			out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, t.ID, v})
 		}
 		return nil
 	}
@@ -155,7 +159,11 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, taskView(t, nil, false, oneOff[t.MilestoneID])})
+		v := taskView(t, nil, false, oneOff[t.MilestoneID])
+		if v.Source, err = s.oneOffSource(ctx, t, v.OneOff); err != nil {
+			return nil, err
+		}
+		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, v})
 	case domain.KindMilestone:
 		m, parent, err := s.ownMilestone(ctx, id)
 		if err != nil {

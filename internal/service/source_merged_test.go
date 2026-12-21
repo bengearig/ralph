@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/issuetracker"
 )
 
@@ -77,4 +78,79 @@ func TestIssueFullyMerged(t *testing.T) {
 		}
 	}
 	check("only archived remain", issue.Ref, false)
+}
+
+func TestIssueFullyMergedCountsOneOffs(t *testing.T) {
+	t.Parallel()
+	issue := testIssue()
+
+	type env struct {
+		t   *testing.T
+		svc *Service
+	}
+	oneOff := func(e env) (task, milestone int64) {
+		e.t.Helper()
+		v, err := e.svc.CreateOneOffFromIssue(e.t.Context(), issue)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		w, err := e.svc.WithImplicit().ResolveWork(e.t.Context(), v.ID)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		id, err := domain.ParseID(domain.KindTask, v.ID)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		return id, w.MilestoneID
+	}
+	check := func(e env, name string, want bool) {
+		e.t.Helper()
+		got, err := e.svc.WithImplicit().IssueFullyMerged(e.t.Context(), issue.Ref)
+		if err != nil || got != want {
+			e.t.Fatalf("%s: IssueFullyMerged = %v, %v; want %v", name, got, err, want)
+		}
+	}
+	merge := func(e env, m int64) {
+		e.t.Helper()
+		if _, err := e.svc.WithImplicit().RecordMilestoneMerged(e.t.Context(), m, mergedTime); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	newEnv := func(t *testing.T) env {
+		svc, _, _ := taskSvc(t, 0)
+		return env{t, svc}
+	}
+
+	t.Run("merged alone", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		_, m := oneOff(e)
+		check(e, "unmerged", false)
+		merge(e, m)
+		check(e, "merged", true)
+	})
+
+	t.Run("with an unmerged initiative", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		_, m := oneOff(e)
+		v, err := e.svc.CreateInitiativeFromIssue(t.Context(), issue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newMilestone(t, e.svc, MilestoneInput{InitiativeID: parseID(t, v.ID), Title: "M"})
+		merge(e, m)
+		check(e, "initiative unmerged", false)
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		task, _ := oneOff(e)
+		if _, err := e.svc.WithImplicit().SetTaskStatus(t.Context(), task, domain.StatusCancelled, "dropped"); err != nil {
+			t.Fatal(err)
+		}
+		check(e, "cancelled", false)
+	})
 }

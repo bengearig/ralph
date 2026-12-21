@@ -345,3 +345,30 @@ func TestMilestoneMergeHiddenMilestoneIDIsNotFound(t *testing.T) {
 		}
 	}
 }
+
+func TestMilestoneMergeTaskIDRecordsMerge(t *testing.T) {
+	t.Parallel()
+	t.Run("merged", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeTaskEnv(t)
+		var res map[string]any
+		e.mustJSON(&res, "milestone", "merge", "T-1")
+		if res["merged_recorded"] != true {
+			t.Errorf("merged_recorded = %v, want true", res["merged_recorded"])
+		}
+		e.noHiddenIDs("JSON output", e.out.String())
+	})
+	t.Run("already merged", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeTaskEnv(t)
+		e.git("merge", "--quiet", "--ff-only", e.branch)
+		want := "T-1 is already merged into main\nrecorded as merged\n"
+		if out := e.mustRun("milestone", "merge", "T-1"); out != want {
+			t.Errorf("first = %q, want %q", out, want)
+		}
+		if out := e.mustRun("milestone", "merge", "T-1"); out != "T-1 is already merged into main\n" {
+			t.Errorf("second = %q", out)
+		}
+		e.noHiddenIDs("error stream", e.errOut.String())
+	})
+}

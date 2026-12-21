@@ -457,6 +457,9 @@ func renderTask(w io.Writer, v service.TaskView) error {
 	if err := writeCardLine(w, v.Card); err != nil {
 		return err
 	}
+	if err := writeSourceLines(w, v.ID, v.Source); err != nil {
+		return err
+	}
 	for _, s := range []struct{ heading, body string }{
 		{"Description", v.Description}, {"Acceptance criteria", v.AcceptanceCriteria},
 	} {

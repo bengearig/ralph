@@ -264,7 +264,7 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	if a.cfg.IssueTracker.WritesBack() {
 		wn, err := writeback.New(writeback.Notifier{
 			Store:   a.st,
-			Source:  a.svc,
+			Source:  a.svc.WithImplicit(),
 			Tracker: a.writeBackTrackerFunc(),
 		})
 		if err != nil {

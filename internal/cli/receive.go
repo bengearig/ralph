@@ -24,25 +24,30 @@ type receiveResult struct {
 
 func (b *builder) receiveCommand() *cobra.Command {
 	var issue string
-	var noSession bool
+	var noSession, asTask bool
 	cmd := &cobra.Command{
 		Use:   "receive",
-		Short: "Create an initiative from an issue",
+		Short: "Create an initiative, or with --task a one-off, from an issue",
 		Long: "Read an issue from the issue tracker and create an initiative from it, its brief the issue's title and body, linked to the issue.\n\n" +
 			"The issue is a URL or namespace/repository#number. issue_tracker.provider names the tracker.\n\n" +
-			"When the harness supports interactive sessions and standard input and output are terminals, the Receive session then starts for the new initiative and the command exits with the session's exit code. --no-session prints the next step instead.",
+			"--task creates a one-off task instead, a PROPOSED task whose description is the issue's title and body, linked to the issue.\n\n" +
+			"When the harness supports interactive sessions and standard input and output are terminals, the Receive session then starts for the new initiative, or the Articulate session for the new task, and the command exits with the session's exit code. --no-session prints the next step instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if issue == "" && asTask {
+				return fmt.Errorf("%w: --task needs --issue", domain.ErrInvalid)
+			}
 			if issue == "" {
 				return fmt.Errorf("%w: --issue is required: give an issue URL or namespace/repository#number", domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.receiveIssue(ctx, issue, noSession)
+				return a.receiveIssue(ctx, issue, noSession, asTask)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&issue, "issue", "", "issue to receive: its URL or namespace/repository#number")
-	cmd.Flags().BoolVar(&noSession, "no-session", false, "do not start the Receive session; print the next step")
+	cmd.Flags().BoolVar(&asTask, "task", false, "create a one-off task from the issue instead of an initiative; needs --issue")
+	cmd.Flags().BoolVar(&noSession, "no-session", false, "do not start the session; print the next step")
 	return cmd
 }
 
@@ -53,7 +58,7 @@ func (a *app) issueTracker() (issuetracker.Tracker, error) {
 	return issuetracker.Require(a.cfg, a.lookupEnv)
 }
 
-func (a *app) receiveIssue(ctx context.Context, raw string, noSession bool) error {
+func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bool) error {
 	tracker, err := a.issueTracker()
 	if err != nil {
 		return err
@@ -65,6 +70,9 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession bool) erro
 	issue, err := tracker.Read(ctx, ref)
 	if err != nil {
 		return err
+	}
+	if asTask {
+		return a.receiveIssueTask(ctx, ref, issue, noSession)
 	}
 	v, err := a.svc.CreateInitiativeFromIssue(ctx, issue)
 	if err != nil {
@@ -84,7 +92,22 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession bool) erro
 	if a.json {
 		return writeJSON(a.rt.Out, receiveResult{Initiative: v, Source: src})
 	}
-	line := fmt.Sprintf("created %s from %s", v.ID, ref)
+	return a.handOff(ctx, createdLine(v.ID, ref, issue), receivePrompt(v.ID), "initiative", v.ID, noSession)
+}
+
+func (a *app) receiveIssueTask(ctx context.Context, ref issuetracker.Ref, issue issuetracker.Issue, noSession bool) error {
+	v, err := a.svc.CreateOneOffFromIssue(ctx, issue)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, v)
+	}
+	return a.handOff(ctx, createdLine(v.ID, ref, issue), articulatePrompt(v.ID), "task", v.ID, noSession)
+}
+
+func createdLine(id string, ref issuetracker.Ref, issue issuetracker.Issue) string {
+	line := fmt.Sprintf("created %s from %s", id, ref)
 	switch {
 	case issue.URL != "" && issue.State == issuetracker.StateClosed:
 		line += fmt.Sprintf(" (%s, closed)", issue.URL)
@@ -93,10 +116,15 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession bool) erro
 	case issue.State == issuetracker.StateClosed:
 		line += " (closed)"
 	}
-	prompt := receivePrompt(v.ID)
+	return line
+}
+
+// handOff starts the interactive session with the prompt when one can start
+// here, and otherwise prints the next step. noun and id name what was created.
+func (a *app) handOff(ctx context.Context, line, prompt, noun, id string, noSession bool) error {
 	next := "next: " + prompt
 	if noSession {
-		_, err = fmt.Fprintf(a.rt.Out, "%s\n%s\n", line, next)
+		_, err := fmt.Fprintf(a.rt.Out, "%s\n%s\n", line, next)
 		return err
 	}
 	h, reason := a.interactiveHarness()
@@ -120,7 +148,7 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession bool) erro
 		}
 		return werr
 	case code != 0:
-		if _, werr := fmt.Fprintf(a.rt.Err, "harness exited with code %d; the initiative %s was created\n", code, v.ID); werr != nil {
+		if _, werr := fmt.Fprintf(a.rt.Err, "harness exited with code %d; the %s %s was created\n", code, noun, id); werr != nil {
 			return werr
 		}
 		return &errs.ExitError{Code: code}
@@ -143,6 +171,11 @@ func (a *app) printNext(line, next, reason string) error {
 // receivePrompt is the Receive command for an initiative, as the harness names it.
 func receivePrompt(id string) string {
 	return fmt.Sprintf("/%s:receive %s", names.CommandNamespace, id)
+}
+
+// articulatePrompt is the Articulate command for a task, as the harness names it.
+func articulatePrompt(id string) string {
+	return fmt.Sprintf("/%s:articulate %s", names.CommandNamespace, id)
 }
 
 // interactiveHarness returns the configured harness when a session can start

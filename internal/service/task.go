@@ -79,6 +79,9 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 			return err
 		}
 		view = taskView(t, nil, false, mi.Implicit)
+		if view.Source, err = tx.oneOffSource(ctx, t, mi.Implicit); err != nil {
+			return err
+		}
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
 			return err
 		}
@@ -120,18 +123,25 @@ func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, e
 		}
 		t.Status = domain.StatusTodo
 	}
+	return s.createOneOff(ctx, t, nil)
+}
+
+// createOneOff creates the task with the implicit initiative and milestone
+// that hold it, linking the hidden initiative to src when given, and records
+// task.created alone. It runs in its own transaction.
+func (s *Service) createOneOff(ctx context.Context, t domain.Task, src *domain.InitiativeSource) (TaskView, error) {
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
-		i := domain.Initiative{ProjectID: tx.projectID, Title: title, Brief: desc, Implicit: true}
-		err := createWithSlug("", title, "initiative", func(slug string) error {
+		i := domain.Initiative{ProjectID: tx.projectID, Title: t.Title, Brief: t.Description, Implicit: true}
+		err := createWithSlug("", t.Title, "initiative", func(slug string) error {
 			i.Slug = slug
 			return tx.store.CreateInitiative(ctx, &i)
 		})
 		if err != nil {
 			return err
 		}
-		m := domain.Milestone{InitiativeID: i.ID, Title: title, Position: 1}
-		err = createWithSlug("", title, "milestone", func(slug string) error {
+		m := domain.Milestone{InitiativeID: i.ID, Title: t.Title, Position: 1}
+		err = createWithSlug("", t.Title, "milestone", func(slug string) error {
 			m.Slug = slug
 			return tx.store.CreateMilestone(ctx, &m)
 		})
@@ -146,6 +156,15 @@ func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, e
 			return err
 		}
 		view = taskView(t, nil, false, true)
+		if src != nil {
+			link := *src
+			link.InitiativeID = i.ID
+			if err := tx.store.CreateInitiativeSource(ctx, &link); err != nil {
+				return err
+			}
+			sv := sourceView(link)
+			view.Source = &sv
+		}
 		return tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{})
 	})
 	return view, err
@@ -163,6 +182,9 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 		return TaskView{}, err
 	}
 	v := taskView(t, notes, !i.ArchivedAt.IsZero(), i.Implicit)
+	if v.Source, err = s.oneOffSource(ctx, t, i.Implicit); err != nil {
+		return TaskView{}, err
+	}
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
 		return TaskView{}, err
 	}
@@ -205,6 +227,9 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 	cards := s.newCardReader(true)
 	for _, t := range tasks {
 		v := taskView(t, nil, archived[t.MilestoneID], oneOff[t.MilestoneID])
+		if v.Source, err = s.oneOffSource(ctx, t, v.OneOff); err != nil {
+			return nil, err
+		}
 		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
 			return nil, err
 		}
@@ -300,6 +325,9 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 			return err
 		}
 		view = taskView(t, nil, false, i.Implicit)
+		if view.Source, err = tx.oneOffSource(ctx, t, i.Implicit); err != nil {
+			return err
+		}
 		if err := tx.record(ctx, event.TaskUpdated, domain.KindTask, id, view, renamed(previous, t.Title)); err != nil {
 			return err
 		}

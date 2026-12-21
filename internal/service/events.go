@@ -82,3 +82,33 @@ func (s *Service) recordMilestoneStatus(ctx context.Context, milestoneID int64, 
 	}
 	return s.record(ctx, event.MilestoneStatusChanged, domain.KindMilestone, milestoneID, view, event.Change{From: from, To: to})
 }
+
+// recordOneOffTask records the event for the single task of a one-off's
+// milestone, its view built as for any one-off.
+func (s *Service) recordOneOffTask(ctx context.Context, typ event.Type, milestoneID int64) error {
+	return s.recordOneOffTaskIn(ctx, typ, store.TaskFilter{MilestoneID: milestoneID})
+}
+
+// recordOneOffSource records task.updated for the one-off held by the hidden
+// initiative.
+func (s *Service) recordOneOffSource(ctx context.Context, initiativeID int64) error {
+	return s.recordOneOffTaskIn(ctx, event.TaskUpdated, store.TaskFilter{InitiativeID: initiativeID})
+}
+
+func (s *Service) recordOneOffTaskIn(ctx context.Context, typ event.Type, f store.TaskFilter) error {
+	f.ProjectID = s.projectID
+	f.Implicit = store.ImplicitOnly
+	tasks, err := s.store.ListTasks(ctx, f)
+	if err != nil {
+		return err
+	}
+	if len(tasks) != 1 {
+		return fmt.Errorf("record an event: a one-off has %d tasks, want 1", len(tasks))
+	}
+	t := tasks[0]
+	view := taskView(t, nil, false, true)
+	if view.Source, err = s.oneOffSource(ctx, t, true); err != nil {
+		return err
+	}
+	return s.record(ctx, typ, domain.KindTask, t.ID, view, event.Change{})
+}
