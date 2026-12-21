@@ -66,23 +66,24 @@ type PullRequestView struct {
 
 // TaskView is a task as callers see it.
 type TaskView struct {
-	ID                 string     `json:"id"`
-	MilestoneID        string     `json:"milestone_id,omitempty"`
-	OneOff             bool       `json:"one_off,omitempty"`
-	Title              string     `json:"title"`
-	Description        string     `json:"description"`
-	AcceptanceCriteria string     `json:"acceptance_criteria"`
-	Status             string     `json:"status"`
-	AllowedNext        []string   `json:"allowed_next"`
-	Position           int        `json:"position"`
-	FailureCount       int        `json:"failure_count"`
-	BlockedReason      string     `json:"blocked_reason,omitempty"`
-	Commit             string     `json:"commit,omitempty"`
-	Notes              []NoteView `json:"notes,omitempty"`
-	CreatedAt          string     `json:"created_at"`
-	UpdatedAt          string     `json:"updated_at"`
-	Archived           bool       `json:"archived,omitempty"`
-	Card               *CardView  `json:"card,omitempty"`
+	ID                 string      `json:"id"`
+	MilestoneID        string      `json:"milestone_id,omitempty"`
+	OneOff             bool        `json:"one_off,omitempty"`
+	Title              string      `json:"title"`
+	Description        string      `json:"description"`
+	AcceptanceCriteria string      `json:"acceptance_criteria"`
+	Status             string      `json:"status"`
+	AllowedNext        []string    `json:"allowed_next"`
+	Position           int         `json:"position"`
+	FailureCount       int         `json:"failure_count"`
+	BlockedReason      string      `json:"blocked_reason,omitempty"`
+	Commit             string      `json:"commit,omitempty"`
+	Notes              []NoteView  `json:"notes,omitempty"`
+	CreatedAt          string      `json:"created_at"`
+	UpdatedAt          string      `json:"updated_at"`
+	Archived           bool        `json:"archived,omitempty"`
+	Card               *CardView   `json:"card,omitempty"`
+	Source             *SourceView `json:"source,omitempty"`
 }
 
 // NoteView is a task note as callers see it.

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -39,11 +40,12 @@ func (b *builder) now() time.Time {
 func (b *builder) sourceCheckCommand() *cobra.Command {
 	var includeArchived bool
 	cmd := &cobra.Command{
-		Use:   "check [I-n]",
+		Use:   "check [I-n|T-n]",
 		Short: "Check whether a source issue has changed since it was reviewed",
-		Long: "Read the issue an initiative was written from and compare its text with the text last reviewed. " +
+		Long: "Read the issue an initiative or one-off task was written from and compare its text with the text last reviewed. " +
 			"A difference flags drift and leaves the brief alone; a flagged drift clears when the text matches again.\n\n" +
-			"With no argument, every initiative that has a source is checked, archived ones only with --include-archived. " +
+			"With no argument, every initiative that has a source is checked, archived ones only with --include-archived, " +
+			"then every one-off task that has one. " +
 			"A check that finds drift still exits 0; one that could not read an issue exits 1 after the rest are checked.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,13 +60,14 @@ func (b *builder) sourceCheckCommand() *cobra.Command {
 
 func (b *builder) sourceAcceptCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "accept I-n",
+		Use:   "accept <I-n|T-n>",
 		Short: "Accept the source issue's current text as reviewed",
 		Long:  "Record the issue's current text as the reviewed text and clear the drift flag. The brief is unchanged.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				id, err := parseID(domain.KindInitiative, args[0])
+				svc := a.svc.WithImplicit()
+				target, err := a.svc.ResolveSource(ctx, args[0])
 				if err != nil {
 					return err
 				}
@@ -72,15 +75,18 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				v, err := a.svc.AcceptSource(ctx, id, tracker, b.now())
+				v, err := svc.AcceptSource(ctx, target.InitiativeID, tracker, b.now())
 				if err != nil {
-					return err
+					return targetError(target, err)
 				}
 				if a.json {
-					return writeJSON(a.rt.Out, v)
+					return writeJSON(a.rt.Out, struct {
+						Initiative string `json:"initiative"`
+						service.SourceView
+					}{target.Display, v})
 				}
 				_, err = fmt.Fprintf(a.rt.Out, "%s %s/%s#%d: accepted, the issue's current text is now the reviewed text; the brief is unchanged\n",
-					domain.FormatID(domain.KindInitiative, id), v.Namespace, v.Repository, v.Number)
+					target.Display, v.Namespace, v.Repository, v.Number)
 				return err
 			})
 		},
@@ -127,21 +133,40 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 	}
 }
 
+// targetError names a one-off by its task ID in place of the hidden
+// initiative that holds its link.
+func targetError(t service.SourceTarget, err error) error {
+	if t.TaskID == 0 {
+		return err
+	}
+	hidden := domain.FormatID(domain.KindInitiative, t.InitiativeID)
+	return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), hidden, t.Display))
+}
+
 func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bool, now time.Time) error {
-	var ids []int64
+	svc := a.svc.WithImplicit()
+	var targets []service.SourceTarget
 	if len(args) == 1 {
-		id, err := parseID(domain.KindInitiative, args[0])
+		target, err := a.svc.ResolveSource(ctx, args[0])
 		if err != nil {
 			return err
 		}
-		ids = []int64{id}
+		targets = []service.SourceTarget{target}
 	} else {
-		var err error
-		if ids, err = a.svc.SourceInitiatives(ctx, service.ListOptions{IncludeArchived: includeArchived}); err != nil {
+		ids, err := svc.SourceInitiatives(ctx, service.ListOptions{IncludeArchived: includeArchived})
+		if err != nil {
 			return err
 		}
+		for _, id := range ids {
+			targets = append(targets, service.SourceTarget{InitiativeID: id, Display: domain.FormatID(domain.KindInitiative, id)})
+		}
+		oneOffs, err := svc.SourceOneOffs(ctx)
+		if err != nil {
+			return err
+		}
+		targets = append(targets, oneOffs...)
 	}
-	if len(ids) == 0 {
+	if len(targets) == 0 {
 		if a.json {
 			return writeJSON(a.rt.Out, []checkEntry{})
 		}
@@ -152,22 +177,23 @@ func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bo
 	if err != nil {
 		return err
 	}
-	entries := make([]checkEntry, 0, len(ids))
+	entries := make([]checkEntry, 0, len(targets))
 	failed := false
-	for _, id := range ids {
-		res, err := a.svc.CheckSource(ctx, id, tracker, now)
+	for _, target := range targets {
+		res, err := svc.CheckSource(ctx, target.InitiativeID, tracker, now)
+		res.Initiative = target.Display
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
+			err = targetError(target, err)
 			if len(args) == 1 {
 				return err
 			}
 			failed = true
-			name := domain.FormatID(domain.KindInitiative, id)
-			entries = append(entries, checkEntry{Initiative: name, Error: err.Error()})
+			entries = append(entries, checkEntry{Initiative: target.Display, Error: err.Error()})
 			if !a.json {
-				if _, werr := fmt.Fprintf(a.rt.Err, "%s: check failed: %v\n", name, err); werr != nil {
+				if _, werr := fmt.Fprintf(a.rt.Err, "%s: check failed: %v\n", target.Display, err); werr != nil {
 					return werr
 				}
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -314,26 +315,26 @@ func (s *Service) sourceViews(ctx context.Context) (map[int64]SourceView, error)
 }
 
 // SourceInitiatives returns the IDs of the initiatives that have a source, in
-// ascending order; archived ones only with opts.IncludeArchived.
+// ascending order; archived ones only with opts.IncludeArchived. A one-off's
+// hidden initiative is left out; see SourceOneOffs.
 func (s *Service) SourceInitiatives(ctx context.Context, opts ListOptions) ([]int64, error) {
 	srcs, err := s.store.ListInitiativeSources(ctx, s.projectID)
 	if err != nil {
 		return nil, err
 	}
-	var live map[int64]bool
-	if !opts.IncludeArchived {
-		is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, ExcludeArchived: true})
-		if err != nil {
-			return nil, err
-		}
-		live = make(map[int64]bool, len(is))
-		for _, i := range is {
-			live[i.ID] = true
-		}
+	is, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{
+		ProjectID: s.projectID, ExcludeArchived: !opts.IncludeArchived, Implicit: store.ImplicitExclude,
+	})
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[int64]bool, len(is))
+	for _, i := range is {
+		live[i.ID] = true
 	}
 	ids := make([]int64, 0, len(srcs))
 	for _, src := range srcs {
-		if live == nil || live[src.InitiativeID] {
+		if live[src.InitiativeID] {
 			ids = append(ids, src.InitiativeID)
 		}
 	}
@@ -372,4 +373,112 @@ func (s *Service) IssueFullyMerged(ctx context.Context, ref issuetracker.Ref) (b
 		live++
 	}
 	return live > 0, nil
+}
+
+// oneOffSource returns the source link of a one-off task, kept on its hidden
+// initiative, or nil for a task that is not a one-off or has no link.
+func (s *Service) oneOffSource(ctx context.Context, t domain.Task, oneOff bool) (*SourceView, error) {
+	if !oneOff {
+		return nil, nil
+	}
+	m, err := s.store.GetMilestone(ctx, t.MilestoneID)
+	if err != nil {
+		return nil, err
+	}
+	src, err := s.store.GetInitiativeSource(ctx, m.InitiativeID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	v := sourceView(src)
+	return &v, nil
+}
+
+// SourceTarget is the link owner a source command operates on: the initiative
+// that holds the link, the one-off task when the person named one, and the ID
+// to show them.
+type SourceTarget struct {
+	InitiativeID int64
+	TaskID       int64
+	Display      string
+}
+
+// ResolveSource turns "I-n" or "T-n" into the owner of a source link. A hidden
+// initiative is store.ErrNotFound, and a task of a real milestone is refused
+// with the initiative to use instead.
+func (s *Service) ResolveSource(ctx context.Context, id string) (SourceTarget, error) {
+	id = strings.TrimSpace(id)
+	prefix, _, _ := strings.Cut(id, "-")
+	switch {
+	case strings.EqualFold(prefix, domain.KindInitiative.Prefix()):
+		iid, err := domain.ParseID(domain.KindInitiative, id)
+		if err != nil {
+			return SourceTarget{}, err
+		}
+		if _, err := s.ownInitiative(ctx, iid); err != nil {
+			return SourceTarget{}, err
+		}
+		return SourceTarget{InitiativeID: iid, Display: domain.FormatID(domain.KindInitiative, iid)}, nil
+	case strings.EqualFold(prefix, domain.KindTask.Prefix()):
+		tid, err := domain.ParseID(domain.KindTask, id)
+		if err != nil {
+			return SourceTarget{}, err
+		}
+		_, m, i, err := s.ownTask(ctx, tid)
+		if err != nil {
+			return SourceTarget{}, err
+		}
+		name := domain.FormatID(domain.KindTask, tid)
+		if !i.Implicit {
+			init := domain.FormatID(domain.KindInitiative, i.ID)
+			return SourceTarget{}, fmt.Errorf("%w: %s is not a one-off task; use its initiative %s", domain.ErrInvalid, name, init)
+		}
+		return SourceTarget{InitiativeID: m.InitiativeID, TaskID: tid, Display: name}, nil
+	}
+	return SourceTarget{}, fmt.Errorf("%w: %q is not an initiative or task ID (want I-<number> or T-<number>)", domain.ErrInvalid, id)
+}
+
+// SourceOneOffs returns the one-off tasks that have a source, in task ID
+// order, as targets.
+func (s *Service) SourceOneOffs(ctx context.Context) ([]SourceTarget, error) {
+	srcs, err := s.store.ListInitiativeSources(ctx, s.projectID)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := s.store.ListInitiatives(ctx, store.InitiativeFilter{ProjectID: s.projectID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return nil, err
+	}
+	isHidden := make(map[int64]bool, len(hidden))
+	for _, i := range hidden {
+		isHidden[i.ID] = true
+	}
+	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return nil, err
+	}
+	ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return nil, err
+	}
+	initOf := make(map[int64]int64, len(ms))
+	for _, m := range ms {
+		initOf[m.ID] = m.InitiativeID
+	}
+	linked := make(map[int64]bool, len(srcs))
+	for _, src := range srcs {
+		if isHidden[src.InitiativeID] {
+			linked[src.InitiativeID] = true
+		}
+	}
+	var out []SourceTarget
+	for _, t := range tasks {
+		if iid := initOf[t.MilestoneID]; linked[iid] {
+			out = append(out, SourceTarget{InitiativeID: iid, TaskID: t.ID, Display: domain.FormatID(domain.KindTask, t.ID)})
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].TaskID < out[b].TaskID })
+	return out, nil
 }

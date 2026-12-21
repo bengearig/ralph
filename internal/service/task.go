@@ -79,6 +79,9 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 			return err
 		}
 		view = taskView(t, nil, false, mi.Implicit)
+		if view.Source, err = tx.oneOffSource(ctx, t, mi.Implicit); err != nil {
+			return err
+		}
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
 			return err
 		}
@@ -163,6 +166,9 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 		return TaskView{}, err
 	}
 	v := taskView(t, notes, !i.ArchivedAt.IsZero(), i.Implicit)
+	if v.Source, err = s.oneOffSource(ctx, t, i.Implicit); err != nil {
+		return TaskView{}, err
+	}
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
 		return TaskView{}, err
 	}
@@ -205,6 +211,9 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 	cards := s.newCardReader(true)
 	for _, t := range tasks {
 		v := taskView(t, nil, archived[t.MilestoneID], oneOff[t.MilestoneID])
+		if v.Source, err = s.oneOffSource(ctx, t, v.OneOff); err != nil {
+			return nil, err
+		}
 		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
 			return nil, err
 		}
@@ -300,6 +309,9 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 			return err
 		}
 		view = taskView(t, nil, false, i.Implicit)
+		if view.Source, err = tx.oneOffSource(ctx, t, i.Implicit); err != nil {
+			return err
+		}
 		if err := tx.record(ctx, event.TaskUpdated, domain.KindTask, id, view, renamed(previous, t.Title)); err != nil {
 			return err
 		}
