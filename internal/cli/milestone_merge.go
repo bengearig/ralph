@@ -7,19 +7,19 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/basebranch"
-	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 )
 
 func (b *builder) milestoneMergeCommand() *cobra.Command {
 	var dryRun, deleteBranch bool
 	cmd := &cobra.Command{
-		Use:   "merge <id>",
-		Short: "Fast-forward a finished milestone into the base branch",
-		Long: fmt.Sprintf(`Fast-forwards the base branch to the milestone's branch, for a milestone whose
-pull request was not merged on the hosting service.
+		Use:   "merge <milestone-or-task-id>",
+		Short: "Fast-forward a finished milestone or one-off task into the base branch",
+		Long: fmt.Sprintf(`Fast-forwards the base branch to the branch of a milestone (M-n) or of a one-off
+task (T-n), whose pull request was not merged on the hosting service. A task
+that belongs to a milestone is refused with the milestone to use instead.
 
-The milestone must be DONE with no drift (see %[1]s milestone reconcile), and
+The milestone or task must be DONE with no drift (see %[1]s milestone reconcile), and
 the working tree must be clean. Merging never creates a merge commit, never
 pushes, and never force-deletes. If a fast-forward is not possible, merge says
 why; rebase the branch onto the base branch first. The base branch is left
@@ -38,12 +38,12 @@ Exit codes: 0 on success or when the milestone is already merged, 3 when it
 needs a person, 1 on errors.`, names.Binary),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := parseID(domain.KindMilestone, args[0])
-			if err != nil {
-				return err
-			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.mergeMilestone(ctx, id, basebranch.MergeOptions{DeleteBranch: deleteBranch, DryRun: dryRun})
+				w, wa, err := a.workArg(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				return wa.mergeMilestone(ctx, w.MilestoneID, basebranch.MergeOptions{DeleteBranch: deleteBranch, DryRun: dryRun})
 			})
 		},
 	}

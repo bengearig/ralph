@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 // mergeEnv has milestone M-1 DONE and drift-clean on its branch, ahead of
@@ -243,4 +245,103 @@ func TestMilestoneMergePrintsRecorded(t *testing.T) {
 			t.Errorf("second = %q", out)
 		}
 	})
+}
+
+// newMergeTaskEnv has one-off T-1 DONE and drift-clean on its branch, ahead of
+// main, with main checked out.
+func newMergeTaskEnv(t *testing.T) *mergeEnv {
+	t.Helper()
+	e := &mergeEnv{loopEnv: newLoopEnv(t, 0), branch: "ralph/t-1-fix-login"}
+	id := e.oneOff("Fix login")
+	if out, err := e.loop("--task", id); err != nil {
+		t.Fatalf("loop: %v\n%s", err, out)
+	}
+	e.git("switch", "--quiet", "main")
+	e.errOut.Reset()
+	return e
+}
+
+func TestMilestoneMergeTaskID(t *testing.T) {
+	t.Parallel()
+	t.Run("text", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeTaskEnv(t)
+		from := e.git("rev-parse", "main")
+		to := e.git("rev-parse", e.branch)
+		out, err := e.run("milestone", "merge", "T-1")
+		if err != nil {
+			t.Fatalf("merge: %v\n%s", err, e.errOut)
+		}
+		want := "merged T-1 into main: " + from[:12] + ".." + to[:12] + "\nbranch " + e.branch + " kept\nrecorded as merged\n"
+		if out != want {
+			t.Errorf("output = %q, want %q", out, want)
+		}
+		if got := e.git("rev-parse", "main"); got != to {
+			t.Errorf("main = %s, want %s", got, to)
+		}
+		e.noHiddenIDs("output", out)
+		e.noHiddenIDs("error stream", e.errOut.String())
+
+		out = e.mustRun("milestone", "merge", "T-1")
+		if out != "T-1 is already merged into main\n" {
+			t.Errorf("second run = %q", out)
+		}
+		e.noHiddenIDs("second run", out)
+	})
+	t.Run("json", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeTaskEnv(t)
+		var res map[string]any
+		e.mustJSON(&res, "milestone", "merge", "T-1")
+		if res["milestone"] != "T-1" || res["one_off"] != true || res["merged"] != true {
+			t.Errorf("JSON = %v", res)
+		}
+		e.noHiddenIDs("JSON output", e.out.String())
+		e.noHiddenIDs("error stream", e.errOut.String())
+	})
+	t.Run("dry run", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeTaskEnv(t)
+		before := e.git("rev-parse", "main")
+		out := e.mustRun("milestone", "merge", "T-1", "--dry-run", "--delete-branch")
+		mustContain(t, out, "would merge T-1 into main", "would delete branch "+e.branch, "dry run: nothing changed")
+		e.noHiddenIDs("dry run", out)
+		if after := e.git("rev-parse", "main"); after != before || e.git("branch", "--list", e.branch) == "" {
+			t.Error("dry run changed the repository")
+		}
+	})
+	t.Run("delete branch", func(t *testing.T) {
+		t.Parallel()
+		e := newMergeTaskEnv(t)
+		out := e.mustRun("milestone", "merge", "T-1", "--delete-branch")
+		mustContain(t, out, "\ndeleted branch "+e.branch+"\n")
+		e.noHiddenIDs("output", out)
+		if e.git("branch", "--list", e.branch) != "" {
+			t.Error("branch should be gone")
+		}
+	})
+}
+
+func TestMilestoneMergeTaskOfRealMilestoneRefused(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	from := e.git("rev-parse", "main")
+	_, err := e.run("milestone", "merge", "T-1")
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "M-1") {
+		t.Errorf("err = %v, want ErrInvalid naming M-1", err)
+	}
+	if got := e.git("rev-parse", "main"); got != from {
+		t.Errorf("main moved to %s", got)
+	}
+}
+
+func TestMilestoneMergeHiddenMilestoneIDIsNotFound(t *testing.T) {
+	t.Parallel()
+	e := newMergeTaskEnv(t)
+	for _, id := range []string{"M-2", "M-9"} {
+		_, err := e.run("milestone", "merge", id)
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("merge %s: err = %v, want not found", id, err)
+		}
+	}
 }

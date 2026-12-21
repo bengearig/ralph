@@ -32,7 +32,9 @@ type MergeOptions struct {
 
 // MergeResult is what Merge did, or with DryRun would do.
 type MergeResult struct {
+	// Milestone is the work's display ID: the task ID for a one-off.
 	Milestone  string `json:"milestone"`
+	OneOff     bool   `json:"one_off,omitempty"`
 	Branch     string `json:"branch"`
 	BaseBranch string `json:"base_branch"`
 	// From is the base branch's tip before the merge, To its tip after.
@@ -60,9 +62,17 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	if err != nil {
 		return res, err
 	}
-	res.Milestone = m.ID
+	work, err := svc.WorkOf(ctx, milestoneID)
+	if err != nil {
+		return res, err
+	}
+	res.Milestone, res.OneOff = work.DisplayID, work.OneOff
 	if m.Status != domain.MilestoneDone {
-		return res, fmt.Errorf("%w: %s is %s, not DONE; only a finished milestone can be merged", errs.ErrNeedsHuman, m.ID, m.Status)
+		kind := "milestone"
+		if work.OneOff {
+			kind = "one-off"
+		}
+		return res, fmt.Errorf("%w: %s is %s, not DONE; only a finished %s can be merged", errs.ErrNeedsHuman, work.DisplayID, m.Status, kind)
 	}
 
 	lockPath := looplock.Path(projectDir)
@@ -96,7 +106,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, nil
 	}
 	if !report.Clean() {
-		return res, fmt.Errorf("%w: %s; run: %s milestone reconcile %s", errs.ErrNeedsHuman, report.Summary(), names.Binary, m.ID)
+		return res, fmt.Errorf("%w: %s; run: %s milestone reconcile %s", errs.ErrNeedsHuman, report.Summary(), names.Binary, work.DisplayID)
 	}
 
 	repo := in.Repo
