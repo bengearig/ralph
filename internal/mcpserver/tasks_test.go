@@ -94,7 +94,7 @@ func TestTaskToolsListed(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	readOnlyTools := []string{"task_list", "task_get", "task_next"}
-	writeTools := []string{"task_create", "task_quick", "task_update", "task_set_status", "task_add_note"}
+	writeTools := []string{"task_create", "task_quick", "task_convert", "task_update", "task_set_status", "task_add_note"}
 	destructiveTools := []string{"task_delete", "note_delete"}
 	banned := []*regexp.Regexp{regexp.MustCompile(`\bcards?\b`), regexp.MustCompile(`\bimport\b`)}
 
@@ -426,4 +426,21 @@ func TestStatusToolListsOneOffTasks(t *testing.T) {
 			t.Errorf("%s description lacks one-off: %q", tool.Name, tool.Description)
 		}
 	}
+}
+
+func TestTaskConvertTool(t *testing.T) {
+	t.Parallel()
+	cs := connect(t, newTestService(t), "dev", Options{})
+	one := decodeTool[service.TaskView](t, callTool(t, cs, "task_quick", map[string]any{"title": "Fix it"}))
+
+	got := decodeTool[service.ConvertedOneOff](t, callTool(t, cs, "task_convert", map[string]any{"id": one.ID}))
+	if got.Task.ID != one.ID || got.Task.OneOff || got.Task.MilestoneID != got.Milestone.ID {
+		t.Errorf("task = %+v", got.Task)
+	}
+	if got.Initiative.ID == "" || got.Initiative.Title != "Fix it" || got.Milestone.InitiativeID != got.Initiative.ID {
+		t.Errorf("initiative = %+v, milestone = %+v", got.Initiative, got.Milestone)
+	}
+
+	wantToolError(t, cs, "task_convert", map[string]any{"id": one.ID}, "not a one-off")
+	wantToolError(t, cs, "task_convert", map[string]any{"id": "M-1"}, `"M-1" is not a task ID`)
 }

@@ -11,9 +11,9 @@ import (
 // ConvertedOneOff is a one-off task with the initiative and milestone that
 // became real when it was converted.
 type ConvertedOneOff struct {
-	Task       TaskView
-	Initiative InitiativeView
-	Milestone  MilestoneView
+	Task       TaskView       `json:"task"`
+	Initiative InitiativeView `json:"initiative"`
+	Milestone  MilestoneView  `json:"milestone"`
 }
 
 // ConvertOneOff clears the implicit marker of a one-off's initiative, making

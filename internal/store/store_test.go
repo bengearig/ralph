@@ -36,7 +36,7 @@ func TestStoreMethodSet(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		"AddImportLink", "AddTaskNote", "Close", "CountStaleChunks", "CreateDocument", "CreateImport", "CreateInitiative", "CreateMilestone",
+		"AddImportLink", "AddTaskNote", "ClearInitiativeImplicit", "Close", "CountStaleChunks", "CreateDocument", "CreateImport", "CreateInitiative", "CreateMilestone",
 		"CreateProject", "CreateRepository", "CreateTask", "DeleteDocument",
 		"DeleteInitiative", "DeleteMilestone", "DeleteRepository", "DeleteTask",
 		"DeleteTaskNote", "EmbeddedChunks", "GetDocument", "GetImportByPath", "GetInitiative", "GetMeta", "GetMilestone",
