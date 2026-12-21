@@ -237,8 +237,8 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 	return nil
 }
 
-// restoreSequences raises each restored table's counter to the larger of the
-// snapshot's value and the table's largest ID.
+// restoreSequences raises each restored table's counter to the snapshot's value
+// or the table's largest ID, and never lowers it: a lower one would reissue IDs.
 func (s *Store) restoreSequences(ctx context.Context, sequences map[string]int64) error {
 	for _, table := range restoredTables {
 		var largest int64
@@ -253,7 +253,7 @@ func (s *Store) restoreSequences(ctx context.Context, sequences map[string]int64
 		case errors.Is(err, sql.ErrNoRows):
 			_, err = s.q.ExecContext(ctx, `INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)`, table, seq)
 		case err == nil:
-			_, err = s.q.ExecContext(ctx, `UPDATE sqlite_sequence SET seq = ? WHERE name = ?`, seq, table)
+			_, err = s.q.ExecContext(ctx, `UPDATE sqlite_sequence SET seq = ? WHERE name = ?`, max(seq, current), table)
 		}
 		if err != nil {
 			return fmt.Errorf("restoring %s counter: %w", table, err)

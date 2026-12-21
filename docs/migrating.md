@@ -52,8 +52,9 @@ Kept, with their IDs and exact times:
 - import records and their links to documents;
 - the store metadata.
 
-An ID deleted in the PoC is never reused: each table's counter is restored to the source's. The PoC has no stable IDs,
-so each initiative, milestone, task, note and document gets a new one. Milestones use the project's primary repository.
+An ID deleted in the PoC is never reused: each table's counter is raised to at least the source's. The PoC has no stable
+IDs, so each initiative, milestone, task, note and document gets a new one. Milestones use the project's primary
+repository.
 
 Not migrated:
 
