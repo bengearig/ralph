@@ -22,12 +22,14 @@ type PromptData struct {
 	Project, Server string
 	Initiative      Ref
 	Milestone       Ref
-	Branch          string
-	Iteration       int
-	MaxIterations   int
-	StallThreshold  int
-	CommitPerTask   bool
-	Task            service.TaskView
+	// OneOff marks a task run on its own; both refs are then the task's.
+	OneOff         bool
+	Branch         string
+	Iteration      int
+	MaxIterations  int
+	StallThreshold int
+	CommitPerTask  bool
+	Task           service.TaskView
 }
 
 // RenderPrompt renders the iteration prompt from loop.prompt_template, or from

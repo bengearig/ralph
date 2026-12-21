@@ -35,9 +35,10 @@ func newBranchEnv(t *testing.T) *branchEnv {
 func (b *branchEnv) run() branchRun {
 	return branchRun{
 		plan: Plan{
-			Milestone:  Ref{ID: domain.FormatID(domain.KindMilestone, b.mID)},
-			Branch:     testMilestoneBranch,
-			BaseBranch: "main",
+			Milestone:   Ref{ID: domain.FormatID(domain.KindMilestone, b.mID)},
+			MilestoneID: b.mID,
+			Branch:      testMilestoneBranch,
+			BaseBranch:  "main",
 		},
 		repo: b.repo,
 		svc:  b.svc,

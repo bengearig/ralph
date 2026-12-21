@@ -30,11 +30,11 @@ type harnessLookup func(*config.Config, config.Step) (harness.Harness, config.St
 const bypassPermissionsMode = "bypassPermissions"
 
 func (b *builder) loopCommand() *cobra.Command {
-	var milestone, initiative string
+	var milestone, initiative, task string
 	var dryRun, showPrompt, force bool
 	cmd := &cobra.Command{
-		Use:   "loop (--milestone M-n | --initiative I-n)",
-		Short: "Run the RALPH loop over a milestone's tasks",
+		Use:   "loop (--milestone M-n | --initiative I-n | --task T-n)",
+		Short: "Run the RALPH loop over a milestone's tasks or a one-off task",
 		Long: fmt.Sprintf(`Runs one fresh, headless harness session per task on the milestone's branch,
 committing each task that reaches DONE. BLOCKED and PROPOSED tasks are skipped.
 The loop stops when nothing loopable remains or loop.max_iterations is reached.
@@ -56,7 +56,11 @@ With --initiative I-n the loop runs the initiative's next ready milestone, one
 per invocation, after checking that earlier milestones are merged or cancelled.
 --dry-run shows the ordered milestones and what would happen next. It stops
 (exit code 3) at the first milestone that needs a person, including a DONE one
-that still needs a merge (%[2]s milestone merge).`, names.ProjectDir, names.Binary),
+that still needs a merge (%[2]s milestone merge).
+
+With --task T-n the loop runs a one-off task (one created without a milestone,
+for example with %[2]s task quick) on its own branch. A task that belongs to a
+milestone is refused with the milestone to run instead.`, names.ProjectDir, names.Binary),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			opts := loopOptions{dryRun: dryRun, showPrompt: showPrompt, force: force}
@@ -69,12 +73,19 @@ that still needs a merge (%[2]s milestone merge).`, names.ProjectDir, names.Bina
 					return a.loopInitiative(ctx, id, opts)
 				})
 			}
-			id, err := parseID(domain.KindMilestone, milestone)
-			if err != nil {
+			if task != "" {
+				if _, err := parseID(domain.KindTask, task); err != nil {
+					return fmt.Errorf("--task: %w", err)
+				}
+			} else if _, err := parseID(domain.KindMilestone, milestone); err != nil {
 				return fmt.Errorf("--milestone: %w", err)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				_, err := a.loopMilestone(ctx, id, opts)
+				w, wa, err := a.work(ctx, milestone, task)
+				if err != nil {
+					return err
+				}
+				_, err = wa.loopMilestone(ctx, w.MilestoneID, opts)
 				return err
 			})
 		},
@@ -85,8 +96,9 @@ that still needs a merge (%[2]s milestone merge).`, names.ProjectDir, names.Bina
 	f.BoolVar(&showPrompt, "show-prompt", false, "with --dry-run, include the first iteration's prompt")
 	f.BoolVar(&force, "force", false, "ignore unmerged milestone dependencies and the stale-base check")
 	f.StringVar(&initiative, "initiative", "", "initiative to advance by its next ready milestone, e.g. I-1")
-	cmd.MarkFlagsOneRequired("milestone", "initiative")
-	cmd.MarkFlagsMutuallyExclusive("milestone", "initiative")
+	f.StringVar(&task, "task", "", "one-off task to run, e.g. T-12")
+	cmd.MarkFlagsOneRequired("milestone", "initiative", "task")
+	cmd.MarkFlagsMutuallyExclusive("milestone", "initiative", "task")
 	return cmd
 }
 
@@ -305,15 +317,20 @@ func (a *app) printPlan(plan loop.Plan, showPrompt bool) error {
 	if model == "" {
 		model = "(harness default)"
 	}
-	err := writeKeyValues(a.rt.Out, []keyValue{
+	head := []keyValue{
 		{"milestone", plan.Milestone.ID + "  " + plan.Milestone.Title},
 		{"initiative", plan.Initiative.ID + "  " + plan.Initiative.Title},
+	}
+	if plan.OneOff {
+		head = []keyValue{{"task", plan.Milestone.ID + "  " + plan.Milestone.Title}}
+	}
+	err := writeKeyValues(a.rt.Out, append(head, []keyValue{
 		{"branch", fmt.Sprintf("%s (from %s)", plan.Branch, plan.BaseBranch)},
 		{"harness", fmt.Sprintf("%s, model %s", plan.Harness, model)},
 		{"command", strings.Join(plan.Command, " ") + "  < prompt on stdin"},
 		{"policy", fmt.Sprintf("max %d iterations, stall after %d failures, commit per task: %t, commit trailer: %t",
 			plan.MaxIterations, plan.StallThreshold, plan.CommitPerTask, plan.CommitTrailer)},
-	})
+	}...))
 	if err != nil {
 		return err
 	}
@@ -321,7 +338,11 @@ func (a *app) printPlan(plan loop.Plan, showPrompt bool) error {
 		a.warn(w)
 	}
 	if len(plan.Tasks) == 0 {
-		_, err := fmt.Fprintf(a.rt.Out, "\n%s\n", loop.ErrNothingToLoop)
+		msg := loop.ErrNothingToLoop.Error()
+		if plan.OneOff {
+			msg += " (" + plan.Milestone.ID + ")"
+		}
+		_, err := fmt.Fprintf(a.rt.Out, "\n%s\n", msg)
 		return err
 	}
 	if _, err := fmt.Fprintln(a.rt.Out); err != nil {
