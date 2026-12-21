@@ -1,0 +1,251 @@
+package plansync
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/bengearig/ralph/internal/planfile"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// ExportOptions changes what Export does. DryRun reports without writing and
+// Force replaces files that hold changes the database has not imported.
+type ExportOptions struct {
+	DryRun, Force bool
+}
+
+// The reasons a file is not replaced by Export.
+const (
+	ReasonChanged = "changed in the files"
+	ReasonNew     = "new in the files"
+	ReasonRemoved = "removed from the files"
+)
+
+// ExportSet counts files and names their keys by kind.
+type ExportSet struct {
+	Count int                        `json:"count"`
+	Keys  map[planfile.Kind][]string `json:"keys"`
+}
+
+func (s *ExportSet) add(k planfile.Kind, key string) {
+	if s.Keys == nil {
+		s.Keys = map[planfile.Kind][]string{}
+	}
+	s.Keys[k] = append(s.Keys[k], key)
+	s.Count++
+}
+
+// Paths returns the paths of the files, relative to the plan directory, in
+// layout order.
+func (s ExportSet) Paths() []string {
+	var out []string
+	for _, k := range planfile.Kinds() {
+		keys := slices.Clone(s.Keys[k])
+		slices.Sort(keys)
+		for _, key := range keys {
+			out = append(out, k.Dir()+"/"+key+".md")
+		}
+	}
+	return out
+}
+
+// Unimported is a file that holds a change the database has not imported.
+type Unimported struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// ExportReport says what Export did, or with DryRun or Refused what it would do.
+type ExportReport struct {
+	Dir        string       `json:"dir"`
+	DryRun     bool         `json:"dry_run"`
+	Refused    bool         `json:"refused"`
+	Added      ExportSet    `json:"added"`
+	Changed    ExportSet    `json:"changed"`
+	Removed    ExportSet    `json:"removed"`
+	Unchanged  ExportSet    `json:"unchanged"`
+	Unimported []Unimported `json:"unimported"`
+}
+
+// baseKind returns the name of the kind in the sync base.
+func baseKind(k planfile.Kind) string {
+	if k == planfile.KindNote {
+		return "task_note"
+	}
+	return string(k)
+}
+
+type fileID struct {
+	kind planfile.Kind
+	key  string
+}
+
+// Export writes the project's plan into dir. A resource file is replaced only
+// when it still holds what the last export or import left in the sync base, so
+// a change made in the files and not imported is never lost without Force.
+// This clone's ID file is always written; other ID files are left alone. It
+// gives the store its identifier when it has none, even for a dry run.
+func Export(ctx context.Context, st store.Store, projectID int64, dir string, opts ExportOptions) (ExportReport, error) {
+	report := ExportReport{Dir: dir, DryRun: opts.DryRun}
+	if _, err := store.EnsureStoreID(ctx, st); err != nil {
+		return report, fmt.Errorf("this store has no identifier to name its ID file: %w", err)
+	}
+	plan, err := Collect(ctx, st, projectID)
+	if err != nil {
+		return report, err
+	}
+	onDisk, err := planfile.ReadDir(dir)
+	if err != nil {
+		return report, err
+	}
+	baseRows, err := st.ListSyncBase(ctx, projectID)
+	if err != nil {
+		return report, err
+	}
+
+	local := map[fileID]planfile.File{}
+	disk := map[fileID]planfile.File{}
+	base := map[fileID]string{}
+	ids := map[fileID]bool{}
+	var own *planfile.File
+	for _, f := range plan.Files {
+		if f.Kind == planfile.KindIDs {
+			own = &f
+			continue
+		}
+		local[fileID{f.Kind, f.Key}] = f
+		ids[fileID{f.Kind, f.Key}] = true
+	}
+	for _, f := range onDisk {
+		if f.Kind != planfile.KindIDs {
+			disk[fileID{f.Kind, f.Key}] = f
+			ids[fileID{f.Kind, f.Key}] = true
+		}
+	}
+	for _, r := range baseRows {
+		k := planfile.Kind(r.Kind)
+		if r.Kind == "task_note" {
+			k = planfile.KindNote
+		}
+		base[fileID{k, r.Key}] = r.Content
+		ids[fileID{k, r.Key}] = true
+	}
+	order := make([]fileID, 0, len(ids))
+	for id := range ids {
+		order = append(order, id)
+	}
+	slices.SortFunc(order, func(a, b fileID) int {
+		if a.kind != b.kind {
+			return kindIndex(a.kind) - kindIndex(b.kind)
+		}
+		return cmp.Compare(a.key, b.key)
+	})
+
+	var final []planfile.File
+	var staleBase []store.SyncBaseKey
+	for _, id := range order {
+		l, hasL := local[id]
+		f, hasF := disk[id]
+		b, hasB := base[id]
+		path := id.kind.Dir() + "/" + id.key + ".md"
+		fEqB := hasF && hasB && string(f.Data) == b
+		fEqL := hasF && hasL && bytes.Equal(f.Data, l.Data)
+
+		var reason string
+		switch {
+		case !hasF && !hasL:
+			staleBase = append(staleBase, store.SyncBaseKey{Kind: baseKind(id.kind), Key: id.key})
+			continue
+		case fEqL:
+			report.Unchanged.add(id.kind, id.key)
+			final = append(final, f)
+			continue
+		case hasF && !hasB:
+			reason = ReasonNew
+		case hasF && !fEqB:
+			reason = ReasonChanged
+		case !hasF && hasB:
+			reason = ReasonRemoved
+		}
+		if reason != "" {
+			report.Unimported = append(report.Unimported, Unimported{Path: path, Reason: reason})
+			if !opts.Force {
+				if hasF {
+					final = append(final, f)
+				}
+				continue
+			}
+		}
+		switch {
+		case !hasL:
+			report.Removed.add(id.kind, id.key)
+		case hasF:
+			report.Changed.add(id.kind, id.key)
+			final = append(final, l)
+		default:
+			report.Added.add(id.kind, id.key)
+			final = append(final, l)
+		}
+	}
+
+	if len(report.Unimported) > 0 && !opts.Force {
+		report.Refused = true
+		report.Added, report.Changed, report.Removed = ExportSet{}, ExportSet{}, ExportSet{}
+		return report, nil
+	}
+	if own != nil {
+		var cur []byte
+		for _, f := range onDisk {
+			if f.Kind == planfile.KindIDs && f.Key == own.Key {
+				cur = f.Data
+			}
+		}
+		switch {
+		case cur == nil:
+			report.Added.add(own.Kind, own.Key)
+		case !bytes.Equal(cur, own.Data):
+			report.Changed.add(own.Kind, own.Key)
+		default:
+			report.Unchanged.add(own.Kind, own.Key)
+		}
+		final = append(final, *own)
+	}
+	if opts.DryRun {
+		return report, nil
+	}
+
+	if _, err := planfile.WriteDir(dir, final); err != nil {
+		return report, err
+	}
+	now := time.Now().UTC()
+	var rows []store.SyncBaseRow
+	for _, f := range final {
+		if f.Kind != planfile.KindIDs {
+			rows = append(rows, store.SyncBaseRow{Kind: baseKind(f.Kind), Key: f.Key, Content: string(f.Data), SyncedAt: now})
+		}
+	}
+	gone := staleBase
+	for k, keys := range report.Removed.Keys {
+		for _, key := range keys {
+			gone = append(gone, store.SyncBaseKey{Kind: baseKind(k), Key: key})
+		}
+	}
+	err = st.InTx(ctx, func(tx store.Store) error {
+		if err := tx.SaveSyncBase(ctx, projectID, rows); err != nil {
+			return err
+		}
+		return tx.DeleteSyncBase(ctx, projectID, gone)
+	})
+	if err != nil {
+		return report, fmt.Errorf("the plan files were written but the sync base was not saved: %w; run export again to repair it", err)
+	}
+	return report, nil
+}
+
+func kindIndex(k planfile.Kind) int {
+	return slices.Index(planfile.Kinds(), k)
+}
