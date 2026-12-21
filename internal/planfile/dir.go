@@ -16,7 +16,14 @@ import (
 // FormatVersion is the layout version this build reads and writes.
 const FormatVersion = 1
 
-const formatFile = "FORMAT"
+const (
+	formatFile = "FORMAT"
+
+	attributesFile = ".gitattributes"
+	// attributesLine stops Git converting line endings, which would change the
+	// plan files' bytes.
+	attributesLine = "* -text"
+)
 
 // File is one plan file: its kind, its key, its path relative to the plan
 // directory (slash separated) and its bytes.
@@ -85,9 +92,10 @@ type Changes struct {
 
 // WriteDir makes the known kind directories of dir hold exactly files, except
 // that nothing is removed from the ids directory, since a clone writes only its
-// own ID file. A file is rewritten only when its bytes differ, through a
-// temporary file and an atomic rename. Other files and directories are left
-// alone.
+// own ID file. It writes the FORMAT file and makes sure .gitattributes holds
+// "* -text", appending to an existing one. A file is rewritten only when its
+// bytes differ, through a temporary file and an atomic rename. Other files and
+// directories are left alone. Changes lists only plan files.
 func WriteDir(dir string, files []File) (Changes, error) {
 	var ch Changes
 	want := map[string]bool{}
@@ -107,6 +115,9 @@ func WriteDir(dir string, files []File) (Changes, error) {
 	sorted := slices.Clone(files)
 	sortFiles(sorted)
 	if err := writeIfDiffers(filepath.Join(dir, formatFile), []byte(strconv.Itoa(FormatVersion)+"\n")); err != nil {
+		return ch, err
+	}
+	if err := writeAttributes(filepath.Join(dir, attributesFile)); err != nil {
 		return ch, err
 	}
 	for _, f := range sorted {
@@ -227,6 +238,24 @@ func listMarkdown(dir string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// writeAttributes appends rather than replaces, since dir may be a directory
+// with attributes of its own.
+func writeAttributes(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for l := range strings.Lines(string(data)) {
+		if strings.TrimSpace(l) == attributesLine {
+			return nil
+		}
+	}
+	if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
+		data = append(data, '\n')
+	}
+	return writeAtomic(path, append(data, attributesLine+"\n"...))
 }
 
 func writeIfDiffers(path string, data []byte) error {

@@ -497,6 +497,72 @@ func TestFormatFile(t *testing.T) {
 	}
 }
 
+func TestWriteDirGitattributes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		have, want string
+		absent     bool
+	}{
+		{name: "absent", absent: true, want: "* -text\n"},
+		{name: "empty", have: "", want: "* -text\n"},
+		{name: "holds the line", have: "*.png binary\n  * -text \t\r\n*.md diff", want: "*.png binary\n  * -text \t\r\n*.md diff"},
+		{name: "other content", have: "* text eol=lf\n", want: "* text eol=lf\n* -text\n"},
+		{name: "no trailing newline", have: "# mine\n*.md text", want: "# mine\n*.md text\n* -text\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, ".gitattributes")
+			if !tc.absent {
+				if err := os.WriteFile(path, []byte(tc.have), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			in := file(t, Initiative{StableID: idA})
+			for i := range 2 {
+				ch, err := WriteDir(dir, []File{in})
+				if err != nil {
+					t.Fatal(err)
+				}
+				listed := slices.Concat(ch.Added, ch.Changed, ch.Removed, ch.Unchanged)
+				if !slices.Equal(listed, []string{in.Path}) {
+					t.Errorf("write %d: changes = %+v", i, ch)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != tc.want {
+					t.Errorf("write %d: .gitattributes = %q, %v, want %q", i, got, err, tc.want)
+				}
+			}
+			got, err := ReadDir(dir)
+			if err != nil || len(got) != 1 || got[0].Path != in.Path {
+				t.Errorf("ReadDir = %+v, %v", got, err)
+			}
+		})
+	}
+
+	t.Run("unreadable", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, ".gitattributes"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := WriteDir(dir, nil); err == nil {
+			t.Error("a read error was ignored")
+		}
+	})
+
+	t.Run("does not mark a plan", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("* -text\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := Exists(dir); ok || err != nil {
+			t.Errorf("Exists = %v, %v", ok, err)
+		}
+	})
+}
+
 func TestPlanSort(t *testing.T) {
 	t.Parallel()
 	var p Plan
