@@ -142,7 +142,7 @@ func TestStatusEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(raw) != `{"initiatives":[]}` {
+	if string(raw) != `{"initiatives":[],"one_off_tasks":[]}` {
 		t.Errorf("json = %s", raw)
 	}
 }

@@ -47,7 +47,7 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 			return err
 		}
-		ms, _, err := tx.ownMilestone(ctx, in.MilestoneID)
+		ms, mi, err := tx.ownMilestone(ctx, in.MilestoneID)
 		if err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		if err := tx.chunk(ctx, it); err != nil {
 			return err
 		}
-		view = taskView(t, nil, false)
+		view = taskView(t, nil, false, mi.Implicit)
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
 			return err
 		}
@@ -98,7 +98,7 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 	if err != nil {
 		return TaskView{}, err
 	}
-	v := taskView(t, notes, !i.ArchivedAt.IsZero())
+	v := taskView(t, notes, !i.ArchivedAt.IsZero(), i.Implicit)
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
 		return TaskView{}, err
 	}
@@ -133,16 +133,34 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 	if err != nil {
 		return nil, err
 	}
+	oneOff, err := s.oneOffMilestones(ctx)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]TaskView, 0, len(tasks))
 	cards := s.newCardReader(true)
 	for _, t := range tasks {
-		v := taskView(t, nil, archived[t.MilestoneID])
+		v := taskView(t, nil, archived[t.MilestoneID], oneOff[t.MilestoneID])
 		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
 			return nil, err
 		}
 		views = append(views, v)
 	}
 	return views, nil
+}
+
+// oneOffMilestones is the set of the project's milestones that belong to
+// implicit initiatives.
+func (s *Service) oneOffMilestones(ctx context.Context) (map[int64]bool, error) {
+	ms, err := s.store.ListMilestones(ctx, store.MilestoneFilter{ProjectID: s.projectID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(ms))
+	for _, m := range ms {
+		out[m.ID] = true
+	}
+	return out, nil
 }
 
 // archivedMilestones maps each milestone of the project to whether its
@@ -174,7 +192,7 @@ func (s *Service) archivedMilestones(ctx context.Context) (map[int64]bool, error
 func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskView, error) {
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
-		t, m, _, err := tx.ownTask(ctx, id)
+		t, m, i, err := tx.ownTask(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -217,7 +235,7 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 		if err := tx.chunk(ctx, taskItem(t, m.InitiativeID)); err != nil {
 			return err
 		}
-		view = taskView(t, nil, false)
+		view = taskView(t, nil, false, i.Implicit)
 		if err := tx.record(ctx, event.TaskUpdated, domain.KindTask, id, view, renamed(previous, t.Title)); err != nil {
 			return err
 		}

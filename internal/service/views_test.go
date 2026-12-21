@@ -98,7 +98,7 @@ func TestViews(t *testing.T) {
 	t.Run("task", func(t *testing.T) {
 		t.Parallel()
 		task := domain.Task{ID: 12, MilestoneID: 4, Title: "T", Description: "d", AcceptanceCriteria: "a", Status: domain.StatusInProgress, Position: 1, CreatedAt: created, UpdatedAt: created}
-		v := taskView(task, nil, false)
+		v := taskView(task, nil, false, false)
 		m := jsonKeys(t, v)
 		wantKeys(t, "task", m, "id", "milestone_id", "title", "description", "acceptance_criteria", "status", "allowed_next", "position", "failure_count", "created_at", "updated_at")
 		if m["id"] != "T-12" || m["milestone_id"] != "M-4" || m["updated_at"] != createdUTC {
@@ -111,13 +111,13 @@ func TestViews(t *testing.T) {
 		if !reflect.DeepEqual(v.AllowedNext, want) {
 			t.Errorf("allowed_next = %v, want %v", v.AllowedNext, want)
 		}
-		if done := taskView(domain.Task{Status: domain.StatusDone}, nil, false); done.AllowedNext == nil || len(done.AllowedNext) != 0 {
+		if done := taskView(domain.Task{Status: domain.StatusDone}, nil, false, false); done.AllowedNext == nil || len(done.AllowedNext) != 0 {
 			t.Errorf("terminal allowed_next = %#v, want empty non-nil", done.AllowedNext)
 		}
 
 		task.BlockedReason, task.Commit, task.FailureCount = "why", "abc", 2
 		notes := []domain.TaskNote{{ID: 5, Kind: domain.NoteIteration, Body: "b", CreatedAt: created}}
-		m = jsonKeys(t, taskView(task, notes, true))
+		m = jsonKeys(t, taskView(task, notes, true, false))
 		wantKeys(t, "full task", m, "id", "milestone_id", "title", "description", "acceptance_criteria", "status", "allowed_next", "position", "failure_count",
 			"blocked_reason", "commit", "notes", "created_at", "updated_at", "archived")
 		note := m["notes"].([]any)[0].(map[string]any)
@@ -153,7 +153,7 @@ func TestViews(t *testing.T) {
 		t.Parallel()
 		status := StatusView{Initiatives: []InitiativeStatus{{ID: "I-1", Title: "T", TaskCounts: map[string]int{}, Milestones: []MilestoneView{}}}}
 		m := jsonKeys(t, status)
-		wantKeys(t, "status", m, "initiatives")
+		wantKeys(t, "status", m, "initiatives", "one_off_tasks")
 		wantKeys(t, "initiative status", m["initiatives"].([]any)[0].(map[string]any), "id", "title", "task_counts", "milestones", "documents")
 
 		wantKeys(t, "delete", jsonKeys(t, DeleteView{ID: "T-1", Kind: "task", Deleted: map[string]int{"tasks": 1}}), "id", "kind", "deleted")

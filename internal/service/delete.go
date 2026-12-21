@@ -129,13 +129,17 @@ func (s *Service) deleteRow(ctx context.Context, kind domain.Kind, id int64) err
 // before parents: tasks, then milestones, then documents, then the resource.
 func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int64) ([]deletedResource, error) {
 	var out []deletedResource
+	oneOff, err := s.oneOffMilestones(ctx)
+	if err != nil {
+		return nil, err
+	}
 	addTasks := func(f store.TaskFilter) error {
 		ts, err := s.store.ListTasks(ctx, f)
 		if err != nil {
 			return err
 		}
 		for _, t := range ts {
-			out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, t.ID, taskView(t, nil, false)})
+			out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, t.ID, taskView(t, nil, false, oneOff[t.MilestoneID])})
 		}
 		return nil
 	}
@@ -145,7 +149,7 @@ func (s *Service) deletedResources(ctx context.Context, kind domain.Kind, id int
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, taskView(t, nil, false)})
+		out = append(out, deletedResource{event.TaskDeleted, domain.KindTask, id, taskView(t, nil, false, oneOff[t.MilestoneID])})
 	case domain.KindMilestone:
 		m, parent, err := s.ownMilestone(ctx, id)
 		if err != nil {
