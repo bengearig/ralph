@@ -84,10 +84,11 @@ func (s *Store) CreateInitiative(ctx context.Context, i *domain.Initiative) erro
 	}
 	what := fmt.Sprintf("creating initiative %q", i.Slug)
 	now := s.now().UTC()
+	created := createdOr(i.CreatedAt, now)
 	res, err := s.q.ExecContext(ctx,
 		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, archived_at, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit), nullableTime(i.ArchivedAt), formatTime(now), formatTime(now))
+		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit), nullableTime(i.ArchivedAt), formatTime(created), formatTime(now))
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -95,7 +96,7 @@ func (s *Store) CreateInitiative(ctx context.Context, i *domain.Initiative) erro
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	i.ID, i.StableID, i.CreatedAt, i.UpdatedAt = id, sid, now, now
+	i.ID, i.StableID, i.CreatedAt, i.UpdatedAt = id, sid, created, now
 	return nil
 }
 
@@ -168,6 +169,16 @@ func (s *Store) SetInitiativeArchived(ctx context.Context, id int64, at time.Tim
 func (s *Store) ClearInitiativeImplicit(ctx context.Context, id int64) error {
 	what := fmt.Sprintf("clearing the implicit marker of initiative %d", id)
 	res, err := s.q.ExecContext(ctx, `UPDATE initiatives SET implicit = 0 WHERE id = ?`, id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
+}
+
+// SetInitiativeImplicit sets the implicit marker.
+func (s *Store) SetInitiativeImplicit(ctx context.Context, id int64) error {
+	what := fmt.Sprintf("setting the implicit marker of initiative %d", id)
+	res, err := s.q.ExecContext(ctx, `UPDATE initiatives SET implicit = 1 WHERE id = ?`, id)
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -260,6 +271,7 @@ func (s *Store) CreateMilestone(ctx context.Context, m *domain.Milestone) error 
 			return err
 		}
 		now := tx.now().UTC()
+		at := createdOr(m.CreatedAt, now)
 		res, err := tx.q.ExecContext(ctx,
 			`INSERT INTO milestones (stable_id, initiative_id, repository_id, slug, title, description, position,
 				branch, base_commit, head_commit, pr_provider, pr_namespace, pr_repository, pr_number, created_at, updated_at)
@@ -267,7 +279,7 @@ func (s *Store) CreateMilestone(ctx context.Context, m *domain.Milestone) error 
 			sid, m.InitiativeID, nullableID(m.RepositoryID), m.Slug, m.Title, m.Description, m.Position,
 			m.Git.Branch, m.Git.BaseCommit, m.Git.HeadCommit,
 			m.PullRequest.Provider, m.PullRequest.Namespace, m.PullRequest.Repository, m.PullRequest.Number,
-			formatTime(now), formatTime(now))
+			formatTime(at), formatTime(now))
 		if err != nil {
 			return mapError(err, what, false)
 		}
@@ -275,7 +287,7 @@ func (s *Store) CreateMilestone(ctx context.Context, m *domain.Milestone) error 
 		if err != nil {
 			return fmt.Errorf("%s: %w", what, err)
 		}
-		created.StableID, created.CreatedAt, created.UpdatedAt = sid, now, now
+		created.StableID, created.CreatedAt, created.UpdatedAt = sid, at, now
 		return nil
 	})
 	if err != nil {
@@ -395,6 +407,39 @@ func (s *Store) SetMilestoneMerged(ctx context.Context, id int64, at time.Time) 
 		return mapError(err, what, false)
 	}
 	return affectedOne(res, what)
+}
+
+// ReplaceMilestoneMerged writes the merge time; a zero time clears it.
+func (s *Store) ReplaceMilestoneMerged(ctx context.Context, id int64, at time.Time) error {
+	what := fmt.Sprintf("replacing the merge time of milestone %d", id)
+	res, err := s.q.ExecContext(ctx, `UPDATE milestones SET merged_at = ? WHERE id = ?`, mergedAtColumn(at), id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
+}
+
+// SetMilestoneInitiative moves the milestone within its project.
+func (s *Store) SetMilestoneInitiative(ctx context.Context, id, initiativeID int64) error {
+	what := fmt.Sprintf("moving milestone %d", id)
+	return s.inTx(ctx, func(tx *Store) error {
+		var from, to int64
+		if err := tx.q.QueryRowContext(ctx,
+			`SELECT i.project_id FROM milestones m JOIN initiatives i ON i.id = m.initiative_id WHERE m.id = ?`, id).Scan(&from); err != nil {
+			return mapError(err, what, false)
+		}
+		if err := tx.q.QueryRowContext(ctx, `SELECT project_id FROM initiatives WHERE id = ?`, initiativeID).Scan(&to); err != nil {
+			return mapError(err, what+": initiative", false)
+		}
+		if from != to {
+			return fmt.Errorf("%s: initiative %d belongs to another project: %w", what, initiativeID, domain.ErrInvalid)
+		}
+		res, err := tx.q.ExecContext(ctx, `UPDATE milestones SET initiative_id = ? WHERE id = ?`, initiativeID, id)
+		if err != nil {
+			return mapError(err, what, false)
+		}
+		return affectedOne(res, what)
+	})
 }
 
 // DeleteMilestone deletes the milestone; the schema cascades its children and edges.

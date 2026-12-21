@@ -65,21 +65,30 @@ func (s *Service) CreateDocument(ctx context.Context, in DocumentInput) (Documen
 			id := in.InitiativeID
 			d.InitiativeID = &id
 		}
-		err := createWithSlug(in.Slug, d.Title, string(d.Kind), func(slug string) error {
-			d.Slug = slug
-			return tx.store.CreateDocument(ctx, &d)
-		})
-		if err != nil {
-			return err
-		}
-		it := documentItem(d)
-		if err := tx.chunk(ctx, it); err != nil {
-			return err
-		}
-		view = documentView(d, true, false)
-		return tx.record(ctx, event.DocumentCreated, domain.KindDocument, d.ID, view, event.Change{})
+		view, err = tx.insertDocument(ctx, &d, in.Slug)
+		return err
 	})
 	return view, err
+}
+
+// insertDocument stores d under slug, or one derived from its title when empty,
+// then indexes and records it. It must run in a transaction.
+func (s *Service) insertDocument(ctx context.Context, d *domain.Document, slug string) (DocumentView, error) {
+	err := createWithSlug(slug, d.Title, string(d.Kind), func(slug string) error {
+		d.Slug = slug
+		return s.store.CreateDocument(ctx, d)
+	})
+	if err != nil {
+		return DocumentView{}, err
+	}
+	if err := s.chunk(ctx, documentItem(*d)); err != nil {
+		return DocumentView{}, err
+	}
+	view, err := s.documentViewOf(ctx, *d)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	return view, s.record(ctx, event.DocumentCreated, domain.KindDocument, d.ID, view, event.Change{})
 }
 
 // GetDocument returns the document with its body, or store.ErrNotFound when it

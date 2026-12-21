@@ -332,4 +332,48 @@ var initiativeCases = []Case{
 			wantErr(t, "DeleteInitiative", st.DeleteInitiative(t.Context(), 987654), store.ErrNotFound)
 		},
 	},
+	{
+		Name:   "create-keeps-a-given-creation-time-and-stable-id",
+		Covers: []string{"CreateInitiative", "GetInitiative"},
+		Run: func(t *testing.T, st store.Store) {
+			i := initiativeValue(newProject(t, st).ID)
+			i.StableID, i.CreatedAt = newStableID(t), givenTime
+			sid := i.StableID
+			noErr(t, "CreateInitiative", st.CreateInitiative(t.Context(), &i))
+			got, err := st.GetInitiative(t.Context(), i.ID)
+			noErr(t, "GetInitiative", err)
+			sameValue(t, "initiative", got, i)
+			checkGiven(t, got.StableID, sid, got.CreatedAt, got.UpdatedAt)
+		},
+	},
+	{
+		Name:   "set-implicit-hides-the-initiative-and-keeps-updated-at",
+		Covers: []string{"SetInitiativeImplicit", "GetInitiative"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newInitiative(t, st, newProject(t, st).ID)
+			noErr(t, "SetInitiativeImplicit", st.SetInitiativeImplicit(t.Context(), before.ID))
+			got, err := st.GetInitiative(t.Context(), before.ID)
+			noErr(t, "GetInitiative", err)
+			want := before
+			want.Implicit = true
+			sameValue(t, "initiative", got, want)
+			wantErr(t, "missing", st.SetInitiativeImplicit(t.Context(), 987654), store.ErrNotFound)
+		},
+	},
+	{
+		Name:   "set-created-at-changes-only-the-creation-time",
+		Covers: []string{"SetCreatedAt", "GetInitiative"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newInitiative(t, st, newProject(t, st).ID)
+			noErr(t, "SetCreatedAt", st.SetCreatedAt(t.Context(), domain.KindInitiative, before.ID, givenTime))
+			got, err := st.GetInitiative(t.Context(), before.ID)
+			noErr(t, "GetInitiative", err)
+			want := before
+			want.CreatedAt = givenTime
+			sameValue(t, "initiative", got, want)
+			wantErr(t, "missing", st.SetCreatedAt(t.Context(), domain.KindInitiative, 987654, givenTime), store.ErrNotFound)
+			wantErr(t, "zero time", st.SetCreatedAt(t.Context(), domain.KindInitiative, before.ID, time.Time{}), domain.ErrInvalid)
+			wantErr(t, "another kind", st.SetCreatedAt(t.Context(), domain.KindProject, before.ID, givenTime), domain.ErrInvalid)
+		},
+	},
 }

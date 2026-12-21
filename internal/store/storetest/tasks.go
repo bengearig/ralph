@@ -347,4 +347,53 @@ var taskCases = []Case{
 			wantIDs(t, "tasks", taskIDs(listTasks(t, st, store.TaskFilter{ProjectID: p.ID})), []int64{survivor.ID})
 		},
 	},
+	{
+		Name:   "create-keeps-a-given-creation-time-and-stable-id",
+		Covers: []string{"CreateTask", "GetTask"},
+		Run: func(t *testing.T, st store.Store) {
+			m := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			task := taskValue(m.ID, 1)
+			task.StableID, task.CreatedAt = newStableID(t), givenTime
+			sid := task.StableID
+			noErr(t, "CreateTask", st.CreateTask(t.Context(), &task))
+			got, err := st.GetTask(t.Context(), task.ID)
+			noErr(t, "GetTask", err)
+			sameValue(t, "task", got, task)
+			checkGiven(t, got.StableID, sid, got.CreatedAt, got.UpdatedAt)
+		},
+	},
+	{
+		Name:   "set-created-at-changes-only-the-creation-time",
+		Covers: []string{"SetCreatedAt", "GetTask"},
+		Run: func(t *testing.T, st store.Store) {
+			m := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			before := newTask(t, st, m.ID, 1)
+			noErr(t, "SetCreatedAt", st.SetCreatedAt(t.Context(), domain.KindTask, before.ID, givenTime))
+			got, err := st.GetTask(t.Context(), before.ID)
+			noErr(t, "GetTask", err)
+			want := before
+			want.CreatedAt = givenTime
+			sameValue(t, "task", got, want)
+		},
+	},
+	{
+		Name:   "set-milestone-moves-within-a-project",
+		Covers: []string{"SetTaskMilestone", "GetTask"},
+		Run: func(t *testing.T, st store.Store) {
+			i := newInitiative(t, st, newProject(t, st).ID)
+			from, to := newMilestone(t, st, i.ID, 1), newMilestone(t, st, i.ID, 2)
+			before := newTask(t, st, from.ID, 1)
+			noErr(t, "SetTaskMilestone", st.SetTaskMilestone(t.Context(), before.ID, to.ID))
+			got, err := st.GetTask(t.Context(), before.ID)
+			noErr(t, "GetTask", err)
+			want := before
+			want.MilestoneID = to.ID
+			sameValue(t, "task", got, want)
+
+			elsewhere := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			wantErr(t, "another project", st.SetTaskMilestone(t.Context(), before.ID, elsewhere.ID), domain.ErrInvalid)
+			wantErr(t, "missing milestone", st.SetTaskMilestone(t.Context(), before.ID, 987654), store.ErrNotFound)
+			wantErr(t, "missing task", st.SetTaskMilestone(t.Context(), 987654, to.ID), store.ErrNotFound)
+		},
+	},
 }

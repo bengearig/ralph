@@ -468,4 +468,73 @@ var milestoneCases = []Case{
 			noErr(t, "DeleteRepository after the milestone is gone", st.DeleteRepository(t.Context(), r.ID))
 		},
 	},
+	{
+		Name:   "create-keeps-a-given-creation-time-and-stable-id",
+		Covers: []string{"CreateMilestone", "GetMilestone"},
+		Run: func(t *testing.T, st store.Store) {
+			i := newInitiative(t, st, newProject(t, st).ID)
+			m := milestoneValue(i.ID, 1)
+			m.StableID, m.CreatedAt = newStableID(t), givenTime
+			sid := m.StableID
+			noErr(t, "CreateMilestone", st.CreateMilestone(t.Context(), &m))
+			got, err := st.GetMilestone(t.Context(), m.ID)
+			noErr(t, "GetMilestone", err)
+			sameValue(t, "milestone", got, m)
+			checkGiven(t, got.StableID, sid, got.CreatedAt, got.UpdatedAt)
+		},
+	},
+	{
+		Name:   "set-created-at-changes-only-the-creation-time",
+		Covers: []string{"SetCreatedAt", "GetMilestone"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			noErr(t, "SetCreatedAt", st.SetCreatedAt(t.Context(), domain.KindMilestone, before.ID, givenTime))
+			got, err := st.GetMilestone(t.Context(), before.ID)
+			noErr(t, "GetMilestone", err)
+			want := before
+			want.CreatedAt = givenTime
+			sameValue(t, "milestone", got, want)
+		},
+	},
+	{
+		Name:   "replace-merged-overwrites-and-clears-the-time",
+		Covers: []string{"ReplaceMilestoneMerged", "SetMilestoneMerged", "GetMilestone"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			noErr(t, "SetMilestoneMerged", st.SetMilestoneMerged(t.Context(), before.ID, archivedAt))
+			for _, at := range []time.Time{givenTime, {}} {
+				noErr(t, "ReplaceMilestoneMerged", st.ReplaceMilestoneMerged(t.Context(), before.ID, at))
+				got, err := st.GetMilestone(t.Context(), before.ID)
+				noErr(t, "GetMilestone", err)
+				want := before
+				want.MergedAt = at
+				sameValue(t, "milestone", got, want)
+			}
+			wantErr(t, "missing", st.ReplaceMilestoneMerged(t.Context(), 987654, givenTime), store.ErrNotFound)
+		},
+	},
+	{
+		Name:   "set-initiative-moves-within-a-project",
+		Covers: []string{"SetMilestoneInitiative", "GetMilestone"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			from, to := newInitiative(t, st, p.ID), newInitiative(t, st, p.ID)
+			before := newMilestone(t, st, from.ID, 1)
+			noErr(t, "SetMilestoneInitiative", st.SetMilestoneInitiative(t.Context(), before.ID, to.ID))
+			got, err := st.GetMilestone(t.Context(), before.ID)
+			noErr(t, "GetMilestone", err)
+			want := before
+			want.InitiativeID = to.ID
+			sameValue(t, "milestone", got, want)
+
+			taken := milestoneValue(from.ID, 2)
+			taken.Slug = before.Slug
+			noErr(t, "CreateMilestone", st.CreateMilestone(t.Context(), &taken))
+			wantErr(t, "taken slug", st.SetMilestoneInitiative(t.Context(), taken.ID, to.ID), store.ErrConflict)
+			elsewhere := newInitiative(t, st, newProject(t, st).ID)
+			wantErr(t, "another project", st.SetMilestoneInitiative(t.Context(), before.ID, elsewhere.ID), domain.ErrInvalid)
+			wantErr(t, "missing initiative", st.SetMilestoneInitiative(t.Context(), before.ID, 987654), store.ErrNotFound)
+			wantErr(t, "missing milestone", st.SetMilestoneInitiative(t.Context(), 987654, to.ID), store.ErrNotFound)
+		},
+	},
 }

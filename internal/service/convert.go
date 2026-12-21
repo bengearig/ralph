@@ -55,27 +55,36 @@ func (s *Service) ConvertOneOff(ctx context.Context, taskID int64) (ConvertedOne
 			return err
 		}
 
-		plain := *tx
-		plain.implicitOK = false
-		if out.Initiative, err = plain.GetInitiative(ctx, i.ID); err != nil {
-			return err
-		}
-		if out.Milestone, err = plain.GetMilestone(ctx, m.ID); err != nil {
-			return err
-		}
-		if out.Task, err = plain.GetTask(ctx, t.ID); err != nil {
-			return err
-		}
-		if err := tx.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, out.Initiative, event.Change{}); err != nil {
-			return err
-		}
-		if err := tx.record(ctx, event.MilestoneCreated, domain.KindMilestone, m.ID, out.Milestone, event.Change{}); err != nil {
-			return err
-		}
-		return tx.record(ctx, event.TaskUpdated, domain.KindTask, t.ID, out.Task, event.Change{})
+		out, err = tx.recordConversion(ctx, i.ID, m.ID, t.ID)
+		return err
 	})
 	if err != nil {
 		return ConvertedOneOff{}, err
 	}
 	return out, nil
+}
+
+// recordConversion records the events of a one-off that has become ordinary:
+// its initiative and milestone created, its task updated.
+func (s *Service) recordConversion(ctx context.Context, initiativeID, milestoneID, taskID int64) (ConvertedOneOff, error) {
+	plain := *s
+	plain.implicitOK = false
+	var out ConvertedOneOff
+	var err error
+	if out.Initiative, err = plain.GetInitiative(ctx, initiativeID); err != nil {
+		return ConvertedOneOff{}, err
+	}
+	if out.Milestone, err = plain.GetMilestone(ctx, milestoneID); err != nil {
+		return ConvertedOneOff{}, err
+	}
+	if out.Task, err = plain.GetTask(ctx, taskID); err != nil {
+		return ConvertedOneOff{}, err
+	}
+	if err := s.record(ctx, event.InitiativeCreated, domain.KindInitiative, initiativeID, out.Initiative, event.Change{}); err != nil {
+		return ConvertedOneOff{}, err
+	}
+	if err := s.record(ctx, event.MilestoneCreated, domain.KindMilestone, milestoneID, out.Milestone, event.Change{}); err != nil {
+		return ConvertedOneOff{}, err
+	}
+	return out, s.record(ctx, event.TaskUpdated, domain.KindTask, taskID, out.Task, event.Change{})
 }

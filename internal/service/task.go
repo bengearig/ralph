@@ -47,11 +47,7 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 			return err
 		}
-		ms, mi, err := tx.ownMilestone(ctx, in.MilestoneID)
-		if err != nil {
-			return err
-		}
-		before, err := tx.derivedStatus(ctx, in.MilestoneID)
+		_, mi, err := tx.ownMilestone(ctx, in.MilestoneID)
 		if err != nil {
 			return err
 		}
@@ -71,23 +67,53 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 			Status:             domain.StatusProposed,
 			Position:           pos,
 		}
-		if err := tx.store.CreateTask(ctx, &t); err != nil {
-			return err
-		}
-		it := taskItem(t, ms.InitiativeID)
-		if err := tx.chunk(ctx, it); err != nil {
-			return err
-		}
-		view = taskView(t, nil, false, mi.Implicit)
-		if view.Source, err = tx.oneOffSource(ctx, t, mi.Implicit); err != nil {
-			return err
-		}
-		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
-			return err
-		}
-		return tx.recordMilestoneStatus(ctx, in.MilestoneID, before)
+		view, err = tx.insertTask(ctx, &t, mi)
+		return err
 	})
 	return view, err
+}
+
+// insertTask stores t under its milestone of parent, then indexes and records
+// it. It must run in a transaction.
+func (s *Service) insertTask(ctx context.Context, t *domain.Task, parent domain.Initiative) (TaskView, error) {
+	before, err := s.derivedStatus(ctx, t.MilestoneID)
+	if err != nil {
+		return TaskView{}, err
+	}
+	if err := s.store.CreateTask(ctx, t); err != nil {
+		return TaskView{}, err
+	}
+	if err := s.chunk(ctx, taskItem(*t, parent.ID)); err != nil {
+		return TaskView{}, err
+	}
+	view := taskView(*t, nil, !parent.ArchivedAt.IsZero(), parent.Implicit)
+	if view.Source, err = s.oneOffSource(ctx, *t, parent.Implicit); err != nil {
+		return TaskView{}, err
+	}
+	if err := s.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
+		return TaskView{}, err
+	}
+	return view, s.recordMilestoneStatus(ctx, t.MilestoneID, before)
+}
+
+// recordTaskUpdated records task.updated with the task of parent as given.
+func (s *Service) recordTaskUpdated(ctx context.Context, t domain.Task, parent domain.Initiative, previousTitle string) (TaskView, error) {
+	view := taskView(t, nil, !parent.ArchivedAt.IsZero(), parent.Implicit)
+	var err error
+	if view.Source, err = s.oneOffSource(ctx, t, parent.Implicit); err != nil {
+		return TaskView{}, err
+	}
+	return view, s.record(ctx, event.TaskUpdated, domain.KindTask, t.ID, view, renamed(previousTitle, t.Title))
+}
+
+// recordTaskStatus records task.status_changed with the task as stored.
+func (s *Service) recordTaskStatus(ctx context.Context, id int64, from, to domain.Status) (TaskView, error) {
+	view, err := s.GetTask(ctx, id)
+	if err != nil {
+		return TaskView{}, err
+	}
+	change := event.Change{From: string(from), To: string(to)}
+	return view, s.record(ctx, event.TaskStatusChanged, domain.KindTask, id, view, change)
 }
 
 // OneOffInput is the input of CreateOneOff. A description and acceptance
@@ -133,19 +159,11 @@ func (s *Service) createOneOff(ctx context.Context, t domain.Task, src *domain.I
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
 		i := domain.Initiative{ProjectID: tx.projectID, Title: t.Title, Brief: t.Description, Implicit: true}
-		err := createWithSlug("", t.Title, "initiative", func(slug string) error {
-			i.Slug = slug
-			return tx.store.CreateInitiative(ctx, &i)
-		})
-		if err != nil {
+		if err := tx.insertInitiative(ctx, &i, ""); err != nil {
 			return err
 		}
 		m := domain.Milestone{InitiativeID: i.ID, Title: t.Title, Position: 1}
-		err = createWithSlug("", t.Title, "milestone", func(slug string) error {
-			m.Slug = slug
-			return tx.store.CreateMilestone(ctx, &m)
-		})
-		if err != nil {
+		if err := tx.insertMilestone(ctx, &m, "", true); err != nil {
 			return err
 		}
 		t.MilestoneID = m.ID
@@ -324,11 +342,7 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 		if err := tx.chunk(ctx, taskItem(t, m.InitiativeID)); err != nil {
 			return err
 		}
-		view = taskView(t, nil, false, i.Implicit)
-		if view.Source, err = tx.oneOffSource(ctx, t, i.Implicit); err != nil {
-			return err
-		}
-		if err := tx.record(ctx, event.TaskUpdated, domain.KindTask, id, view, renamed(previous, t.Title)); err != nil {
+		if view, err = tx.recordTaskUpdated(ctx, t, i, previous); err != nil {
 			return err
 		}
 		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
@@ -382,12 +396,7 @@ func (s *Service) SetTaskStatus(ctx context.Context, id int64, to domain.Status,
 				return err
 			}
 		}
-		view, err = tx.GetTask(ctx, id)
-		if err != nil {
-			return err
-		}
-		change := event.Change{From: string(from), To: string(to)}
-		if err := tx.record(ctx, event.TaskStatusChanged, domain.KindTask, id, view, change); err != nil {
+		if view, err = tx.recordTaskStatus(ctx, id, from, to); err != nil {
 			return err
 		}
 		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)

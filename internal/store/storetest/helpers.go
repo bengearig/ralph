@@ -12,6 +12,18 @@ import (
 
 var archivedAt = time.Date(2031, 2, 3, 4, 5, 6, 789012345, time.UTC)
 
+var givenTime = time.Date(2019, 3, 4, 5, 6, 7, 123456789, time.UTC)
+
+// checkGiven checks a create kept the identity and creation time it was given.
+func checkGiven(t *testing.T, stableID, wantStableID string, createdAt, updatedAt time.Time) {
+	t.Helper()
+	if stableID != wantStableID {
+		t.Fatalf("StableID = %q, want %q", stableID, wantStableID)
+	}
+	sameTime(t, "CreatedAt", createdAt, givenTime)
+	notBefore(t, "UpdatedAt", updatedAt, givenTime.Add(time.Hour))
+}
+
 var errSentinel = errors.New("storetest sentinel")
 
 func ptr(v int64) *int64 { return &v }

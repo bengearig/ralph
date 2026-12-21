@@ -41,12 +41,13 @@ func (s *Store) CreateTask(ctx context.Context, t *domain.Task) error {
 	}
 	what := fmt.Sprintf("creating task %q", t.Title)
 	now := s.now().UTC()
+	created := createdOr(t.CreatedAt, now)
 	res, err := s.q.ExecContext(ctx,
 		`INSERT INTO tasks (stable_id, milestone_id, title, description, acceptance_criteria, status, position,
 			failure_count, blocked_reason, commit_hash, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		sid, t.MilestoneID, t.Title, t.Description, t.AcceptanceCriteria, string(t.Status), t.Position,
-		t.FailureCount, t.BlockedReason, t.Commit, formatTime(now), formatTime(now))
+		t.FailureCount, t.BlockedReason, t.Commit, formatTime(created), formatTime(now))
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -54,7 +55,7 @@ func (s *Store) CreateTask(ctx context.Context, t *domain.Task) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	t.ID, t.StableID, t.CreatedAt, t.UpdatedAt = id, sid, now, now
+	t.ID, t.StableID, t.CreatedAt, t.UpdatedAt = id, sid, created, now
 	return nil
 }
 
@@ -150,6 +151,29 @@ func (s *Store) SetTaskCommit(ctx context.Context, id int64, hash string) error 
 	return affectedOne(res, what)
 }
 
+// SetTaskMilestone moves the task within its project.
+func (s *Store) SetTaskMilestone(ctx context.Context, id, milestoneID int64) error {
+	what := fmt.Sprintf("moving task %d", id)
+	const project = `SELECT i.project_id FROM milestones m JOIN initiatives i ON i.id = m.initiative_id WHERE m.id = `
+	return s.inTx(ctx, func(tx *Store) error {
+		var from, to int64
+		if err := tx.q.QueryRowContext(ctx, project+`(SELECT milestone_id FROM tasks WHERE id = ?)`, id).Scan(&from); err != nil {
+			return mapError(err, what, false)
+		}
+		if err := tx.q.QueryRowContext(ctx, project+`?`, milestoneID).Scan(&to); err != nil {
+			return mapError(err, what+": milestone", false)
+		}
+		if from != to {
+			return fmt.Errorf("%s: milestone %d belongs to another project: %w", what, milestoneID, domain.ErrInvalid)
+		}
+		res, err := tx.q.ExecContext(ctx, `UPDATE tasks SET milestone_id = ? WHERE id = ?`, milestoneID, id)
+		if err != nil {
+			return mapError(err, what, false)
+		}
+		return affectedOne(res, what)
+	})
+}
+
 // DeleteTask deletes the task; the schema cascades its notes.
 func (s *Store) DeleteTask(ctx context.Context, id int64) error {
 	what := fmt.Sprintf("deleting task %d", id)
@@ -186,10 +210,10 @@ func (s *Store) AddTaskNote(ctx context.Context, n *domain.TaskNote) error {
 		return err
 	}
 	what := fmt.Sprintf("adding note to task %d", n.TaskID)
-	now := s.now().UTC()
+	created := createdOr(n.CreatedAt, s.now())
 	res, err := s.q.ExecContext(ctx,
 		`INSERT INTO task_notes (stable_id, task_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?)`,
-		sid, n.TaskID, string(n.Kind), n.Body, formatTime(now))
+		sid, n.TaskID, string(n.Kind), n.Body, formatTime(created))
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -197,7 +221,7 @@ func (s *Store) AddTaskNote(ctx context.Context, n *domain.TaskNote) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	n.ID, n.StableID, n.CreatedAt = id, sid, now
+	n.ID, n.StableID, n.CreatedAt = id, sid, created
 	return nil
 }
 
@@ -226,6 +250,20 @@ func (s *Store) ListTaskNotes(ctx context.Context, taskID int64) ([]domain.TaskN
 		return nil, fmt.Errorf("listing notes of task %d: %w", taskID, err)
 	}
 	return out, nil
+}
+
+// UpdateTaskNote writes the task, kind and body.
+func (s *Store) UpdateTaskNote(ctx context.Context, n *domain.TaskNote) error {
+	if err := n.Validate(); err != nil {
+		return err
+	}
+	what := fmt.Sprintf("updating task note %d", n.ID)
+	res, err := s.q.ExecContext(ctx, `UPDATE task_notes SET task_id = ?, kind = ?, body = ? WHERE id = ?`,
+		n.TaskID, string(n.Kind), n.Body, n.ID)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
 }
 
 // DeleteTaskNote deletes the note.

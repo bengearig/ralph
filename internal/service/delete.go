@@ -316,7 +316,7 @@ func (s *Service) checkDelete(ctx context.Context, kind domain.Kind, id int64, f
 
 	if s.loopGuard != nil {
 		if err := s.loopGuard(ctx, "delete", what, milestone); err != nil {
-			return DeleteView{}, err
+			return DeleteView{}, guardRefusal{err}
 		}
 	}
 

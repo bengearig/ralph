@@ -156,7 +156,9 @@ type KeywordHit struct {
 // Store is the persistence port. Unless stated otherwise: a create validates
 // the entity first (a failure wraps domain.ErrInvalid and writes nothing), sets
 // ID, CreatedAt and UpdatedAt from the store clock in UTC, fills an empty
-// StableID, updates the struct passed in, returns ErrNotFound for a missing
+// StableID, updates the struct passed in (a create of an initiative,
+// milestone, task, note, document or initiative source keeps a non-zero
+// CreatedAt), returns ErrNotFound for a missing
 // parent and ErrConflict for a duplicate within a uniqueness scope; an update or
 // setter on a missing row returns ErrNotFound; every list filter needs a
 // non-zero ProjectID, else the error wraps domain.ErrInvalid. Times read back
@@ -205,6 +207,8 @@ type Store interface {
 	// ClearInitiativeImplicit clears the implicit marker. UpdatedAt is
 	// unchanged.
 	ClearInitiativeImplicit(ctx context.Context, id int64) error
+	// SetInitiativeImplicit sets the implicit marker. UpdatedAt is unchanged.
+	SetInitiativeImplicit(ctx context.Context, id int64) error
 	// DeleteInitiative deletes the initiative with its milestones, tasks, notes
 	// and initiative documents. A project-wide document whose origin is this
 	// initiative keeps existing with the origin cleared. Guards belong to the
@@ -233,6 +237,13 @@ type Store interface {
 	// branch. A milestone already merged keeps its first time. UpdatedAt is
 	// unchanged.
 	SetMilestoneMerged(ctx context.Context, id int64, at time.Time) error
+	// ReplaceMilestoneMerged writes the merge time whatever it was; a zero time
+	// clears it. UpdatedAt is unchanged.
+	ReplaceMilestoneMerged(ctx context.Context, id int64, at time.Time) error
+	// SetMilestoneInitiative moves the milestone to another initiative of the
+	// same project (another project's wraps domain.ErrInvalid). It returns
+	// ErrConflict when the slug is taken there. UpdatedAt is unchanged.
+	SetMilestoneInitiative(ctx context.Context, id, initiativeID int64) error
 	// DeleteMilestone deletes the milestone with its tasks, notes and
 	// dependency edges in both directions.
 	DeleteMilestone(ctx context.Context, id int64) error
@@ -262,6 +273,9 @@ type Store interface {
 	UpdateTask(ctx context.Context, t *domain.Task) error
 	// SetTaskCommit records the task's commit hash. UpdatedAt is unchanged.
 	SetTaskCommit(ctx context.Context, id int64, hash string) error
+	// SetTaskMilestone moves the task to another milestone of the same project
+	// (another project's wraps domain.ErrInvalid). UpdatedAt is unchanged.
+	SetTaskMilestone(ctx context.Context, id, milestoneID int64) error
 	// DeleteTask deletes the task with its notes.
 	DeleteTask(ctx context.Context, id int64) error
 	// AddTaskNote stores a note under its task.
@@ -270,6 +284,8 @@ type Store interface {
 	GetTaskNote(ctx context.Context, id int64) (domain.TaskNote, error)
 	// ListTaskNotes returns a task's notes in ascending ID order.
 	ListTaskNotes(ctx context.Context, taskID int64) ([]domain.TaskNote, error)
+	// UpdateTaskNote writes the task, kind and body.
+	UpdateTaskNote(ctx context.Context, n *domain.TaskNote) error
 	// DeleteTaskNote deletes the note.
 	DeleteTaskNote(ctx context.Context, id int64) error
 
@@ -293,6 +309,10 @@ type Store interface {
 	SetDocumentScope(ctx context.Context, id int64, initiativeID, originInitiativeID *int64, slug string) error
 	// DeleteDocument deletes the document.
 	DeleteDocument(ctx context.Context, id int64) error
+	// SetCreatedAt rewrites the creation time of an initiative, milestone, task,
+	// note or document. Another kind or a zero time wraps domain.ErrInvalid.
+	// UpdatedAt is unchanged.
+	SetCreatedAt(ctx context.Context, kind domain.Kind, id int64, at time.Time) error
 
 	// ReplaceChunks stores the chunks as the owner's complete set, in the given
 	// order. It sets each chunk's ID, Owner, Seq (its index) and InitiativeID. A
@@ -417,13 +437,16 @@ type Store interface {
 	// wrapping ErrNotFound when it has none.
 	GetInitiativeSource(ctx context.Context, initiativeID int64) (domain.InitiativeSource, error)
 	// CreateInitiativeSource links the initiative to its source issue and sets
-	// CreatedAt and UpdatedAt. It returns an error wrapping ErrConflict when
+	// CreatedAt, unless given, and UpdatedAt. It returns an error wrapping ErrConflict when
 	// the initiative has a source and ErrNotFound when it does not exist.
 	CreateInitiativeSource(ctx context.Context, src *domain.InitiativeSource) error
 	// UpdateInitiativeSource writes every field but the initiative and creation
 	// time and sets UpdatedAt. It returns an error wrapping ErrNotFound when
 	// the initiative has no source.
 	UpdateInitiativeSource(ctx context.Context, src *domain.InitiativeSource) error
+	// SetInitiativeSourceCreatedAt rewrites the link's creation time; a zero
+	// time wraps domain.ErrInvalid. UpdatedAt is unchanged.
+	SetInitiativeSourceCreatedAt(ctx context.Context, initiativeID int64, at time.Time) error
 	// ListInitiativeSources returns the links of the project's initiatives,
 	// archived ones included, in ascending initiative ID order.
 	ListInitiativeSources(ctx context.Context, projectID int64) ([]domain.InitiativeSource, error)

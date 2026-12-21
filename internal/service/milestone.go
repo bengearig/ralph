@@ -61,17 +61,8 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 			Description:  strings.TrimSpace(in.Description),
 			Position:     pos,
 		}
-		err = createWithSlug(in.Slug, m.Title, "milestone", func(slug string) error {
-			m.Slug = slug
-			return tx.store.CreateMilestone(ctx, &m)
-		})
-		if err != nil {
+		if err := tx.insertMilestone(ctx, &m, in.Slug, parent.Implicit); err != nil {
 			return err
-		}
-		if !parent.Implicit {
-			if err := tx.chunk(ctx, milestoneItem(m)); err != nil {
-				return err
-			}
 		}
 		if len(in.DependsOn) > 0 {
 			if err := tx.setDependencies(ctx, m.ID, in.DependsOn); err != nil {
@@ -85,6 +76,20 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 		return tx.record(ctx, event.MilestoneCreated, domain.KindMilestone, m.ID, view, event.Change{})
 	})
 	return view, err
+}
+
+// insertMilestone stores m under slug, or one derived from its title when
+// empty, and indexes it unless implicit. The caller records it once its
+// dependencies are set.
+func (s *Service) insertMilestone(ctx context.Context, m *domain.Milestone, slug string, implicit bool) error {
+	err := createWithSlug(slug, m.Title, "milestone", func(slug string) error {
+		m.Slug = slug
+		return s.store.CreateMilestone(ctx, m)
+	})
+	if err != nil || implicit {
+		return err
+	}
+	return s.chunk(ctx, milestoneItem(*m))
 }
 
 // GetMilestone returns the milestone, or store.ErrNotFound when it is not in

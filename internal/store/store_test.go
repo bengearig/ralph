@@ -55,6 +55,8 @@ func TestStoreMethodSet(t *testing.T) {
 		"CreateWebhook", "GetWebhookByName", "ListWebhooks", "SetWebhookActive", "DeleteWebhook",
 		"GetWebhookDelivery", "SaveWebhookDelivery", "ListWebhookDeliveries",
 		"GetCard", "SaveCard", "ListCards", "ListProjectCards", "DeleteCard", "ClaimCard",
+		"ReplaceMilestoneMerged", "SetCreatedAt", "SetInitiativeImplicit", "SetInitiativeSourceCreatedAt",
+		"SetMilestoneInitiative", "SetTaskMilestone", "UpdateTaskNote",
 		"ListSyncBase", "SaveSyncBase", "DeleteSyncBase", "GetInitiativeSource", "CreateInitiativeSource", "UpdateInitiativeSource", "ListInitiativeSources", "ListInitiativeSourcesByIssue",
 	}
 	sort.Strings(want)

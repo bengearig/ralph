@@ -192,4 +192,33 @@ var sourceCases = []Case{
 			wantIDs(t, "sources", sourceInitiativeIDs(got), []int64{kept.ID})
 		},
 	},
+	{
+		Name:   "create-keeps-a-given-creation-time",
+		Covers: []string{"CreateInitiativeSource", "GetInitiativeSource"},
+		Run: func(t *testing.T, st store.Store) {
+			i := newInitiative(t, st, newProject(t, st).ID)
+			src := newSource(t, st, i.ID, func(s *domain.InitiativeSource) { s.CreatedAt = givenTime })
+			got, err := st.GetInitiativeSource(t.Context(), i.ID)
+			noErr(t, "GetInitiativeSource", err)
+			sameValue(t, "source", got, src)
+			sameTime(t, "CreatedAt", got.CreatedAt, givenTime)
+			notBefore(t, "UpdatedAt", got.UpdatedAt, givenTime)
+		},
+	},
+	{
+		Name:   "set-created-at-changes-only-the-creation-time",
+		Covers: []string{"SetInitiativeSourceCreatedAt", "GetInitiativeSource"},
+		Run: func(t *testing.T, st store.Store) {
+			i := newInitiative(t, st, newProject(t, st).ID)
+			before := newSource(t, st, i.ID, nil)
+			noErr(t, "SetInitiativeSourceCreatedAt", st.SetInitiativeSourceCreatedAt(t.Context(), i.ID, givenTime))
+			got, err := st.GetInitiativeSource(t.Context(), i.ID)
+			noErr(t, "GetInitiativeSource", err)
+			want := before
+			want.CreatedAt = givenTime
+			sameValue(t, "source", got, want)
+			wantErr(t, "missing", st.SetInitiativeSourceCreatedAt(t.Context(), 987654, givenTime), store.ErrNotFound)
+			wantErr(t, "zero time", st.SetInitiativeSourceCreatedAt(t.Context(), i.ID, time.Time{}), domain.ErrInvalid)
+		},
+	},
 }
