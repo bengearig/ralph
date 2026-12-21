@@ -9,7 +9,7 @@ erDiagram
     %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
     %% An implicit initiative holds exactly one milestone, which holds exactly one task, and a milestone is implicit when its initiative is.
     %% A one-off task's source link belongs to its implicit initiative.
-    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links.
+    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links.
     PROJECT {
         int id PK
         string stable_id UK
@@ -152,7 +152,7 @@ erDiagram
         string content "canonical text of the resource file as last exported or imported"
         datetime synced_at
     }
-    %% ORIGIN_ID is set by import; a resource can have one row per other clone that knows it, and it is used to match commit trailers.
+    %% ORIGIN_ID is set by import; the pairs come from the other clones' ID files; a resource can have one row per other clone that knows it, and it is used to match commit trailers.
     %% ORIGIN_ID.entity_id points at the resource named by kind.
     ORIGIN_ID {
         string kind PK

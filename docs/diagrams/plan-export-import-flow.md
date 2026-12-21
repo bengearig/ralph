@@ -29,6 +29,7 @@ sequenceDiagram
             A->>F: Write one file per resource named by stable ID
             A->>F: Remove the files of deleted resources
             A->>S: Record each file's text in plan_sync_base
+            Note over A,F: Export also writes this clone's own ID file under .ralph/plan/ids/ and never touches another clone's. An ID file is not subject to the unimported-change check
         end
         A-->>C: Files added, changed, and removed
         C-->>P: Print the report (with --dry-run only the report is printed)
@@ -51,7 +52,7 @@ sequenceDiagram
         else Changed on one side only
             Note over A: Take that side
         else Added on one side
-            Note over A,S: Add it with a local display ID, and record the origin IDs and the store identifier in origin_ids
+            Note over A,S: Add it with a local display ID, and record the other clones' display IDs in origin_ids, read by the services from every clone's ID file under .ralph/plan/ids/
         else Deleted in the files and the local copy equals the base
             Note over A: Delete it through the service guards
         else Changed on both sides to different values, or deleted against a local edit, or a delete is refused
