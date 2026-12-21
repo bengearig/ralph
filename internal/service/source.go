@@ -248,7 +248,9 @@ func (s *Service) RefreshSource(ctx context.Context, initiativeID int64, tracker
 // keeps the previous brief in a brief document (none when it is empty), sets
 // the brief to the issue's text, records the new hash and revision and clears
 // the drift flag. An error reading the issue changes nothing; an archived
-// initiative is an error wrapping ErrArchived.
+// initiative is an error wrapping ErrArchived. For a one-off's hidden
+// initiative the previous description is kept as a note on the task, and the
+// task's description and the brief are set to the text; no document is made.
 func (s *Service) RefreshSourceKeepingBrief(ctx context.Context, initiativeID int64, tracker issuetracker.Tracker, now time.Time) (RefreshResult, error) {
 	_, issue, err := s.readSourceIssue(ctx, initiativeID, tracker)
 	if err != nil {
@@ -269,7 +271,11 @@ func (s *Service) RefreshSourceKeepingBrief(ctx context.Context, initiativeID in
 		if err != nil {
 			return err
 		}
-		if i.Brief != "" {
+		if i.Implicit {
+			if err := tx.replaceOneOffDescription(ctx, i, src, text, now); err != nil {
+				return err
+			}
+		} else if i.Brief != "" {
 			doc, err := tx.CreateDocument(ctx, DocumentInput{
 				InitiativeID: initiativeID,
 				Kind:         domain.DocBrief,
@@ -298,6 +304,38 @@ func (s *Service) RefreshSourceKeepingBrief(ctx context.Context, initiativeID in
 		return RefreshResult{}, err
 	}
 	return res, nil
+}
+
+// replaceOneOffDescription keeps the one-off task's description as a note and
+// sets it to text. The task is written directly because UpdateTask refuses a
+// DONE one. It must run in a transaction.
+func (s *Service) replaceOneOffDescription(ctx context.Context, hidden domain.Initiative, src domain.InitiativeSource, text string, now time.Time) error {
+	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, InitiativeID: hidden.ID, Implicit: store.ImplicitOnly})
+	if err != nil {
+		return err
+	}
+	if len(tasks) != 1 {
+		return fmt.Errorf("%s has %d tasks, want 1 one-off task", domain.FormatID(domain.KindInitiative, hidden.ID), len(tasks))
+	}
+	t := tasks[0]
+	if t.Description != "" {
+		body := fmt.Sprintf("Description before refresh from %s (%s):\n%s", src.Ref(), now.Format(time.DateOnly), t.Description)
+		if _, err := s.AddTaskNote(ctx, t.ID, domain.NoteGeneral, body); err != nil {
+			return err
+		}
+	}
+	t.Description = text
+	if err := s.store.UpdateTask(ctx, &t); err != nil {
+		return err
+	}
+	if err := s.chunk(ctx, taskItem(t, hidden.ID)); err != nil {
+		return err
+	}
+	view := taskView(t, nil, false, true)
+	if view.Source, err = s.oneOffSource(ctx, t, true); err != nil {
+		return err
+	}
+	return s.record(ctx, event.TaskUpdated, domain.KindTask, t.ID, view, event.Change{})
 }
 
 // sourceViews returns the source views of the project's initiatives by

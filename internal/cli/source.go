@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -95,14 +96,17 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 
 func (b *builder) sourceRefreshCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "refresh I-n",
-		Short: "Replace the brief with the source issue's current text",
+		Use:   "refresh <I-n|T-n>",
+		Short: "Replace the brief or description with the source issue's current text",
 		Long: "Replace the initiative's brief with the issue's current text, keep the previous brief as a brief document on the initiative, " +
-			"record the new text as reviewed and clear the drift flag. The previous brief is kept, so nothing is asked.",
+			"record the new text as reviewed and clear the drift flag. The previous brief is kept, so nothing is asked.\n\n" +
+			"For a one-off task the task's description is replaced instead and the previous description is kept as a note; " +
+			"its acceptance criteria are not changed.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				id, err := parseID(domain.KindInitiative, args[0])
+				svc := a.svc.WithImplicit()
+				target, err := a.svc.ResolveSource(ctx, args[0])
 				if err != nil {
 					return err
 				}
@@ -110,9 +114,12 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				res, err := a.svc.RefreshSourceKeepingBrief(ctx, id, tracker, b.now())
+				res, err := svc.RefreshSourceKeepingBrief(ctx, target.InitiativeID, tracker, b.now())
 				if err != nil {
-					return err
+					return targetError(target, err)
+				}
+				if target.TaskID != 0 {
+					return a.printOneOffRefresh(ctx, target, res)
 				}
 				if a.json {
 					return writeJSON(a.rt.Out, struct {
@@ -120,17 +127,41 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 						PreviousBrief string `json:"previous_brief,omitempty"`
 					}{res.Source, res.PreviousBrief})
 				}
-				name := domain.FormatID(domain.KindInitiative, id)
 				kept := "; the previous brief was empty, so none is kept"
 				if res.PreviousBrief != "" {
 					kept = "; the previous brief is kept as " + res.PreviousBrief
 				}
 				_, err = fmt.Fprintf(a.rt.Out, "%s %s/%s#%d: brief replaced with the issue's current text%s\n",
-					name, res.Source.Namespace, res.Source.Repository, res.Source.Number, kept)
+					target.Display, res.Source.Namespace, res.Source.Repository, res.Source.Number, kept)
 				return err
 			})
 		},
 	}
+}
+
+func (a *app) printOneOffRefresh(ctx context.Context, target service.SourceTarget, res service.RefreshResult) error {
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			Task string `json:"task"`
+			service.SourceView
+		}{target.Display, res.Source})
+	}
+	v := res.Source
+	_, err := fmt.Fprintf(a.rt.Out, "%s %s/%s#%d: description replaced with the issue's current text; the previous description is kept as a note\n",
+		target.Display, v.Namespace, v.Repository, v.Number)
+	if err != nil {
+		return err
+	}
+	task, err := a.svc.WithImplicit().GetTask(ctx, target.TaskID)
+	if err != nil {
+		return err
+	}
+	if task.Status == string(domain.StatusProposed) {
+		return nil
+	}
+	_, err = fmt.Fprintf(a.rt.Out, "its acceptance criteria were not changed; if they no longer fit, move it back to PROPOSED and run /%s:articulate %s\n",
+		names.CommandNamespace, target.Display)
+	return err
 }
 
 // targetError names a one-off by its task ID in place of the hidden
