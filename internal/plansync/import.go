@@ -396,6 +396,9 @@ func (m *merging) detail(p *proposal, waiting int) string {
 			parts = append(parts, fmt.Sprintf("bind the repository %q to this project, then import again", r.Repository))
 		}
 	}
+	if p.incompleteTheirs {
+		parts = append(parts, "the incoming task has no description or acceptance criteria, so fix the plan file or take ours")
+	}
 	if waiting > 0 {
 		parts = append(parts, fmt.Sprintf("changes that depend on this wait for it (%d)", waiting))
 	}

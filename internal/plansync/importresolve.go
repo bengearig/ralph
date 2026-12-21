@@ -39,6 +39,9 @@ type proposal struct {
 	// theirs was to be taken.
 	cycle  []string
 	forced bool
+	// incompleteTheirs is set when theirs was to be taken of a task, and the
+	// incoming one lacks text its status needs.
+	incompleteTheirs bool
 }
 
 type merging struct {
@@ -156,8 +159,52 @@ func (m *merging) propose(p *proposal) {
 		p.action = service.PlanDelete
 	}
 	p.reason, p.clashes = ConflictReason(res.Reason), fieldConflicts(res.Conflicts)
+	holdIncomplete(p)
 	if (p.action != "" || p.reason != "") && m.unbound(p) {
 		m.holdUnbound(p)
+	}
+}
+
+// incompleteHeld lists the task fields that keep their local values together.
+var incompleteHeld = []string{"status", "description", "acceptance_criteria", "blocked_reason", "failure_count"}
+
+// leavesIncomplete reports whether changing local to next leaves a task without
+// text its status needs, unless it already is and loses none.
+func leavesIncomplete(local, next planfile.Task) bool {
+	incomplete := func(t planfile.Task) bool {
+		needsText := t.Status == domain.StatusTodo || t.Status == domain.StatusInProgress || t.Status == domain.StatusBlocked
+		return needsText && (t.Description == "" || t.AcceptanceCriteria == "")
+	}
+	return incomplete(next) && (!incomplete(local) ||
+		next.Description == "" && local.Description != "" ||
+		next.AcceptanceCriteria == "" && local.AcceptanceCriteria != "")
+}
+
+// holdIncomplete leaves the status and text of a task out of an update that
+// would leave it incomplete, and makes that the task's conflict.
+func holdIncomplete(p *proposal) {
+	local, isTask := p.local.(planfile.Task)
+	record, _ := p.record.(planfile.Task)
+	if !isTask || p.action != service.PlanUpdate || !leavesIncomplete(local, record) {
+		return
+	}
+
+	var clashes []FieldConflict
+	incoming := planfile.Fields(p.incoming)
+	for i, f := range planfile.Fields(local) {
+		differs := f != incoming[i] && slices.Contains(incompleteHeld, f.Name)
+		if differs || slices.ContainsFunc(p.clashes, func(c FieldConflict) bool { return c.Field == f.Name }) {
+			clashes = append(clashes, FieldConflict{Field: f.Name, Local: f.Value, Incoming: incoming[i].Value})
+		}
+	}
+	p.reason, p.clashes = ConflictIncompleteTask, clashes
+
+	record.Status, record.Description, record.AcceptanceCriteria = local.Status, local.Description, local.AcceptanceCriteria
+	record.BlockedReason, record.FailureCount = local.BlockedReason, local.FailureCount
+	p.record = record
+	p.fields = slices.DeleteFunc(slices.Clone(p.fields), func(f string) bool { return slices.Contains(incompleteHeld, f) })
+	if len(p.fields) == 0 {
+		p.action = ""
 	}
 }
 
@@ -303,8 +350,16 @@ func holdDependencies(p *proposal) {
 
 // settle takes one side of a conflict.
 func (m *merging) settle(p *proposal, side string) {
-	if side == TakeTheirs && p.reason == ConflictUnboundRepository {
-		return
+	if side == TakeTheirs {
+		if p.reason == ConflictUnboundRepository {
+			return
+		}
+		local, here := p.local.(planfile.Task)
+		incoming, there := p.incoming.(planfile.Task)
+		if here && there && leavesIncomplete(local, incoming) {
+			p.incompleteTheirs = true
+			return
+		}
 	}
 	p.taken, p.reason, p.clashes = side, "", nil
 	switch {

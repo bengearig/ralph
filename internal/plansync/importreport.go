@@ -35,6 +35,7 @@ const (
 	ConflictUnboundRepository       ConflictReason = "unbound_repository"
 	ConflictNoteChanged             ConflictReason = "note_changed"
 	ConflictDependencyCycle         ConflictReason = "dependency_cycle"
+	ConflictIncompleteTask          ConflictReason = "incomplete_task"
 )
 
 var conflictPhrases = map[ConflictReason]string{
@@ -45,6 +46,7 @@ var conflictPhrases = map[ConflictReason]string{
 	ConflictUnboundRepository:       "its repository is not bound to this project",
 	ConflictNoteChanged:             "a note was edited, and notes can only be added",
 	ConflictDependencyCycle:         "it would make a dependency cycle",
+	ConflictIncompleteTask:          "would leave the task without a description or acceptance criteria",
 }
 
 const maxConflictValueRunes = 200

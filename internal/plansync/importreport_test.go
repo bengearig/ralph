@@ -130,6 +130,20 @@ func TestRenderImportDependencyCycle(t *testing.T) {
 	golden(t, "import-dependency-cycle", got)
 }
 
+func TestRenderImportIncompleteTask(t *testing.T) {
+	t.Parallel()
+	got := render(t, ImportReport{Conflicts: []Conflict{
+		{Kind: planfile.KindTask, Key: "a", Ref: "T-7", Title: "Merge", Reason: ConflictIncompleteTask, Fields: []FieldConflict{
+			{Field: "status", Local: "TODO", Incoming: "PROPOSED"},
+			{Field: "description", Local: "Do it", Incoming: ""},
+		}},
+		{Kind: planfile.KindTask, Key: "b", Ref: "T-8", Title: "Report", Reason: ConflictIncompleteTask,
+			Detail: "the incoming task has no description or acceptance criteria, so fix the plan file or take ours",
+			Fields: []FieldConflict{{Field: "acceptance_criteria", Local: "Tests pass", Incoming: ""}}},
+	}})
+	golden(t, "import-incomplete-task", got)
+}
+
 // oneOffReport changes and conflicts a one-off's hidden parents, and their
 // source, along with its task and, for another one-off, without it.
 func oneOffReport() ImportReport {

@@ -942,6 +942,305 @@ func TestImportCycleThroughKeptMilestone(t *testing.T) {
 	}
 }
 
+// emptied returns a pair where this side moved task B to TODO, and the other
+// emptied its description and renamed it.
+func emptied(t *testing.T) (*pair, string) {
+	t.Helper()
+	p := newPair(t)
+	id := p.there.taskB
+	must(p.svc.SetTaskStatus(t.Context(), id, domain.StatusTodo, ""))
+	describe(t, p.there.svc, id, "")
+	rename(t, p.there.svc, id, "Theirs")
+	p.publish(t)
+	return p, "task/" + p.there.stable(t, domain.KindTask, id)
+}
+
+func incompleteTask(id int64) string {
+	return "task " + ref(domain.KindTask, id) + " incomplete_task"
+}
+
+const theirsIncomplete = "the incoming task has no description or acceptance criteria, so fix the plan file or take ours"
+
+func (p *pair) wantTask(t *testing.T, id int64, title string, status domain.Status, description, criteria string) {
+	t.Helper()
+	got := p.task(t, id)
+	if got.Title != title || got.Status != status || got.Description != description || got.AcceptanceCriteria != criteria {
+		t.Errorf("task = %+v, want %q %s %q %q", got, title, status, description, criteria)
+	}
+}
+
+func wantFields(t *testing.T, r ImportReport, want ...FieldConflict) {
+	t.Helper()
+	if len(r.Conflicts) != 1 || !slices.Equal(r.Conflicts[0].Fields, want) {
+		t.Errorf("conflicts = %+v, want the fields %+v", r.Conflicts, want)
+	}
+}
+
+func TestImportIncompleteTaskEmptiedThere(t *testing.T) {
+	t.Parallel()
+	p, key := emptied(t)
+	id := p.there.taskB
+	base := p.base(t)[key]
+
+	for range 2 {
+		r := p.pull(t, ImportOptions{})
+		wantConflicts(t, r, incompleteTask(id))
+		wantFields(t, r,
+			FieldConflict{Field: "status", Local: "TODO", Incoming: "PROPOSED"},
+			FieldConflict{Field: "description", Local: "Do Task B"})
+		p.wantTask(t, id, "Theirs", domain.StatusTodo, "Do Task B", "Done Task B")
+		if p.base(t)[key] != base {
+			t.Error("the base of the held back task advanced")
+		}
+	}
+}
+
+func TestImportIncompleteTaskStatusThere(t *testing.T) {
+	t.Parallel()
+
+	t.Run("todo", func(t *testing.T) {
+		t.Parallel()
+		p := newPair(t)
+		id := p.there.taskB
+		describe(t, p.svc, id, "")
+		must(p.there.svc.SetTaskStatus(t.Context(), id, domain.StatusTodo, ""))
+		p.publish(t)
+		events := p.events(t)
+
+		r := p.pull(t, ImportOptions{})
+		wantConflicts(t, r, incompleteTask(id))
+		wantFields(t, r,
+			FieldConflict{Field: "status", Local: "PROPOSED", Incoming: "TODO"},
+			FieldConflict{Field: "description", Incoming: "Do Task B"})
+		p.wantTask(t, id, "Task B", domain.StatusProposed, "", "Done Task B")
+		if len(r.Changes) != 0 || !slices.Equal(events, p.events(t)) {
+			t.Errorf("something was written: %+v", r.Changes)
+		}
+	})
+
+	t.Run("blocked", func(t *testing.T) {
+		t.Parallel()
+		p := newPair(t)
+		id := p.there.taskB
+		editRecord(t, p.dir, taskPath(p.there, t, id), planfile.KindTask, func(v *planfile.Task) {
+			v.Status, v.BlockedReason, v.FailureCount, v.AcceptanceCriteria = domain.StatusBlocked, "stuck", 2, ""
+			v.Position = 7
+		})
+
+		r := p.pull(t, ImportOptions{})
+		wantConflicts(t, r, incompleteTask(id))
+		wantFields(t, r,
+			FieldConflict{Field: "status", Local: "PROPOSED", Incoming: "BLOCKED"},
+			FieldConflict{Field: "failure_count", Local: "0", Incoming: "2"},
+			FieldConflict{Field: "blocked_reason", Incoming: "stuck"},
+			FieldConflict{Field: "acceptance_criteria", Local: "Done Task B"})
+		p.wantTask(t, id, "Task B", domain.StatusProposed, "Do Task B", "Done Task B")
+		if got := p.task(t, id); got.BlockedReason != "" || got.FailureCount != 0 || got.Position != 7 {
+			t.Errorf("task = %+v", got)
+		}
+		if len(r.Changes) != 1 || !slices.Equal(r.Changes[0].Fields, []string{"position"}) {
+			t.Errorf("changes = %+v", r.Changes)
+		}
+	})
+}
+
+func TestImportIncompleteTaskTakeOurs(t *testing.T) {
+	t.Parallel()
+	for name, opts := range map[string]func(string) ImportOptions{
+		"by ID": func(id string) ImportOptions { return ImportOptions{TakeOurs: []string{id}} },
+		"all":   func(string) ImportOptions { return ImportOptions{All: TakeOurs} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, key := emptied(t)
+			id := p.there.taskB
+			path := taskPath(p.there, t, id)
+			incoming := readFile(t, p.dir, path)
+
+			wantConflicts(t, p.pull(t, opts(ref(domain.KindTask, id))))
+			p.wantTask(t, id, "Theirs", domain.StatusTodo, "Do Task B", "Done Task B")
+			if p.base(t)[key] != incoming {
+				t.Error("the base is not the incoming text")
+			}
+			if s := p.status(t); s.ToExport != 1 || s.ToImport != 0 || s.Diverged != 0 {
+				t.Errorf("status = %+v", s)
+			}
+			p.publishHere(t)
+			got := must(planfile.Decode(planfile.KindTask, []byte(readFile(t, p.dir, path)))).(planfile.Task)
+			if got.Status != domain.StatusTodo || got.Description != "Do Task B" || got.Title != "Theirs" {
+				t.Errorf("exported = %+v", got)
+			}
+			wantClean(t, p.pull(t, ImportOptions{}))
+		})
+	}
+}
+
+func TestImportIncompleteTaskTakeTheirs(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	ctx := t.Context()
+	id := p.there.taskB
+	describe(t, p.svc, id, "")
+	description, criteria := "Theirs", "Their criteria"
+	must(p.there.svc.UpdateTask(ctx, id, service.TaskPatch{Description: &description, AcceptanceCriteria: &criteria}))
+	must(p.there.svc.SetTaskStatus(ctx, id, domain.StatusTodo, ""))
+	p.publish(t)
+
+	wantConflicts(t, p.pull(t, ImportOptions{}), incompleteTask(id))
+	p.wantTask(t, id, "Task B", domain.StatusProposed, "", "Done Task B")
+
+	wantConflicts(t, p.pull(t, ImportOptions{TakeTheirs: []string{ref(domain.KindTask, id)}}))
+	p.wantTask(t, id, "Task B", domain.StatusTodo, description, criteria)
+	if !p.status(t).InSync {
+		t.Errorf("status = %+v", p.status(t))
+	}
+	wantClean(t, p.pull(t, ImportOptions{}))
+}
+
+func TestImportIncompleteTaskTakeTheirsIncomingIncomplete(t *testing.T) {
+	t.Parallel()
+
+	t.Run("held back", func(t *testing.T) {
+		t.Parallel()
+		p := newPair(t)
+		id := p.there.taskB
+		key := "task/" + p.there.stable(t, domain.KindTask, id)
+		editRecord(t, p.dir, taskPath(p.there, t, id), planfile.KindTask, func(v *planfile.Task) {
+			v.Status, v.Description = domain.StatusTodo, ""
+		})
+		base := p.base(t)[key]
+
+		for _, opts := range []ImportOptions{{TakeTheirs: []string{ref(domain.KindTask, id)}}, {All: TakeTheirs}} {
+			r := p.pull(t, opts)
+			wantConflicts(t, r, incompleteTask(id))
+			if len(r.Conflicts) == 1 && r.Conflicts[0].Detail != theirsIncomplete {
+				t.Errorf("detail = %q", r.Conflicts[0].Detail)
+			}
+			p.wantTask(t, id, "Task B", domain.StatusProposed, "Do Task B", "Done Task B")
+			if p.base(t)[key] != base {
+				t.Error("the base advanced")
+			}
+		}
+	})
+
+	// The merge keeps the local description, so only theirs would lose it.
+	t.Run("field conflict", func(t *testing.T) {
+		t.Parallel()
+		p := newPair(t)
+		id := p.there.taskB
+		must(p.svc.SetTaskStatus(t.Context(), id, domain.StatusTodo, ""))
+		describe(t, p.svc, id, "Ours")
+		editRecord(t, p.dir, taskPath(p.there, t, id), planfile.KindTask, func(v *planfile.Task) {
+			v.Status, v.Description = domain.StatusTodo, ""
+		})
+
+		r := p.pull(t, ImportOptions{All: TakeTheirs})
+		wantConflicts(t, r, "task "+ref(domain.KindTask, id)+" both_changed")
+		if len(r.Conflicts) == 1 && r.Conflicts[0].Detail != theirsIncomplete {
+			t.Errorf("detail = %q", r.Conflicts[0].Detail)
+		}
+		p.wantTask(t, id, "Task B", domain.StatusTodo, "Ours", "Done Task B")
+	})
+}
+
+func TestImportIncompleteTaskWithClash(t *testing.T) {
+	t.Parallel()
+	p, _ := emptied(t)
+	id := p.there.taskB
+	rename(t, p.svc, id, "Ours")
+
+	r := p.pull(t, ImportOptions{})
+	wantConflicts(t, r, incompleteTask(id))
+	wantFields(t, r,
+		FieldConflict{Field: "title", Local: "Ours", Incoming: "Theirs"},
+		FieldConflict{Field: "status", Local: "TODO", Incoming: "PROPOSED"},
+		FieldConflict{Field: "description", Local: "Do Task B"})
+	p.wantTask(t, id, "Ours", domain.StatusTodo, "Do Task B", "Done Task B")
+}
+
+func TestImportAlreadyIncompleteTaskStillUpdates(t *testing.T) {
+	t.Parallel()
+	// The service refuses to make such a task, so both stores are written directly.
+	setup := func(t *testing.T) (*pair, int64) {
+		t.Helper()
+		p := newPair(t)
+		id := p.there.taskB
+		for _, st := range []store.Store{p.here.st, p.there.st} {
+			task := must(st.GetTask(t.Context(), id))
+			task.Status, task.Description = domain.StatusTodo, ""
+			ok(t, st.UpdateTask(t.Context(), &task))
+		}
+		p.publish(t)
+		wantClean(t, p.pull(t, ImportOptions{}))
+		return p, id
+	}
+
+	t.Run("applied", func(t *testing.T) {
+		t.Parallel()
+		p, id := setup(t)
+		editRecord(t, p.dir, taskPath(p.there, t, id), planfile.KindTask, func(v *planfile.Task) {
+			v.Title, v.Status = "Theirs", domain.StatusInProgress
+		})
+
+		wantConflicts(t, p.pull(t, ImportOptions{}))
+		p.wantTask(t, id, "Theirs", domain.StatusInProgress, "", "Done Task B")
+	})
+
+	t.Run("losing more text is held back", func(t *testing.T) {
+		t.Parallel()
+		p, id := setup(t)
+		editRecord(t, p.dir, taskPath(p.there, t, id), planfile.KindTask, func(v *planfile.Task) { v.AcceptanceCriteria = "" })
+
+		wantConflicts(t, p.pull(t, ImportOptions{}), incompleteTask(id))
+		p.wantTask(t, id, "Task B", domain.StatusTodo, "", "Done Task B")
+	})
+}
+
+func TestImportIncompleteOneOffTask(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	id := p.there.oneOff
+	milestone := must(p.here.st.GetMilestone(t.Context(), p.task(t, id).MilestoneID))
+	hidden := regexp.MustCompile(`\b(` + ref(domain.KindMilestone, milestone.ID) + `|` + ref(domain.KindInitiative, milestone.InitiativeID) + `)\b`)
+	editRecord(t, p.dir, taskPath(p.there, t, id), planfile.KindTask, func(v *planfile.Task) {
+		v.Status, v.Description = domain.StatusInProgress, ""
+	})
+
+	r := p.pull(t, ImportOptions{})
+	wantConflicts(t, r, incompleteTask(id))
+	out := render(t, r) + NextSteps(r) + string(must(json.Marshal(r)))
+	if hidden.MatchString(out) || !strings.Contains(out, "--take theirs|ours "+ref(domain.KindTask, id)) {
+		t.Errorf("output:\n%s", out)
+	}
+	wantConflicts(t, p.pull(t, ImportOptions{TakeOurs: []string{ref(domain.KindTask, id)}}))
+	if got := p.task(t, id).Description; got != "Quick" {
+		t.Errorf("description = %q", got)
+	}
+}
+
+func TestImportIncompleteTaskDryRun(t *testing.T) {
+	t.Parallel()
+	p, _ := emptied(t)
+	id := p.there.taskB
+	base, events := p.base(t), p.events(t)
+
+	for _, opts := range []ImportOptions{{DryRun: true}, {DryRun: true, All: TakeOurs}} {
+		r := p.pull(t, opts)
+		if opts.All == "" {
+			wantConflicts(t, r, incompleteTask(id))
+		} else {
+			wantConflicts(t, r)
+		}
+		if _, u, _, _ := r.Counts(); u != 1 {
+			t.Errorf("report = %+v", r)
+		}
+	}
+	p.wantTask(t, id, "Task B", domain.StatusTodo, "Do Task B", "Done Task B")
+	if !mapsEqual(base, p.base(t)) || !slices.Equal(events, p.events(t)) {
+		t.Error("the dry run wrote")
+	}
+}
+
 // pullThere imports into the store that wrote the plan first.
 func (p *pair) pullThere(t *testing.T) ImportReport {
 	t.Helper()
