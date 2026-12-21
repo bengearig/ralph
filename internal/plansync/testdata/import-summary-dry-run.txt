@@ -1,0 +1,5 @@
+would import from .ralph/plan: 1 added, 1 updated, 1 deleted, 1 unchanged, 1 conflict
++ task Added
+~ task T-1 Updated
+- task T-2 Deleted
+! task T-3 Clash (the delete was refused)

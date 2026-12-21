@@ -1,0 +1,10 @@
+imported from .ralph/plan: 2 added, 3 updated, 1 deleted, 0 unchanged, 0 conflicts
++ milestone M-4 Export
++ task Write the report
+~ task T-9 Two\nlines: title
+  a note\nabout it
+~ task T-12 Merge the plan: status, position
+- document D-9 Old notes
+~ source
+the slug export was taken; loaded as export-2
+second

@@ -1,0 +1,5 @@
+imported from .ralph/plan: 2 added, 0 updated, 0 deleted, 14 unchanged, 2 conflicts
++ task New 1
++ task New 2
+! task T-1 Clash (changed on both sides)
+! task T-2 Clash (changed on both sides)
