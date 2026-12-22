@@ -307,6 +307,57 @@ func TestLoopInitiativeEndToEnd(t *testing.T) {
 	}
 }
 
+func TestLoopInitiativeMergeEndToEnd(t *testing.T) {
+	t.Parallel()
+	p := newE2EProject(t)
+	p.ralph(0, "initiative", "create", "Plan")
+	p.ralph(0, "milestone", "create", "I-1", "One")
+	p.ralph(0, "milestone", "create", "I-1", "Two", "--depends-on", "M-1")
+	p.addTask("M-1", "first")
+	p.addTask("M-2", "second")
+	for _, id := range []string{"T-1", "T-2"} {
+		p.ralph(0, "task", "status", id, "TODO")
+	}
+	main := p.git(p.dir, "rev-parse", "main")
+	const branch = "ralph/initiative/plan"
+
+	dry := p.ralph(0, "loop", "--initiative", "I-1", "--merge", "--dry-run")
+	if !strings.Contains(dry, "next: run M-1\n") || p.git(p.dir, "branch", "--list", branch) != "" {
+		t.Fatalf("dry run:\n%s", dry)
+	}
+
+	var doc struct {
+		InitiativeBranch string `json:"initiative_branch"`
+		Result           string `json:"result"`
+		Steps            []struct {
+			Action    string `json:"action"`
+			Milestone string `json:"milestone"`
+		} `json:"steps"`
+	}
+	out := p.ralph(0, "loop", "--initiative", "I-1", "--merge", "--json")
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("JSON %q: %v", out, err)
+	}
+	if doc.Result != "complete" || doc.InitiativeBranch != branch || len(doc.Steps) != 4 {
+		t.Errorf("document = %+v", doc)
+	}
+	done := p.ralph(0, "loop", "--initiative", "I-1", "--merge")
+	want := "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch " + branch + "\n"
+	if done != want {
+		t.Errorf("rerun = %q, want %q", done, want)
+	}
+
+	if got := p.git(p.dir, "show", branch+":work.txt"); got != "T-1\nT-2" {
+		t.Errorf("work.txt on %s = %q", branch, got)
+	}
+	if p.git(p.dir, "rev-parse", "main") != main || p.git(p.dir, "branch", "--show-current") != "main" {
+		t.Error("main moved or was left")
+	}
+	if got := p.git(p.dir, "ls-remote", "--heads", "origin"); got != main+"\trefs/heads/main" {
+		t.Errorf("remote heads = %q", got)
+	}
+}
+
 func TestOneOffEndToEnd(t *testing.T) {
 	t.Parallel()
 	p := newE2EProject(t)

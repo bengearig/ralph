@@ -351,6 +351,13 @@ func (r Repo) CreateBranch(ctx context.Context, branch, start string) error {
 	return err
 }
 
+// AddBranch creates branch at start without checking it out or tracking start.
+// It fails when the branch exists.
+func (r Repo) AddBranch(ctx context.Context, branch, start string) error {
+	_, err := r.run(ctx, "branch", "--no-track", "--", branch, start)
+	return err
+}
+
 // CommitAll stages every change outside Exclude and commits it. It returns
 // committed=false when there was nothing to commit, and otherwise the new
 // commit's full object name. Each trailer, such as "Ralph-Task: T-1", is

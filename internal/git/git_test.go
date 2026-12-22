@@ -620,6 +620,30 @@ func TestDeleteBranchMergedInto(t *testing.T) {
 	}
 }
 
+func TestAddBranch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	start := mustRun(t, r, "rev-parse", "HEAD")
+	commitFile(t, r, "later.txt", "l\n", "later")
+
+	if err := r.AddBranch(ctx, "topic", start); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRun(t, r, "rev-parse", "topic"); got != start {
+		t.Errorf("topic = %s, want %s", got, start)
+	}
+	if got := mustRun(t, r, "branch", "--show-current"); got != "main" {
+		t.Errorf("checked out %q, want main", got)
+	}
+	if err := r.AddBranch(ctx, "topic", "HEAD"); err == nil {
+		t.Error("an existing branch was replaced")
+	}
+	if got := mustRun(t, r, "rev-parse", "topic"); got != start {
+		t.Errorf("topic moved to %s", got)
+	}
+}
+
 func TestResetHard(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

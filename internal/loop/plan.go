@@ -53,7 +53,9 @@ type Plan struct {
 	CommitPerTask    bool               `json:"commit_per_task"`
 	CommitTrailer    bool               `json:"commit_trailer"`
 	Warnings         []string           `json:"warnings,omitempty"`
-	FirstPrompt      string             `json:"first_prompt,omitempty"`
+	// CatchUp is the warning among Warnings about the initiative branch.
+	CatchUp     string `json:"-"`
+	FirstPrompt string `json:"first_prompt,omitempty"`
 }
 
 // Planner builds loop plans.
@@ -194,6 +196,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		}
 		if warning != "" {
 			plan.Warnings = append(plan.Warnings, warning)
+			plan.CatchUp = warning
 		}
 	}
 

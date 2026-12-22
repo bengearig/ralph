@@ -69,6 +69,8 @@ type builder struct {
 	writeBackTracker func() (issuetracker.Tracker, error)
 	// lookupHarness replaces the harness lookup; nil means newLoopHarness.
 	lookupHarness harnessLookup
+	// chainOverview replaces loop.Overview in loop --merge; nil means the default.
+	chainOverview chainOverviewFunc
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.

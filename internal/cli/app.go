@@ -61,6 +61,9 @@ type app struct {
 	writeBackTracker func() (issuetracker.Tracker, error)
 	// lookupHarness finds the configured harness; tests replace it.
 	lookupHarness harnessLookup
+	// chainOverview reads an initiative's state for loop --merge; tests
+	// replace it.
+	chainOverview chainOverviewFunc
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -363,6 +366,7 @@ func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *ap
 		return err
 	}
 	a.watchClock = b.watchClock
+	a.chainOverview = b.chainOverview
 	if a.cfg.Processor.Auto && cmd.Annotations[annotationSkipAuto] == "" {
 		a.autoProcess(cmd.Context())
 	}

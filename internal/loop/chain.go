@@ -25,6 +25,7 @@ const (
 // Actions NextStep can choose.
 const (
 	ActionRun      = "run"
+	ActionMerge    = "merge"
 	ActionStop     = "stop"
 	ActionComplete = "complete"
 )
@@ -120,8 +121,9 @@ func Overview(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 }
 
 // NextStep picks what to do next: the first entry that is neither merged nor
-// cancelled decides.
-func NextStep(entries []ChainEntry) ChainStep {
+// cancelled decides. With merge, a finished milestone is merged rather than
+// stopped at, unless it has nothing to merge.
+func NextStep(entries []ChainEntry, merge bool) ChainStep {
 	for i := range entries {
 		e := &entries[i]
 		switch e.Disposition {
@@ -130,6 +132,9 @@ func NextStep(entries []ChainEntry) ChainStep {
 		case DispositionReady:
 			return ChainStep{Action: ActionRun, Entry: e}
 		case DispositionDoneUnmerged:
+			if merge && !e.noCommits {
+				return ChainStep{Action: ActionMerge, Entry: e}
+			}
 			stop := *e
 			if !stop.noCommits {
 				stop.Reason = "needs a merge"
