@@ -117,11 +117,6 @@ func TestBusyWriteReturnsErrBusy(t *testing.T) {
 		var key string
 		assertBusy(t, "returning row", b.q.QueryRowContext(ctx,
 			`INSERT INTO store_meta (key, value) VALUES ('row', 'b') RETURNING key`).Scan(&key))
-		late, err := Open(ctx, b.path, WithoutSync(), WithBusyTimeout(20*time.Millisecond))
-		if err == nil {
-			_ = late.Close()
-		}
-		assertBusy(t, "open", err)
 		return nil
 	})
 	if err != nil {
@@ -132,6 +127,36 @@ func TestBusyWriteReturnsErrBusy(t *testing.T) {
 	}
 	if _, err := b.SetMetaIfAbsent(ctx, "other", "b"); err != nil {
 		t.Fatalf("SetMetaIfAbsent after the commit: %v", err)
+	}
+}
+
+func TestOpenTakesNoWriteLock(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "ralph.db")
+	a := openStore(t, path)
+	ctx := t.Context()
+	committed := domain.Project{Slug: "committed", Name: "Committed"}
+	if err := a.CreateProject(ctx, &committed); err != nil {
+		t.Fatal(err)
+	}
+	err := a.InTx(ctx, func(tx store.Store) error {
+		pending := domain.Project{Slug: "pending", Name: "Pending"}
+		if err := tx.CreateProject(ctx, &pending); err != nil {
+			return err
+		}
+		b, err := Open(ctx, path, WithoutSync(), WithBusyTimeout(0))
+		if err != nil {
+			t.Errorf("Open while another store writes: %v", err)
+			return nil
+		}
+		defer func() { _ = b.Close() }()
+		if got, err := b.ListProjects(ctx); err != nil || len(got) != 1 || got[0].Slug != committed.Slug {
+			t.Errorf("listed %+v, %v, want the committed project only", got, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

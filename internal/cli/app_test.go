@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
 func initProject(t *testing.T, rt Runtime) {
@@ -32,6 +34,33 @@ func globalFlags(t *testing.T, rt Runtime, args ...string) *pflag.FlagSet {
 		t.Fatal(err)
 	}
 	return flags
+}
+
+func TestStatusWhileAnotherProcessWrites(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	// init leaves no store identifier; the first open adds it.
+	e.mustRun("status")
+	writer := openStore(t, config.StoragePath(e.rt.WorkDir, &config.Config{}))
+	e.rt.StoreOptions = append(e.rt.StoreOptions, sqlite.WithBusyTimeout(20*time.Millisecond))
+
+	ctx := t.Context()
+	err := writer.InTx(ctx, func(tx store.Store) error {
+		if _, err := tx.SetMetaIfAbsent(ctx, "holder", "writer"); err != nil {
+			return err
+		}
+		out, err := e.run("status")
+		if err != nil {
+			t.Errorf("status: %v", err)
+		}
+		if out != "no initiatives\n" {
+			t.Errorf("status = %q", out)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestFindProjectDir(t *testing.T) {

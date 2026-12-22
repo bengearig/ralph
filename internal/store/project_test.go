@@ -67,6 +67,36 @@ func TestEnsureImplicitProjectIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestEnsureImplicitProjectExistingTakesNoWriteLock(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "ralph.db")
+	writer := openProjectStore(t, path)
+	want, err := store.EnsureImplicitProject(ctx, writer, "My Repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = writer.InTx(ctx, func(tx store.Store) error {
+		if _, err := tx.SetMetaIfAbsent(ctx, "holder", "writer"); err != nil {
+			return err
+		}
+		reader, err := sqlite.Open(ctx, path, sqlite.WithoutSync(), sqlite.WithBusyTimeout(0))
+		if err != nil {
+			t.Errorf("Open: %v", err)
+			return nil
+		}
+		defer func() { _ = reader.Close() }()
+		got, err := store.EnsureImplicitProject(ctx, reader, "Other Name")
+		if err != nil || got.Project.ID != want.Project.ID || got.Repository.ID != want.Repository.ID {
+			t.Errorf("got %+v, %v, want %+v", got, err, want)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEnsureImplicitProjectBlankName(t *testing.T) {
 	t.Parallel()
 	s := newProjectStore(t)

@@ -84,7 +84,8 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 			return err
 		}
 	}
-	for _, m := range ms {
+	// Only pending ones: apply takes the write lock.
+	for _, m := range ms[have:] {
 		if err := s.apply(ctx, m); err != nil {
 			return fmt.Errorf("applying migration %s: %w", m.name, err)
 		}
