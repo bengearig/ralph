@@ -28,3 +28,4 @@ about something still to come says so.
 - [Integrations](integrations/README.md)
 - [Operating ralph](operating/README.md)
 - [Configuration](configuration/README.md)
+- [Reference](reference/README.md)

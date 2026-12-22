@@ -17,6 +17,15 @@ Tests that run `go build`, such as the release packaging tests, are skipped by `
 Add `-count=1` to bypass the test cache, and `-v` to see each test's time. The race detector is several times slower,
 so use it on the packages you changed while iterating and on everything before a pull request.
 
+## The generated CLI reference
+
+The pages under `docs/guide/reference` are generated from the command tree by a test in `internal/cli`, which fails
+when a page is changed, missing or extra. After changing a command, a flag or its help text, rewrite them:
+
+```sh
+go test ./internal/cli -run Reference -update
+```
+
 ## Seeing where the time goes
 
 `scripts/slowest-tests.sh` runs `go test -count=1 -json` and prints the packages by elapsed time, then the slowest
