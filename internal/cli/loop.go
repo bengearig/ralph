@@ -49,6 +49,11 @@ The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
 
+In an initiative that has a branch, milestone branches start from it. Before
+starting a milestone with no work of its own, the loop fast-forwards that
+branch to the base branch, and refuses (exit code 3) when the two have
+diverged; --force does not skip this.
+
 --dry-run prints the plan and changes nothing; with --show-prompt it includes
 the first iteration's prompt.
 

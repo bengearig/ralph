@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -53,8 +54,15 @@ type Input struct {
 	Repo    git.Repo
 	// MilestoneID is the milestone to check.
 	MilestoneID int64
-	// BaseBranch is the base branch of the milestone's repository record.
+	// BaseBranch is the milestone's effective base: its initiative's branch
+	// when recorded, else RepositoryBase.
 	BaseBranch string
+	// RepositoryBase is the base branch of the milestone's repository record.
+	// A milestone merged into it counts as merged, unless BaseRef is set.
+	RepositoryBase string
+	// EmptyDoneMerged counts a DONE milestone with no commits of its own as
+	// merged once the base ref contains its branch.
+	EmptyDoneMerged bool
 	// Remote is the git remote whose remote-tracking refs stand in for
 	// missing local branches; it is required.
 	Remote string
@@ -67,6 +75,19 @@ type Input struct {
 	// Subjects renders the commit subject the loop gives a task; a commit
 	// matching it is the task's. Nil disables the subject matcher.
 	Subjects func(service.TaskView) []string
+}
+
+// OnRepositoryBase returns a copy of in that judges against the repository
+// base instead of the effective base.
+func (in Input) OnRepositoryBase() Input {
+	in.BaseBranch = in.RepositoryBase
+	return in
+}
+
+// onInitiativeBranch reports whether the effective base is an initiative
+// branch.
+func (in Input) onInitiativeBranch() bool {
+	return in.RepositoryBase != "" && in.BaseBranch != in.RepositoryBase
 }
 
 // Recorded is the milestone's git state as stored.
@@ -193,6 +214,19 @@ func Check(ctx context.Context, in Input) (Report, error) {
 // check is Check with the recorded branch replaced by branch when it is
 // non-empty, as if the record already pointed there.
 func check(ctx context.Context, in Input, branch string) (Report, error) {
+	r, err := checkBase(ctx, in, branch)
+	if err != nil || r.State == StateMerged || in.BaseRef != "" || !in.onInitiativeBranch() {
+		return r, err
+	}
+	onBase, err := checkBase(ctx, in.OnRepositoryBase(), branch)
+	if err != nil || onBase.State == StateMerged {
+		return onBase, err
+	}
+	return r, nil
+}
+
+// checkBase is check against in's base only.
+func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 	if in.Service == nil {
 		return Report{}, errors.New("drift: no service")
 	}
@@ -238,6 +272,10 @@ func check(ctx context.Context, in Input, branch string) (Report, error) {
 		}
 		r.BaseRef = in.BaseRef
 	} else if r.BaseRef, err = baseRef(ctx, in.Repo, in.BaseBranch, in.Remote); err != nil {
+		if in.onInitiativeBranch() && errors.Is(err, domain.ErrInvalid) {
+			err = fmt.Errorf("%w: initiative branch %q of %s exists neither locally nor as %s/%s; restore it, or run: %s initiative drop-branch %s",
+				domain.ErrInvalid, in.BaseBranch, work.Initiative.ID, in.Remote, in.BaseBranch, names.Binary, work.Initiative.ID)
+		}
 		return Report{}, err
 	}
 
@@ -283,7 +321,8 @@ func check(ctx context.Context, in Input, branch string) (Report, error) {
 	if r.ProposedBase, err = proposedBase(ctx, in.Repo, r.Recorded.BaseCommit, r.Tip, r.BaseRef, r.Unstarted); err != nil {
 		return Report{}, err
 	}
-	if r.State, err = state(ctx, in.Repo, &r); err != nil {
+	emptyDone := in.EmptyDoneMerged && m.Status == domain.MilestoneDone
+	if r.State, err = state(ctx, in.Repo, &r, emptyDone); err != nil {
 		return Report{}, err
 	}
 	if r.State == StateMerged {
@@ -405,10 +444,19 @@ func mergedByTasks(ctx context.Context, repo git.Repo, head, base, baseRef strin
 	return found, true, nil
 }
 
-func state(ctx context.Context, repo git.Repo, r *Report) (State, error) {
+func state(ctx context.Context, repo git.Repo, r *Report, emptyDone bool) (State, error) {
 	head := r.Recorded.HeadCommit
 	if head == "" {
 		return StateUnrecorded, nil
+	}
+	if emptyDone && head == r.Recorded.BaseCommit {
+		ok, err := repo.IsAncestor(ctx, r.Tip, r.BaseRef)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return StateMerged, nil
+		}
 	}
 	base := r.Recorded.BaseCommit
 	if base == "" {

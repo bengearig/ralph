@@ -52,6 +52,10 @@ The milestone's branch must match its recorded git state: otherwise pr create
 refuses (exit code 3) and points at %[1]s milestone reconcile. --dry-run
 reports the drift instead of refusing.
 
+It refuses (exit code 3) a milestone whose initiative has a branch: such
+milestones are reviewed through the initiative's pull request. --force does not
+skip this.
+
 It also refuses (exit code 3) while a milestone this one depends on is not
 merged, and while the local base branch is behind or diverged from its remote
 (git.stale_base sync fast-forwards a behind branch instead); --force skips
@@ -145,7 +149,7 @@ func (a *app) writePRDryRun(res pullrequest.Result) error {
 	if res.ValidationError != "" {
 		a.warn("provider is not ready:\n" + res.ValidationError)
 	}
-	for _, ws := range [][]string{res.BaseWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
+	for _, ws := range [][]string{res.InitiativeWarnings, res.BaseWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
 		for _, w := range ws {
 			a.warn(w)
 		}

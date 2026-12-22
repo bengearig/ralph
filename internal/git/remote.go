@@ -179,31 +179,73 @@ func (r Repo) FastForwardBranch(ctx context.Context, remote, branch string) erro
 	case BaseDiverged:
 		return fmt.Errorf("git: %s and %s/%s have diverged (%d ahead, %d behind)", branch, remote, branch, st.Ahead, st.Behind)
 	}
-	current, err := r.CurrentBranch(ctx)
-	if err != nil {
+	return r.FastForwardFrom(ctx, branch, remoteRef)
+}
+
+// FastForwardFrom fast-forwards the local branch to the local ref source, on
+// the terms of FastForwardBranch.
+func (r Repo) FastForwardFrom(ctx context.Context, branch, source string) error {
+	behind, checkedOut, err := r.fastForwardState(ctx, branch, source)
+	if err != nil || !behind {
 		return err
 	}
-	if current == branch {
+	if checkedOut {
+		return r.MergeFFOnly(ctx, source)
+	}
+	_, err = r.run(ctx, fetchLocalArgs(branch, source)...)
+	return err
+}
+
+// CheckFastForwardFrom returns the error FastForwardFrom would refuse with,
+// changing nothing.
+func (r Repo) CheckFastForwardFrom(ctx context.Context, branch, source string) error {
+	_, _, err := r.fastForwardState(ctx, branch, source)
+	return err
+}
+
+func fetchLocalArgs(branch, source string) []string {
+	return []string{"fetch", "--quiet", ".", source + ":refs/heads/" + branch}
+}
+
+// fastForwardState reports whether source has commits to bring to branch and
+// whether branch is checked out here, failing when it cannot be
+// fast-forwarded.
+func (r Repo) fastForwardState(ctx context.Context, branch, source string) (behind, checkedOut bool, err error) {
+	ref := "refs/heads/" + branch
+	current, err := r.IsAncestor(ctx, source, ref)
+	if err != nil || current {
+		return false, false, err
+	}
+	ok, err := r.IsAncestor(ctx, ref, source)
+	if err != nil {
+		return false, false, err
+	}
+	if !ok {
+		return false, false, fmt.Errorf("git: %s and %s have diverged", branch, source)
+	}
+	head, err := r.CurrentBranch(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	if head == branch {
 		dirty, err := r.Dirty(ctx)
 		if err != nil {
-			return err
+			return false, false, err
 		}
 		if len(dirty) > 0 {
-			return fmt.Errorf("git: %s is checked out with uncommitted changes: %s", branch, strings.Join(dirty, ", "))
+			return false, false, fmt.Errorf("git: %s is checked out with uncommitted changes: %s", branch, strings.Join(dirty, ", "))
 		}
-		return r.MergeFFOnly(ctx, remoteRef)
+		return true, true, nil
 	}
 	// Older git versions let fetch move a branch checked out in another work tree.
-	args := []string{"fetch", "--quiet", ".", remoteRef + ":refs/heads/" + branch}
 	trees, err := r.runRaw(ctx, "worktree", "list", "--porcelain")
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	for _, line := range strings.Split(trees, "\n") {
-		if strings.TrimSpace(line) == "branch refs/heads/"+branch {
-			return &Error{Args: args, Msg: "refusing to fetch into branch " + branch + " checked out in another work tree", Err: errors.New("branch checked out in another work tree")}
+		if strings.TrimSpace(line) == "branch "+ref {
+			return false, false, &Error{Args: fetchLocalArgs(branch, source), Msg: "refusing to fetch into branch " + branch + " checked out in another work tree", Err: errors.New("branch checked out in another work tree")}
 		}
 	}
-	_, err = r.run(ctx, args...)
-	return err
+	return true, false, nil
 }

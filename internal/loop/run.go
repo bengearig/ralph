@@ -266,9 +266,12 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 	ref := plan.Milestone.ID
 	if m.Status == domain.MilestoneDone {
 		out.StopReason = StopCompleted
-		if plan.OneOff {
+		switch {
+		case plan.OneOff:
 			f.printf("■ %s is %s; next: %s pr create --task %s\n", ref, m.Status, names.Binary, ref)
-		} else {
+		case plan.InitiativeBranch != "":
+			f.printf("■ %s is %s; next: %s milestone merge %s\n", ref, m.Status, names.Binary, ref)
+		default:
 			f.printf("■ %s is %s; next: %s pr create --milestone %s\n", ref, m.Status, names.Binary, ref)
 		}
 		return out, nil

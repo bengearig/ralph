@@ -63,6 +63,7 @@ type Result struct {
 	BaseWarnings       []string                 `json:"base_warnings,omitempty"`
 	DependencyWarnings []string                 `json:"dependency_warnings,omitempty"`
 	ReadinessWarnings  []string                 `json:"readiness_warnings,omitempty"`
+	InitiativeWarnings []string                 `json:"initiative_warnings,omitempty"`
 }
 
 // Open pushes a milestone's branch and opens its pull request, or adopts an
@@ -85,6 +86,15 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	i, err := svc.GetInitiative(ctx, iID)
 	if err != nil {
 		return Result{}, err
+	}
+	var initiativeWarnings []string
+	if i.Branch != "" {
+		msg := fmt.Sprintf("%s has the branch %s, so its milestones are reviewed through the initiative's pull request; to open one for %s on its own, first run: %s initiative drop-branch %s",
+			i.ID, i.Branch, m.ID, names.Binary, i.ID)
+		if !opts.DryRun {
+			return Result{}, fmt.Errorf("%w: %s", errs.ErrNeedsHuman, msg)
+		}
+		initiativeWarnings = []string{"would refuse: " + msg}
 	}
 	tasks, err := svc.ListTasks(ctx, service.TaskFilter{MilestoneID: milestoneID, IncludeArchived: true})
 	if err != nil {
@@ -119,25 +129,26 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		}
 	}
 	res := Result{
-		Milestone: ref,
-		OneOff:    work.OneOff,
-		Branch:    branch,
-		Remote:    cfg.Git.Remote,
-		DryRun:    opts.DryRun,
+		Milestone:          ref,
+		OneOff:             work.OneOff,
+		Branch:             branch,
+		Remote:             cfg.Git.Remote,
+		DryRun:             opts.DryRun,
+		InitiativeWarnings: initiativeWarnings,
 	}
 	if work.OneOff {
 		if len(tasks) != 1 {
 			return Result{}, fmt.Errorf("one-off %s has %d tasks, want 1", ref, len(tasks))
 		}
-		res.Request = BuildOneOffRequest(cfg, in.BaseBranch, work, tasks[0], branch, source)
+		res.Request = BuildOneOffRequest(cfg, in.RepositoryBase, work, tasks[0], branch, source)
 	} else {
-		res.Request = BuildRequest(cfg, in.BaseBranch, i, m, tasks, branch, source)
+		res.Request = BuildRequest(cfg, in.RepositoryBase, i, m, tasks, branch, source)
 	}
 
 	base, err := stalebase.Ensure(ctx, stalebase.Input{
 		Repo:   in.Repo,
 		Remote: cfg.Git.Remote,
-		Branch: in.BaseBranch,
+		Branch: in.RepositoryBase,
 		Mode:   cfg.Git.StaleBase,
 	}, stalebase.Options{Force: opts.Force, DryRun: opts.DryRun})
 	if err != nil {
@@ -237,7 +248,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	}
 	res.Pushed = pushed.Pushed
 
-	found, ok, err := provider.FindOpen(ctx, branch, in.BaseBranch)
+	found, ok, err := provider.FindOpen(ctx, branch, in.RepositoryBase)
 	if err != nil {
 		return res, err
 	}
