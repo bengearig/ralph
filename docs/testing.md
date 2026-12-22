@@ -132,7 +132,9 @@ Pull requests run these checks, defined in `.github/workflows`:
   `go test -json` once and keeps its output in a JSON file, and a following step runs the time guard on that file. The
   log shows only the package results and the output of failed tests, filtered by `scripts/filter-test-output.sh`; the
   full per-test output is in the JSON file.
-- **cross-compile** without cgo for Linux, macOS and Windows on amd64 and arm64.
+- **cross-compile** without cgo. Pull requests build linux/amd64 only; pushes to `main` build Linux, macOS and
+  Windows on amd64 and arm64. To save Actions minutes, pull requests also set `CI_NATIVE_ONLY` in the test step, which
+  skips the packaging tests that build for another platform; pushes to `main` run all tests.
 - **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.
 - **signatures**, `scripts/check-signatures.sh`, which asks GitHub for each commit's verification verdict and fails
   on any commit without a verified signature. The public key must be registered on the author's GitHub account as a
