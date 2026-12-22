@@ -70,7 +70,7 @@ fi
 
 moved_away() {
 	case "$1" in
-	ralph.db | ralph.db-wal | ralph.db-shm | runs) return 0 ;;
+	ralph.db | ralph.db-wal | ralph.db-shm | ralph.db.store_id | runs) return 0 ;;
 	esac
 	return 1
 }
@@ -99,7 +99,7 @@ say() {
 say "create $kept"
 [ "$dry_run" -eq 1 ] || mkdir -p "$kept"
 
-for name in ralph.db ralph.db-wal ralph.db-shm runs; do
+for name in ralph.db ralph.db-wal ralph.db-shm ralph.db.store_id runs; do
 	if [ -e "$store/$name" ] || [ -L "$store/$name" ]; then
 		say "move $store/$name to $kept/$name"
 		[ "$dry_run" -eq 1 ] || mv "$store/$name" "$kept/$name"

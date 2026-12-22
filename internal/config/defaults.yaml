@@ -7,6 +7,10 @@ storage:
   # Database file. Empty means ralph.db in the project's .ralph directory.
   # A relative path is taken from the project directory.
   path: ""
+  # Open a database on a network or virtual file system (NFS, SMB, 9p such as
+  # WSL's /mnt drives, FUSE and the like), where SQLite's locks are not
+  # reliable and the database can be corrupted.
+  allow_unsafe_path: false
 plan:
   # Where the tracked plan files are, relative to the project directory.
   dir: .ralph/plan

@@ -293,7 +293,7 @@ func (e *openEnv) milestone(t *testing.T) service.MilestoneView {
 
 func (e *openEnv) holdLock(t *testing.T) {
 	t.Helper()
-	path := looplock.Path(e.dir)
+	path := config.LoopLockPath(e.dir, e.cfg)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

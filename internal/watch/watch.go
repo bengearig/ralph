@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 const (
@@ -74,7 +75,7 @@ func (StuckError) Error() string { return "stopped: needs a person" }
 func (StuckError) Unwrap() error { return errs.ErrNeedsHuman }
 
 func isTransient(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, store.ErrBusy) {
 		return true
 	}
 	msg := err.Error()

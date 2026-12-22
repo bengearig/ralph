@@ -88,11 +88,15 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 
 	milestoneID := plan.MilestoneID
 
-	lockPath := looplock.Path(r.ProjectDir)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return out, fmt.Errorf("creating the project directory: %w", err)
+	lockPath := config.LoopLockPath(r.ProjectDir, r.Config)
+	var checkout string
+	if r.Config.Storage.Path != "" {
+		checkout = r.ProjectDir
 	}
-	lock, err := looplock.Acquire(lockPath, lockHolder(plan))
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		return out, fmt.Errorf("creating the loop lock's directory: %w", err)
+	}
+	lock, err := looplock.Acquire(lockPath, lockHolder(plan), looplock.InCheckout(checkout))
 	if err != nil {
 		return out, err
 	}

@@ -113,7 +113,7 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 	}
 	res.BaseBranch = branch
 
-	lockPath := looplock.Path(projectDir)
+	lockPath := config.LoopLockPath(projectDir, cfg)
 	holder, held, err := looplock.Probe(lockPath)
 	if err != nil {
 		return res, err
@@ -123,6 +123,7 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 		if holder.PID != 0 {
 			who = fmt.Sprintf("pid %d (%s)", holder.PID, holder.Milestone)
 		}
+		who += holder.In()
 		return res, fmt.Errorf("a %s loop holds %s: %s; syncing can move the checked-out branch, so wait for it to finish", names.Binary, lockPath, who)
 	}
 

@@ -31,7 +31,7 @@ func (s *Service) StoreID(ctx context.Context, create bool) (id, source string, 
 	case !create:
 		return "", StoreIDSourceNone, nil
 	}
-	id, err = store.EnsureStoreID(ctx, s.store)
+	id, err = store.EnsureStoreIDAvoiding(ctx, s.store, s.newStoreID, s.takenStoreIDs)
 	if err != nil {
 		return "", "", err
 	}

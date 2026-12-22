@@ -21,6 +21,10 @@ var (
 	// slug, a repository name, a stable ID) or a deletion guard (a primary
 	// repository, or one a milestone references).
 	ErrConflict = errors.New("conflict")
+
+	// ErrBusy is returned when a write gave up waiting for another process's
+	// lock on the database.
+	ErrBusy = errors.New("the database is busy: another process is writing to it; try again")
 )
 
 // ImplicitMode selects by the implicit flag of an initiative, which a

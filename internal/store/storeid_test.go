@@ -187,3 +187,73 @@ func TestEnsureFreeStoreID(t *testing.T) {
 		})
 	}
 }
+
+func TestEnsureStoreIDAvoiding(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name           string
+		stored         string
+		taken          []string
+		takenErr       error
+		nilTaken       bool
+		generated      []string
+		want           string
+		wantCalls      int
+		wantTakenCalls int
+	}{
+		{name: "stored reads nothing", stored: "aaa", generated: []string{"ccc"}, want: "aaa"},
+		{name: "taken skipped", taken: []string{"aaa"}, generated: []string{"aaa", "bbb"}, want: "bbb", wantCalls: 2, wantTakenCalls: 1},
+		{name: "taken error", takenErr: boom, generated: []string{"ccc"}, wantTakenCalls: 1},
+		{name: "nil taken", nilTaken: true, generated: []string{"aaa"}, want: "aaa", wantCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := newProjectStore(t)
+			if tc.stored != "" {
+				if _, err := s.SetMetaIfAbsent(ctx, store.StoreIDMetaKey, tc.stored); err != nil {
+					t.Fatal(err)
+				}
+			}
+			calls, takenCalls := 0, 0
+			generate := func() (string, error) {
+				calls++
+				return tc.generated[min(calls, len(tc.generated))-1], nil
+			}
+			taken := func() (map[string]bool, error) {
+				takenCalls++
+				ids := map[string]bool{}
+				for _, id := range tc.taken {
+					ids[id] = true
+				}
+				return ids, tc.takenErr
+			}
+			if tc.nilTaken {
+				taken = nil
+			}
+
+			got, err := store.EnsureStoreIDAvoiding(ctx, s, generate, taken)
+
+			if calls != tc.wantCalls || takenCalls != tc.wantTakenCalls {
+				t.Errorf("generator, taken called %d, %d times; want %d, %d", calls, takenCalls, tc.wantCalls, tc.wantTakenCalls)
+			}
+			kept, keptErr := store.StoreID(ctx, s)
+			if tc.takenErr != nil {
+				if !errors.Is(err, tc.takenErr) || got != "" {
+					t.Errorf("EnsureStoreIDAvoiding = %q, %v; want %v", got, err, tc.takenErr)
+				}
+				if !errors.Is(keptErr, store.ErrNotFound) {
+					t.Errorf("StoreID = %q, %v; want nothing stored", kept, keptErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Errorf("EnsureStoreIDAvoiding = %q, %v; want %q", got, err, tc.want)
+			}
+			if keptErr != nil || kept != tc.want {
+				t.Errorf("StoreID = %q, %v; want %q", kept, keptErr, tc.want)
+			}
+		})
+	}
+}

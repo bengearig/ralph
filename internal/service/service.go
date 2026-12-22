@@ -26,6 +26,8 @@ type Service struct {
 	cardProvider   string
 	cardKinds      map[domain.Kind]bool
 	storeID        string
+	takenStoreIDs  func() (map[string]bool, error)
+	newStoreID     func() (string, error)
 	// implicitOK lets the own* checks see implicit initiatives and their
 	// milestones; see WithImplicit.
 	implicitOK bool
@@ -63,6 +65,11 @@ type Options struct {
 	// StoreID is task_manager.store_id, already normalised; empty falls back
 	// to the identifier kept in the store.
 	StoreID string
+	// TakenStoreIDs returns the identifiers a new store identifier must not
+	// take; nil means none.
+	TakenStoreIDs func() (map[string]bool, error)
+	// GenerateStoreID replaces store.GenerateStoreID when set.
+	GenerateStoreID func() (string, error)
 }
 
 // New returns a Service for opts.ProjectID. It returns an error wrapping
@@ -95,6 +102,8 @@ func New(st store.Store, opts Options) (*Service, error) {
 		cardProvider:   opts.CardProvider,
 		cardKinds:      cardKinds,
 		storeID:        opts.StoreID,
+		takenStoreIDs:  opts.TakenStoreIDs,
+		newStoreID:     opts.GenerateStoreID,
 	}, nil
 }
 

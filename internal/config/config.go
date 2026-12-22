@@ -506,7 +506,8 @@ func (c *Config) ProjectName(projectDir string) string {
 
 // StorageConfig locates the database.
 type StorageConfig struct {
-	Path string `koanf:"path" json:"path"`
+	Path            string `koanf:"path" json:"path"`
+	AllowUnsafePath bool   `koanf:"allow_unsafe_path" json:"allow_unsafe_path"`
 }
 
 // StoragePath returns the database file: the default inside the project's
@@ -521,6 +522,30 @@ func StoragePath(projectDir string, c *Config) string {
 	default:
 		return filepath.Join(projectDir, p)
 	}
+}
+
+// LoopLockPath returns the loop's lock file. It follows the database file with
+// symlinks resolved, not the spelling of storage.path, so that the checkouts
+// sharing a database share one loop: loop.lock beside a ralph.db in a state
+// directory, else <database file>.loop.lock.
+func LoopLockPath(projectDir string, c *Config) string {
+	db := resolveFile(StoragePath(projectDir, c))
+	dir := filepath.Dir(db)
+	if filepath.Base(db) == "ralph.db" && filepath.Base(dir) == names.ProjectDir {
+		return filepath.Join(dir, "loop.lock")
+	}
+	return db + ".loop.lock"
+}
+
+// resolveFile resolves the symlinks in path, which need not exist yet.
+func resolveFile(path string) string {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path))
+	}
+	return path
 }
 
 // PlanConfig locates the tracked plan files.

@@ -18,11 +18,19 @@ type ImplicitProject struct {
 
 // EnsureImplicitProject returns the database's only project with its primary
 // repository, creating both from name when the database holds no project. A
-// database with several projects yields an error wrapping ErrConflict.
+// database with several projects yields an error wrapping ErrConflict. Finding
+// the only project takes no transaction.
 func EnsureImplicitProject(ctx context.Context, st Store, name string) (ImplicitProject, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return ImplicitProject{}, fmt.Errorf("project name is empty: %w", domain.ErrInvalid)
+	}
+	projects, err := st.ListProjects(ctx)
+	if err != nil {
+		return ImplicitProject{}, fmt.Errorf("list projects: %w", err)
+	}
+	if len(projects) == 1 {
+		return existingImplicitProject(ctx, st, projects[0])
 	}
 	var out ImplicitProject
 	run := func() error {
@@ -32,7 +40,7 @@ func EnsureImplicitProject(ctx context.Context, st Store, name string) (Implicit
 			return err
 		})
 	}
-	err := run()
+	err = run()
 	if errors.Is(err, ErrConflict) {
 		// Another process may have created the project first.
 		err = run()
@@ -71,8 +79,8 @@ func ensureImplicitProject(ctx context.Context, tx Store, name string) (Implicit
 	return ImplicitProject{Project: p, Repository: r}, nil
 }
 
-func existingImplicitProject(ctx context.Context, tx Store, p domain.Project) (ImplicitProject, error) {
-	repos, err := tx.ListRepositories(ctx, p.ID)
+func existingImplicitProject(ctx context.Context, st Store, p domain.Project) (ImplicitProject, error) {
+	repos, err := st.ListRepositories(ctx, p.ID)
 	if err != nil {
 		return ImplicitProject{}, fmt.Errorf("list repositories of project %q: %w", p.Slug, err)
 	}

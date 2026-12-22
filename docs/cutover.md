@@ -51,6 +51,9 @@ Does not change:
 
 4. Make sure no loop is running, in this repository or from another terminal. The cutover refuses to run while
    `.ralph/loop.lock` exists. If a loop died and left the file, check that no loop is running and remove the file by hand.
+   With `storage.path` set, the lock follows the database: `loop.lock` beside a database that is a `.ralph/ralph.db`,
+   else `<database file>.loop.lock` beside it. The script checks only this repository's `.ralph/loop.lock`, so for a
+   database elsewhere, make sure yourself that no loop holds its lock.
 5. Check out the merged base branch with a clean working tree. The scripts refuse a tree with uncommitted changes, or a
    merge or rebase in progress.
 
@@ -88,8 +91,8 @@ The options are:
 
 The preflight stops, with a message that names the problem and exit code 1, unless: the directory is the root of a git
 work tree with a clean status and no merge or rebase in progress; `.ralph/ralph.db` exists; `.ralph-poc` does not;
-`.ralph/loop.lock` does not exist; the binary you passed is the new one (it has the `migrate` command); and the
-configuration loads, including your global configuration. A usage error exits 2.
+`.ralph/loop.lock` does not exist (the lock of a database outside this repository's `.ralph` is not checked); the binary
+you passed is the new one (it has the `migrate` command); and the configuration loads, including your global configuration. A usage error exits 2.
 
 Reading the output: every line that starts with `==>` is an action. The dry run prints the moves and the commands the
 real run would make as `==> would ...`. It then migrates a copy of the plan into a scratch project in your temporary
@@ -161,7 +164,9 @@ An installed release updates itself with `ralph update`.
 
 If the cutover fails, it has already rolled back. To undo a cutover that succeeded:
 
-1. Make sure no loop is running. The rollback refuses to run while `.ralph/loop.lock` exists.
+1. Make sure no loop is running. The rollback refuses to run while `.ralph/loop.lock` exists. With `storage.path` set,
+   the lock is beside the database, as [Before you start](#before-you-start) describes, and the script checks only this
+   repository's `.ralph/loop.lock`.
 2. Preview it:
 
    ```sh
@@ -175,8 +180,9 @@ If the cutover fails, it has already rolled back. To undo a cutover that succeed
    ```
 
    The options are `--repo DIR` (the default is the current directory), `--dry-run` and `-h`/`--help`. The script moves
-   the new store's `ralph.db`, its `-wal` and `-shm` files and `runs` into `.ralph-rolled-back/<UTC timestamp>`, moves
-   everything in `.ralph-poc` back into `.ralph`, and removes the empty `.ralph-poc`. Nothing is deleted.
+   the new store's `ralph.db`, its `-wal` and `-shm` files, its `ralph.db.store_id` record and `runs` into
+   `.ralph-rolled-back/<UTC timestamp>`, moves everything in `.ralph-poc` back into `.ralph`, and removes the empty
+   `.ralph-poc`. Nothing is deleted.
 4. Revert the cutover commits (the rename, the integration files and the configuration), or check out the commit before
    them. The script edits no tracked file.
 5. Put the PoC's binary back as `ralph`:

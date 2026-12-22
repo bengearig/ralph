@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
@@ -207,16 +208,16 @@ func TestSyncRefusesHeldLock(t *testing.T) {
 	e := newMergeEnv(t)
 	advanceRemote(t, e.origin, 1)
 	trackingBefore := e.rev(t, "origin/main")
-	if err := os.MkdirAll(filepath.Dir(looplock.Path(e.dir)), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(config.LoopLockPath(e.dir, e.cfg)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	lock, err := looplock.Acquire(looplock.Path(e.dir), "milestone M-9")
+	lock, err := looplock.Acquire(config.LoopLockPath(e.dir, e.cfg), "milestone M-9")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = lock.Release() })
 	_, err = e.sync(t, SyncOptions{})
-	if err == nil || errors.Is(err, errs.ErrNeedsHuman) || !strings.Contains(err.Error(), "M-9") || !strings.Contains(err.Error(), "pid") || !strings.Contains(err.Error(), looplock.Path(e.dir)) {
+	if err == nil || errors.Is(err, errs.ErrNeedsHuman) || !strings.Contains(err.Error(), "M-9") || !strings.Contains(err.Error(), "pid") || !strings.Contains(err.Error(), config.LoopLockPath(e.dir, e.cfg)) {
 		t.Fatalf("err = %v", err)
 	}
 	if got := e.rev(t, "origin/main"); got != trackingBefore {

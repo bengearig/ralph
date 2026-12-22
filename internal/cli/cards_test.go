@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/taskmanager/fake"
@@ -103,30 +104,32 @@ func TestCardsIDShowsSource(t *testing.T) {
 	}{
 		{"configured", "task_manager:\n  store_id: AB\n", "k7f", "ab (configured)\n", result{"ab", "config"}},
 		{"stored", "", "k7f", "k7f (generated, kept in the store)\n", result{"k7f", "store"}},
-		{"none", "", "", "none yet; one is generated when the first card is created\n", result{"", "none"}},
+		{"generated on open", "", "", "", result{"", "store"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newProjectEnv(t, "processor:\n  auto: false\n"+tt.yaml)
 			if tt.stored != "" {
-				a, err := openApp(t.Context(), e.rt, globalFlags(t, e.rt))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := a.st.SetMetaIfAbsent(t.Context(), store.StoreIDMetaKey, tt.stored); err != nil {
-					t.Fatal(err)
-				}
-				if err := a.Close(); err != nil {
+				st := openStore(t, config.StoragePath(e.rt.WorkDir, &config.Config{}))
+				if _, err := st.SetMetaIfAbsent(t.Context(), store.StoreIDMetaKey, tt.stored); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if got := e.mustRun("cards", "id"); got != tt.wantText {
-				t.Errorf("text = %q, want %q", got, tt.wantText)
-			}
+			text := e.mustRun("cards", "id")
 			var got result
 			e.mustJSON(&got, "cards", "id")
-			if got != tt.want {
-				t.Errorf("json = %+v, want %+v", got, tt.want)
+			want, wantText := tt.want, tt.wantText
+			if wantText == "" {
+				if len(got.StoreID) != 3 {
+					t.Fatalf("store_id = %q, want a generated identifier", got.StoreID)
+				}
+				want.StoreID, wantText = got.StoreID, got.StoreID+" (generated, kept in the store)\n"
+			}
+			if text != wantText {
+				t.Errorf("text = %q, want %q", text, wantText)
+			}
+			if got != want {
+				t.Errorf("json = %+v, want %+v", got, want)
 			}
 
 			a, err := openApp(t.Context(), e.rt, globalFlags(t, e.rt))
@@ -135,11 +138,12 @@ func TestCardsIDShowsSource(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = a.Close() })
 			kept, err := a.st.GetMeta(t.Context(), store.StoreIDMetaKey)
-			switch {
-			case tt.stored == "" && !errors.Is(err, store.ErrNotFound):
-				t.Errorf("store identifier = %q, %v; want none written", kept, err)
-			case tt.stored != "" && (err != nil || kept != tt.stored):
-				t.Errorf("store identifier = %q, %v; want %q", kept, err, tt.stored)
+			wantKept := tt.stored
+			if wantKept == "" {
+				wantKept = got.StoreID
+			}
+			if err != nil || kept != wantKept {
+				t.Errorf("store identifier = %q, %v; want %q", kept, err, wantKept)
 			}
 		})
 	}

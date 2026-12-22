@@ -408,7 +408,7 @@ func TestRunLockContention(t *testing.T) {
 	t.Parallel()
 	e := newRunEnv(t, nil)
 	e.task(t, "one", 1, domain.StatusTodo)
-	path := looplock.Path(e.dir)
+	path := config.LoopLockPath(e.dir, e.cfg)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -424,6 +424,37 @@ func TestRunLockContention(t *testing.T) {
 	}
 	if e.ws.calls != 0 || e.ws.closed != 0 {
 		t.Errorf("calls = %d, closed = %d", e.ws.calls, e.ws.closed)
+	}
+}
+
+func TestRunSharedLockNamesCheckout(t *testing.T) {
+	t.Parallel()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "shared.db")
+	e := newRunEnv(t, func(c *config.Config) { c.Storage.Path = db })
+	e.task(t, "one", 1, domain.StatusTodo)
+
+	var holder looplock.Holder
+	var held bool
+	_, err = e.run(t, t.Context(), func(_ context.Context, call int, _ executor.Session) (harness.Result, error) {
+		var err error
+		if holder, held, err = looplock.Probe(db + ".loop.lock"); err != nil {
+			t.Error(err)
+		}
+		e.finishWithFile(t, call)
+		return okResult, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !held {
+		t.Skip("locking is a no-op on this platform")
+	}
+	if holder.Checkout != e.dir {
+		t.Errorf("holder = %+v, want checkout %s", holder, e.dir)
 	}
 }
 

@@ -52,6 +52,10 @@ func TestRollbackScript(t *testing.T) {
 		wantStore := digest(t, filepath.Join(original.repo, ".ralph"))
 
 		f := afterCutover(t)
+		// The first command to open the store writes the checkout's record.
+		if res := f.run(t, f.repo, newBinary(t), "--project-dir", f.repo, "status"); res.code != 0 {
+			t.Fatalf("status: exit %d\n%s%s", res.code, res.stdout, res.stderr)
+		}
 		newDB, err := os.ReadFile(filepath.Join(f.repo, ".ralph", "ralph.db"))
 		if err != nil {
 			t.Fatal(err)
@@ -80,6 +84,9 @@ func TestRollbackScript(t *testing.T) {
 		}
 		if string(kept) != string(newDB) {
 			t.Error("the new store's database was not kept intact")
+		}
+		if _, err := os.Stat(filepath.Join(f.repo, ".ralph-rolled-back", stamps[0], "ralph.db.store_id")); err != nil {
+			t.Errorf("the new store's record was not kept: %v", err)
 		}
 		if status := f.git(t, "status", "--porcelain"); status != "" {
 			t.Errorf("git status not empty:\n%s", status)

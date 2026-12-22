@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryRowContext(ctx context.Context, query string, args ...any) scanner
 }
 
 // Store is a SQLite-backed store.Store.
@@ -39,6 +40,7 @@ var _ store.Store = (*Store)(nil)
 
 type options struct {
 	synchronous string
+	busyTimeout time.Duration
 }
 
 // Option adjusts how Open configures the database.
@@ -50,6 +52,13 @@ func WithoutSync() Option {
 	return func(o *options) { o.synchronous = "OFF" }
 }
 
+// WithBusyTimeout sets how long a write waits for another process's lock before
+// it fails with store.ErrBusy, in whole milliseconds; zero does not wait. The
+// default is 5 seconds.
+func WithBusyTimeout(d time.Duration) Option {
+	return func(o *options) { o.busyTimeout = d }
+}
+
 // Open opens the database at path, creating it and its directory when needed,
 // and applies the pending migrations.
 func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
@@ -57,7 +66,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 }
 
 func openWith(ctx context.Context, path string, migrations fs.FS, now func() time.Time, opts ...Option) (*Store, error) {
-	o := options{synchronous: "NORMAL"}
+	o := options{synchronous: "NORMAL", busyTimeout: 5 * time.Second}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -69,7 +78,7 @@ func openWith(ctx context.Context, path string, migrations fs.FS, now func() tim
 	}
 	dsn := "file:" + path +
 		"?_pragma=foreign_keys(1)" +
-		"&_pragma=busy_timeout(5000)" +
+		"&_pragma=busy_timeout(" + strconv.FormatInt(o.busyTimeout.Milliseconds(), 10) + ")" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(" + o.synchronous + ")" +
 		"&_txlock=immediate"
@@ -80,7 +89,7 @@ func openWith(ctx context.Context, path string, migrations fs.FS, now func() tim
 	// One connection serializes this process's writers; WAL and busy_timeout
 	// arbitrate between processes.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, q: db, now: now, path: path}
+	s := &Store{db: db, q: busyQuerier{db}, now: now, path: path}
 	if err := s.migrate(ctx, migrations); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -107,16 +116,16 @@ func (s *Store) inTx(ctx context.Context, fn func(*Store) error) error {
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("beginning transaction: %w", err)
+		return fmt.Errorf("beginning transaction: %w", mapBusy(err))
 	}
-	if err := fn(&Store{db: s.db, q: tx, tx: tx, now: s.now, path: s.path}); err != nil {
+	if err := fn(&Store{db: s.db, q: busyQuerier{tx}, tx: tx, now: s.now, path: s.path}); err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return errors.Join(err, fmt.Errorf("rolling back: %w", rbErr))
 		}
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing transaction: %w", err)
+		return fmt.Errorf("committing transaction: %w", mapBusy(err))
 	}
 	return nil
 }

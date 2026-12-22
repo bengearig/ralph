@@ -29,7 +29,7 @@ func Readiness(ctx context.Context, repo git.Repo, lockPath string, cfg *config.
 		if holder.PID != 0 {
 			who = fmt.Sprintf("a loop (pid %d, milestone %s)", holder.PID, holder.Milestone)
 		}
-		reasons = append(reasons, who+" is running in this project; its last commit may not have landed yet")
+		reasons = append(reasons, who+holder.In()+" is running in this project; its last commit may not have landed yet")
 	}
 
 	if branch != "" {

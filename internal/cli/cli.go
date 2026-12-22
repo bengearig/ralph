@@ -14,6 +14,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
@@ -43,6 +44,8 @@ type Runtime struct {
 	OutSize func() (width, height int, ok bool)
 	// StoreOptions are applied to every store a command opens. Production leaves it empty.
 	StoreOptions []sqlite.Option
+	// DetectFileSystem replaces the detection of the database's file system; production leaves it nil.
+	DetectFileSystem fscheck.Detector
 }
 
 type builder struct {

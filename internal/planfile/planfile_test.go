@@ -599,3 +599,54 @@ func TestMultilineValueStartingWithSpaceRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreIDs(t *testing.T) {
+	t.Parallel()
+	write := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("not a plan file"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		missing bool
+		files   []string
+		want    []string
+		wantErr bool
+	}{
+		{name: "missing directory", missing: true},
+		{name: "missing ids", files: []string{"tasks/a.md"}},
+		{name: "names listed", files: []string{"ids/abc.md", "ids/k7q2.md", "FORMAT"}, want: []string{"abc", "k7q2"}},
+		{name: "others ignored", files: []string{"ids/abc.md", "ids/def.txt", "ids/.tmp-1", "ids/ghj.md/kmn.md"}, want: []string{"abc"}},
+		{name: "ids is a file", files: []string{"ids"}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tc.missing {
+				dir = filepath.Join(dir, "plan")
+			}
+			for _, f := range tc.files {
+				write(t, filepath.Join(dir, filepath.FromSlash(f)))
+			}
+			got, err := StoreIDs(dir)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("StoreIDs = %v, want an error", got)
+				}
+				return
+			}
+			want := map[string]bool{}
+			for _, id := range tc.want {
+				want[id] = true
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("StoreIDs = %v, %v; want %v", got, err, want)
+			}
+		})
+	}
+}

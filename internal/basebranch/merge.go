@@ -75,7 +75,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, fmt.Errorf("%w: %s is %s, not DONE; only a finished %s can be merged", errs.ErrNeedsHuman, work.DisplayID, m.Status, kind)
 	}
 
-	lockPath := looplock.Path(projectDir)
+	lockPath := config.LoopLockPath(projectDir, cfg)
 	holder, held, err := looplock.Probe(lockPath)
 	if err != nil {
 		return res, err
@@ -85,6 +85,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		if holder.PID != 0 {
 			who = fmt.Sprintf("pid %d (%s)", holder.PID, holder.Milestone)
 		}
+		who += holder.In()
 		return res, fmt.Errorf("a %s loop holds %s: %s; merging switches branches, so wait for it to finish", names.Binary, lockPath, who)
 	}
 

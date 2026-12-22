@@ -7,14 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
 func initProject(t *testing.T, rt Runtime) {
@@ -31,6 +34,33 @@ func globalFlags(t *testing.T, rt Runtime, args ...string) *pflag.FlagSet {
 		t.Fatal(err)
 	}
 	return flags
+}
+
+func TestStatusWhileAnotherProcessWrites(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	// init leaves no store identifier; the first open adds it.
+	e.mustRun("status")
+	writer := openStore(t, config.StoragePath(e.rt.WorkDir, &config.Config{}))
+	e.rt.StoreOptions = append(e.rt.StoreOptions, sqlite.WithBusyTimeout(20*time.Millisecond))
+
+	ctx := t.Context()
+	err := writer.InTx(ctx, func(tx store.Store) error {
+		if _, err := tx.SetMetaIfAbsent(ctx, "holder", "writer"); err != nil {
+			return err
+		}
+		out, err := e.run("status")
+		if err != nil {
+			t.Errorf("status: %v", err)
+		}
+		if out != "no initiatives\n" {
+			t.Errorf("status = %q", out)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestFindProjectDir(t *testing.T) {
@@ -170,7 +200,7 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lock, err := looplock.Acquire(looplock.Path(rt.WorkDir), "milestone "+ms.ID)
+	lock, err := looplock.Acquire(config.LoopLockPath(rt.WorkDir, a.cfg), "milestone "+ms.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,5 +215,43 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 	}
 	if _, err := a.svc.DeleteTask(ctx, taskID, false); err != nil {
 		t.Errorf("DeleteTask after release: %v", err)
+	}
+}
+
+func TestTakenStoreIDsReadsPlanDir(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, planDir, want string
+	}{
+		{name: "default", want: filepath.Join(names.ProjectDir, "plan")},
+		{name: "configured", planDir: "tracked", want: "tracked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			projectDir := t.TempDir()
+			cfg := &config.Config{Plan: config.PlanConfig{Dir: tc.planDir}}
+			ids := filepath.Join(projectDir, tc.want, "ids")
+			if err := os.MkdirAll(ids, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ids, "abc.md"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			read := takenStoreIDs(projectDir, cfg)
+			if got, err := read(); err != nil || len(got) != 1 || !got["abc"] {
+				t.Errorf("taken = %v, %v; want abc", got, err)
+			}
+
+			if err := os.RemoveAll(ids); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(ids, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			planDir := filepath.Join(projectDir, tc.want)
+			if got, err := read(); err == nil || !strings.Contains(err.Error(), planDir) {
+				t.Errorf("taken = %v, %v; want an error naming %s", got, err, planDir)
+			}
+		})
 	}
 }

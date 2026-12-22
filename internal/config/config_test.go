@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -56,6 +58,73 @@ func TestStoragePath(t *testing.T) {
 			c := &Config{Storage: StorageConfig{Path: tc.path}}
 			if got := StoragePath(dir, c); got != tc.want {
 				t.Errorf("StoragePath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoopLockPath(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := func(project string) string { return filepath.Join(root, project, names.ProjectDir) }
+	dir := filepath.Join(root, "checkout")
+	own := filepath.Join(stateDir("checkout"), "ralph.db")
+	other := filepath.Join(stateDir("other"), "ralph.db")
+	shared := filepath.Join(root, "data", "shared.db")
+	for _, d := range []string{stateDir("checkout"), stateDir("other"), stateDir("fresh"), stateDir("linked"), filepath.Dir(shared)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{own, other, shared} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownLock := filepath.Join(stateDir("checkout"), "loop.lock")
+	otherLock := filepath.Join(stateDir("other"), "loop.lock")
+
+	type testCase struct{ name, project, path, want string }
+	tests := []testCase{
+		{"unset", dir, "", ownLock},
+		{"relative", dir, "../data/shared.db", shared + ".loop.lock"},
+		{"absolute", dir, shared, shared + ".loop.lock"},
+		{"own default database", dir, own, ownLock},
+		{"another checkout's default database", dir, other, otherLock},
+		{"missing database", dir, "../data/new.db", filepath.Join(root, "data", "new.db.loop.lock")},
+		{"missing default database", filepath.Join(root, "fresh"), "", filepath.Join(stateDir("fresh"), "loop.lock")},
+		{"missing directory", dir, "absent/plan.db", filepath.Join(dir, "absent", "plan.db.loop.lock")},
+	}
+
+	toDefault := filepath.Join(root, "to-default.db")
+	toShared := filepath.Join(root, "to-shared.db")
+	toData := filepath.Join(root, "to-data")
+	linkErr := errors.Join(
+		os.Symlink(other, toDefault),
+		os.Symlink(shared, toShared),
+		os.Symlink(filepath.Dir(shared), toData),
+		os.Symlink(shared, filepath.Join(stateDir("linked"), "ralph.db")),
+	)
+	if linkErr == nil {
+		tests = append(tests,
+			testCase{"symlink to a default database", dir, toDefault, otherLock},
+			testCase{"symlink to another file", dir, toShared, shared + ".loop.lock"},
+			testCase{"default database is a symlink", filepath.Join(root, "linked"), "", shared + ".loop.lock"},
+			testCase{"missing database in a symlinked directory", dir, filepath.Join(toData, "new.db"), filepath.Join(root, "data", "new.db.loop.lock")},
+		)
+	} else {
+		t.Logf("skipping the symlink cases: %v", linkErr)
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Storage: StorageConfig{Path: tc.path}}
+			if got := LoopLockPath(tc.project, c); got != tc.want {
+				t.Errorf("LoopLockPath(%q) = %q, want %q", tc.path, got, tc.want)
 			}
 		})
 	}

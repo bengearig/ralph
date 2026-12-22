@@ -6,6 +6,8 @@ const (
 	Binary     = "ralph"
 	ProjectDir = ".ralph"
 	GlobalDir  = "ralph"
+	// StoreIDFile is in ProjectDir, named so the database's ignore rule covers it.
+	StoreIDFile = "ralph.db.store_id"
 )
 
 const (

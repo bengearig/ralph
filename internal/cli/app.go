@@ -17,16 +17,19 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/embed/ollama"
+	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/storecheck"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -116,9 +119,17 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
-	st, err := sqlite.Open(ctx, config.StoragePath(projectDir, cfg), rt.StoreOptions...)
+	dbPath := config.StoragePath(projectDir, cfg)
+	if err := fscheck.CheckWith(dbPath, cfg.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
+		return nil, err
+	}
+	st, err := sqlite.Open(ctx, dbPath, rt.StoreOptions...)
 	if err != nil {
 		return nil, err
+	}
+	// Before wireApp, so a refused database gets no project.
+	if err := checkStoreID(ctx, st, projectDir, dbPath, cfg); err != nil {
+		return nil, errors.Join(err, st.Close())
 	}
 	a, err := wireApp(ctx, st, rt, projectDir, cfg, opts)
 	if err != nil {
@@ -148,12 +159,13 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		ProjectID:      project.Project.ID,
 		Log:            log,
 		StallThreshold: cfg.Loop.StallThreshold,
-		LoopGuard:      looplock.NewGuard(looplock.Path(projectDir)),
+		LoopGuard:      looplock.NewGuard(config.LoopLockPath(projectDir, cfg)),
 		Index:          idx,
 		SearchLimit:    cfg.Search.Limit,
 		CardProvider:   cardProviderName(cfg),
 		CardKinds:      cfg.TaskManager.CardKinds,
 		StoreID:        cfg.TaskManager.StoreID,
+		TakenStoreIDs:  takenStoreIDs(projectDir, cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -194,6 +206,29 @@ func cardProviderName(cfg *config.Config) string {
 		return ""
 	}
 	return cfg.TaskManager.Provider
+}
+
+// takenStoreIDs returns a reader of the identifiers that have an ID file in the
+// plan directory.
+func takenStoreIDs(projectDir string, cfg *config.Config) func() (map[string]bool, error) {
+	return func() (map[string]bool, error) {
+		dir := config.PlanDir(projectDir, cfg)
+		ids, err := planfile.StoreIDs(dir)
+		if err != nil {
+			return nil, fmt.Errorf("read the store identifiers in the plan directory %s: %w", dir, err)
+		}
+		return ids, nil
+	}
+}
+
+// checkStoreID gives the database an identifier and refuses one that differs
+// from the checkout's record.
+func checkStoreID(ctx context.Context, st store.Store, projectDir, dbPath string, cfg *config.Config) error {
+	id, err := store.EnsureStoreIDAvoiding(ctx, st, nil, takenStoreIDs(projectDir, cfg))
+	if err != nil {
+		return err
+	}
+	return storecheck.Verify(filepath.Join(projectDir, names.ProjectDir), dbPath, id)
 }
 
 // appOption adjusts an app before its processor is built.

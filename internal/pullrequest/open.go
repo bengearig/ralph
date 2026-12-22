@@ -11,7 +11,6 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/gitnaming"
 	"github.com/bengearig/ralph/internal/loop"
-	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/service"
@@ -178,7 +177,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	if !opts.Force && m.PullRequest == nil {
 		rm := m
 		rm.ID = ref
-		reasons, err := Readiness(ctx, in.Repo, looplock.Path(d.ProjectDir), cfg, rm, tasks, branch)
+		reasons, err := Readiness(ctx, in.Repo, config.LoopLockPath(d.ProjectDir, cfg), cfg, rm, tasks, branch)
 		switch {
 		case err != nil && !opts.DryRun:
 			return res, err
