@@ -48,6 +48,43 @@ func TestEveryPortMethodIsCovered(t *testing.T) {
 	}
 }
 
+func TestEveryIdentityMethodIsCovered(t *testing.T) {
+	t.Parallel()
+
+	typ := reflect.TypeOf((*store.IdentityStore)(nil)).Elem()
+	methods := make(map[string]bool, typ.NumMethod())
+	for i := range typ.NumMethod() {
+		methods[typ.Method(i).Name] = true
+	}
+
+	covered := make(map[string]bool)
+	for _, c := range identityGroup.cases {
+		for _, name := range c.Covers {
+			if !methods[name] {
+				t.Errorf("%s/%s covers %q, which is not a method of store.IdentityStore", identityGroup.name, c.Name, name)
+			}
+			covered[name] = true
+		}
+	}
+
+	for name := range methods {
+		if !covered[name] {
+			t.Errorf("no case covers %s", name)
+		}
+	}
+}
+
+func TestIdentityGroupIsOutsideTheRegistry(t *testing.T) {
+	t.Parallel()
+
+	if identityGroup.name != "identity" {
+		t.Errorf("identity group is named %q", identityGroup.name)
+	}
+	if slices.Contains(Groups(), identityGroup.name) {
+		t.Error("Run must not run the identity group: store.IdentityStore is optional")
+	}
+}
+
 func TestGroupsRegistry(t *testing.T) {
 	t.Parallel()
 
@@ -80,7 +117,7 @@ func TestCasesAreWellFormed(t *testing.T) {
 	t.Parallel()
 
 	namePattern := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	for _, g := range registry {
+	for _, g := range append(slices.Clone(registry), identityGroup) {
 		if len(g.cases) == 0 {
 			t.Errorf("group %s has no cases", g.name)
 		}

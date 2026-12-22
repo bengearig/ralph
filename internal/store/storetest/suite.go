@@ -1,7 +1,8 @@
 // Package storetest is the conformance suite every store adapter must pass.
 //
 // An adapter's test calls Run with a Factory that returns a new, empty store
-// each time. The cases follow the store port contract.
+// each time, and RunIdentity too when its store implements store.IdentityStore.
+// The cases follow the store port contract.
 package storetest
 
 import (
@@ -17,7 +18,8 @@ import (
 type Factory func(t *testing.T) store.Store
 
 // Case is one conformance check. Covers lists the names of the store.Store
-// methods the case exercises.
+// methods the case exercises, or in the identity group the store.IdentityStore
+// methods.
 type Case struct {
 	Name   string
 	Covers []string
@@ -77,16 +79,21 @@ func RunGroups(t *testing.T, f Factory, groups ...string) {
 		t.Fatal(err)
 	}
 	for _, g := range selected {
-		t.Run(g.name, func(t *testing.T) {
-			t.Parallel()
-			for _, c := range g.cases {
-				t.Run(c.Name, func(t *testing.T) {
-					t.Parallel()
-					c.Run(t, f(t))
-				})
-			}
-		})
+		runGroup(t, f, g)
 	}
+}
+
+func runGroup(t *testing.T, f Factory, g group) {
+	t.Helper()
+	t.Run(g.name, func(t *testing.T) {
+		t.Parallel()
+		for _, c := range g.cases {
+			t.Run(c.Name, func(t *testing.T) {
+				t.Parallel()
+				c.Run(t, f(t))
+			})
+		}
+	})
 }
 
 func selectGroups(names []string) ([]group, error) {

@@ -81,7 +81,7 @@ func checkStamped(t *testing.T, label string, id int64, stableID string, times .
 }
 
 // sameValue compares two values of one struct type field by field, comparing
-// times with Equal and requiring read-back times to be UTC.
+// times, and pointers to them, with Equal and requiring read-back times to be UTC.
 func sameValue(t *testing.T, label string, got, want any) {
 	t.Helper()
 	g, w := reflect.ValueOf(got), reflect.ValueOf(want)
@@ -97,6 +97,20 @@ func sameValue(t *testing.T, label string, got, want any) {
 			}
 			if gt.Location() != time.UTC {
 				t.Errorf("%s.%s = %v, want UTC", label, name, gt)
+			}
+			continue
+		}
+		if gt, ok := gf.(*time.Time); ok {
+			wt := wf.(*time.Time)
+			switch {
+			case gt == nil || wt == nil:
+				if gt != wt {
+					t.Errorf("%s.%s = %v, want %v", label, name, gt, wt)
+				}
+			case !gt.Equal(*wt):
+				t.Errorf("%s.%s = %v, want %v", label, name, *gt, *wt)
+			case gt.Location() != time.UTC:
+				t.Errorf("%s.%s = %v, want UTC", label, name, *gt)
 			}
 			continue
 		}
