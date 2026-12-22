@@ -7,10 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-
-	"go.yaml.in/yaml/v3"
 )
 
 func requireJQ(t *testing.T) {
@@ -210,39 +209,60 @@ func TestFilterTestOutputInputs(t *testing.T) {
 	})
 }
 
-func ciTestJob(t *testing.T) []workflowStep {
+// runCIStep runs a step's script the way Actions runs `shell: bash`, with fakeGo standing in for go.
+func runCIStep(t *testing.T, script, fakeGo string) (stdout, stderr, dir string, code int) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	bash, err := exec.LookPath("bash")
 	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	dir = t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	work := filepath.Join(dir, "work")
+	for _, d := range []string{bin, work, filepath.Join(dir, "runner")} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(repoScripts(t), filepath.Join(work, "scripts")); err != nil {
 		t.Fatal(err)
 	}
-	var wf workflowFile
-	if err := yaml.Unmarshal(data, &wf); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+fakeGo), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return wf.Jobs["test"].Steps
+	cmd := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "RUNNER_TEMP="+filepath.Join(dir, "runner"), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out, errOut bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errOut
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			t.Fatal(err)
+		}
+		code = ee.ExitCode()
+	}
+	return out.String(), errOut.String(), dir, code
+}
+
+const fakeModulePackages = `example.com/m/cmd/ralph
+example.com/m/internal/ci
+example.com/m/internal/cli
+example.com/m/internal/cli/sub
+example.com/m/internal/clix
+`
+
+// fakeGoTest answers `go list` with fakeModulePackages; any other command records its arguments beside fixture.
+func fakeGoTest(fixture string, status int) string {
+	return fmt.Sprintf("if [ \"$1\" = list ]; then printf '%%s' '%s'; exit 0; fi\nprintf '%%s\\n' \"$@\" >%q\ncat %q\nexit %d\n",
+		fakeModulePackages, fixture+".args", fixture, status)
 }
 
 func TestCIWorkflowTestStep(t *testing.T) {
 	t.Parallel()
 	requireJQ(t)
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash is not on PATH")
-	}
-	steps := ciTestJob(t)
-	var run, timesRun string
-	for _, s := range steps {
-		switch s.Name {
-		case "Test":
-			run = s.Run
-		case "Check test times":
-			timesRun = s.Run
-		}
-	}
-	if run == "" {
-		t.Fatal("no step named Test")
-	}
+	wf := loadWorkflow(t, "ci.yml")
 
 	const pkg = "example.com/m/a"
 	passing := eventsJSON(append(passingTest(pkg, "TestOne"),
@@ -258,62 +278,78 @@ func TestCIWorkflowTestStep(t *testing.T) {
 		name    string
 		fixture string
 		status  int
-		code    int
 		want    string
 	}{
-		{"pass", passing, 0, 0, "ok  \t" + pkg + "\t0.5s\n"},
-		{"fail", failing, 1, 1, "=== RUN   TestBad\n    x_test.go:9: boom\n--- FAIL: TestBad (0.00s)\nFAIL\t" + pkg + "\t0.1s\n"},
+		{"pass", passing, 0, "ok  \t" + pkg + "\t0.5s\n"},
+		{"fail", failing, 1, "=== RUN   TestBad\n    x_test.go:9: boom\n--- FAIL: TestBad (0.00s)\nFAIL\t" + pkg + "\t0.1s\n"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			bin := filepath.Join(dir, "bin")
-			runner := filepath.Join(dir, "runner")
-			work := filepath.Join(dir, "work")
-			for _, d := range []string{bin, runner, work} {
-				if err := os.Mkdir(d, 0o755); err != nil {
+	for _, job := range ciTestJobs {
+		run := namedStep(t, wf.Jobs[job], "Test").Run
+		for _, tt := range tests {
+			t.Run(job+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				fixture := filepath.Join(t.TempDir(), "fixture.json")
+				if err := os.WriteFile(fixture, []byte(tt.fixture), 0o644); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if err := os.Symlink(repoScripts(t), filepath.Join(work, "scripts")); err != nil {
-				t.Fatal(err)
-			}
-			fixture := filepath.Join(dir, "fixture.json")
-			if err := os.WriteFile(fixture, []byte(tt.fixture), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			fake := fmt.Sprintf("#!/bin/sh\ncat %q\nexit %d\n", fixture, tt.status)
-			if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), bash, "-c", run)
-			cmd.Dir = work
-			cmd.Env = append(os.Environ(), "RUNNER_TEMP="+runner, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout = &stdout
-			cmd.Stderr = &stderr
-			code := 0
-			if err := cmd.Run(); err != nil {
-				var ee *exec.ExitError
-				if !errors.As(err, &ee) {
+				stdout, stderr, dir, code := runCIStep(t, run, fakeGoTest(fixture, tt.status))
+				if code != tt.status || stdout != tt.want {
+					t.Fatalf("code %d, output %q, stderr %q, want code %d, output %q", code, stdout, stderr, tt.status, tt.want)
+				}
+				saved, err := os.ReadFile(filepath.Join(dir, "runner", "test.json"))
+				if err != nil {
 					t.Fatal(err)
 				}
-				code = ee.ExitCode()
-			}
-			if code != tt.code || stdout.String() != tt.want {
-				t.Fatalf("code %d, output %q, stderr %q, want code %d, output %q", code, stdout.String(), stderr.String(), tt.code, tt.want)
-			}
-			saved, err := os.ReadFile(filepath.Join(runner, "test.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(saved) != tt.fixture {
-				t.Fatalf("test.json = %q, want the full fixture", saved)
-			}
-		})
+				if string(saved) != tt.fixture {
+					t.Fatalf("test.json = %q, want the full fixture", saved)
+				}
+			})
+		}
+		times := namedStep(t, wf.Jobs[job], "Check test times")
+		if times.If != "success()" || times.Run != `scripts/check-test-times.sh "$RUNNER_TEMP/test.json"` {
+			t.Errorf("%s: Check test times if = %q, run = %q", job, times.If, times.Run)
+		}
 	}
-	if !strings.Contains(timesRun, `"$RUNNER_TEMP/test.json"`) || !strings.Contains(timesRun, "scripts/check-test-times.sh") {
-		t.Errorf("Check test times step does not read $RUNNER_TEMP/test.json: %q", timesRun)
+}
+
+func TestCIWorkflowTestJobsCoverEveryPackage(t *testing.T) {
+	t.Parallel()
+	requireJQ(t)
+	wf := loadWorkflow(t, "ci.yml")
+
+	var tested []string
+	for _, job := range ciTestJobs {
+		fixture := filepath.Join(t.TempDir(), "fixture.json")
+		if err := os.WriteFile(fixture, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, stderr, _, code := runCIStep(t, namedStep(t, wf.Jobs[job], "Test").Run, fakeGoTest(fixture, 0))
+		if code != 0 {
+			t.Fatalf("%s: code %d, stderr %q", job, code, stderr)
+		}
+		args, err := os.ReadFile(fixture + ".args")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, arg := range strings.Fields(string(args)) {
+			switch {
+			case arg == "./internal/cli":
+				tested = append(tested, "example.com/m/internal/cli")
+			case strings.HasPrefix(arg, "example.com/") || strings.HasPrefix(arg, "./"):
+				tested = append(tested, arg)
+			}
+		}
 	}
+	slices.Sort(tested)
+	if want := strings.Fields(fakeModulePackages); !slices.Equal(tested, want) {
+		t.Errorf("tested = %q, want each of %q once", tested, want)
+	}
+
+	t.Run("go list fails", func(t *testing.T) {
+		t.Parallel()
+		const fake = "if [ \"$1\" = list ]; then echo example.com/m/a; exit 1; fi\nexit 0\n"
+		if _, _, _, code := runCIStep(t, namedStep(t, wf.Jobs["test"], "Test").Run, fake); code == 0 {
+			t.Error("Test step passed although go list failed")
+		}
+	})
 }

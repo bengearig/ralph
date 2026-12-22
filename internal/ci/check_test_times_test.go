@@ -183,28 +183,6 @@ func TestCheckTestTimesDefaultAllowlistParses(t *testing.T) {
 	}
 }
 
-func TestCIWorkflowGuardsTestTimes(t *testing.T) {
-	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(data)
-	start := strings.Index(text, "\n  test:")
-	if start < 0 {
-		t.Fatal("no test job")
-	}
-	job := text[start+1:]
-	if end := strings.Index(job, "\n\n"); end >= 0 {
-		job = job[:end]
-	}
-	for _, want := range []string{"go test -race -count=1 -json", "scripts/check-test-times.sh"} {
-		if !strings.Contains(job, want) {
-			t.Errorf("test job lacks %q", want)
-		}
-	}
-}
-
 func TestCheckTestTimesDefaultLimit(t *testing.T) {
 	t.Parallel()
 	script := checkTimesScript(t)

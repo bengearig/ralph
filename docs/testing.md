@@ -134,22 +134,44 @@ go test -json ./... | scripts/check-test-times.sh
 
 ## What CI checks
 
-Nothing runs on a push or merge to `main`. Pull requests run these checks, defined in `.github/workflows`:
+Pull requests run these checks, defined in `.github/workflows`. A push or merge to `main` runs only the cache workflow,
+which runs no tests.
 
-- **build**, **vet** and **test** with the race detector (`go build ./...`, `go vet ./...`,
-  `go test -race -count=1 ./...`), plus the sleep check `scripts/check-test-conventions.sh`. The test step runs
-  `go test -json` once and keeps its output in a JSON file, and a following step runs the time guard on that file. The
-  log shows only the package results and the output of failed tests, filtered by `scripts/filter-test-output.sh`; the
-  full per-test output is in the JSON file.
-- **cross-compile** without cgo, for linux/amd64 only. To save Actions minutes, the test step also sets
+- **vet** and **test** with the race detector (`go vet ./...`, `go test -race`), plus the sleep check
+  `scripts/check-test-conventions.sh`. The tests are split into two jobs that run in parallel: `test-cli` runs
+  `./internal/cli`, and `test` runs every other package, as listed by `go list ./...`, along with vet and the sleep
+  check. Each test step runs `go test -json` once and keeps its output in a JSON file, and a following step runs the
+  time guard on that file. The log shows only the package results and the output of failed tests, filtered by
+  `scripts/filter-test-output.sh`; the full per-test output is in the JSON file.
+- **cross-compile** without cgo, for linux/amd64 only. To save Actions minutes, the test steps also set
   `CI_NATIVE_ONLY`, which skips the packaging tests that build for another platform.
 - **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.
 - **signatures**, `scripts/check-signatures.sh`, which asks GitHub for each commit's verification verdict and fails
   on any commit without a verified signature. The public key must be registered on the author's GitHub account as a
   Signing key.
 
-A pushed version tag runs the release workflow. It runs build, vet, the sleep check and the race tests, including the
-cross-platform packaging tests, then builds every release platform. Lint, format and the test time guard run on pull
-requests only.
+A pushed version tag runs the release workflow. It runs build (`go build ./...`), vet, the sleep check and the race
+tests, including the cross-platform packaging tests, then builds every release platform. Lint, format and the test time
+guard run on pull requests only.
 
 Making these checks required to merge is branch protection, set in GitHub by a person; the workflows only report.
+
+### The SQLite engine is not race-instrumented
+
+Every race run in the workflows passes `-gcflags='modernc.org/sqlite/lib=-race=false'`. That package is the SQLite
+engine, C translated to Go, and instrumenting it made the race tests of packages that use a store much slower. The cost
+is that races inside the engine are not detected. ralph's own code and the database driver around the engine are still
+instrumented. Do not widen the pattern to `modernc.org/...`: that also uninstruments the C runtime that does the
+engine's locking, and the detector then reports data races that are not there. To run the race tests as CI does:
+
+```sh
+go test -race -gcflags='modernc.org/sqlite/lib=-race=false' ./...
+```
+
+### The Go caches
+
+Pull requests restore the Go caches and never save them. The cache workflow, `cache.yml`, fills them on each push to
+`main`: one for the test jobs, one for lint and one for cross-compile. Each key ends in the commit, so a pull request
+restores the newest cache for the same Go version and `go.sum`, or failing that for the same Go version. The test cache
+is built by compiling and linking the test binaries without running them (`go test -exec true`). The release and
+signatures workflows do not use these caches.

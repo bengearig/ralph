@@ -3,6 +3,7 @@ package ci
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,11 +30,14 @@ type workflowJob struct {
 }
 
 type workflowStep struct {
-	Name string            `yaml:"name"`
-	If   string            `yaml:"if"`
-	Uses string            `yaml:"uses"`
-	Run  string            `yaml:"run"`
-	Env  map[string]string `yaml:"env"`
+	ID    string            `yaml:"id"`
+	Name  string            `yaml:"name"`
+	If    string            `yaml:"if"`
+	Uses  string            `yaml:"uses"`
+	With  map[string]string `yaml:"with"`
+	Shell string            `yaml:"shell"`
+	Run   string            `yaml:"run"`
+	Env   map[string]string `yaml:"env"`
 }
 
 type dispatchInput struct {
@@ -124,14 +128,9 @@ func TestReleaseWorkflow(t *testing.T) {
 
 	t.Run("check job", func(t *testing.T) {
 		t.Parallel()
-		var runs []string
-		for _, s := range wf.Jobs["check"].Steps {
-			if s.Run != "" {
-				runs = append(runs, s.Run)
-			}
-		}
-		want := []string{"go build ./...", "go vet ./...", "scripts/check-test-conventions.sh", "go test -race -count=1 ./..."}
-		if strings.Join(runs, "\n") != strings.Join(want, "\n") {
+		runs := jobRuns(wf.Jobs["check"])
+		want := []string{"go build ./...", "go vet ./...", "scripts/check-test-conventions.sh", "go test -race " + sqliteNoRace + " -count=1 ./..."}
+		if !slices.Equal(runs, want) {
 			t.Errorf("check runs = %q, want %q", runs, want)
 		}
 	})
