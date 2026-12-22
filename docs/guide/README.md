@@ -23,4 +23,5 @@ it, and after that pick whichever topic you need. Sections are linked here as th
 - [Installation](installation.md)
 - [Quick start](quick-start.md)
 - [Concepts](concepts.md)
+- [How ralph works](systems/README.md)
 - [Operating ralph](operating/README.md)

@@ -27,7 +27,7 @@ Does not change:
 - The tracked `.ralph/config.yaml` stays where it is. Its settings move to the new schema in a pull request that is
   merged before the cutover, because the preflight loads it with the new binary.
 - Your plan: every ID, status, note and document is copied by `ralph migrate poc`. What it keeps and what it does not
-  is in [Migrating the proof of concept's plan](migrating.md).
+  is in [Migrating the proof of concept's plan](guide/operating/migrating.md).
 
 ## Before you start
 
