@@ -138,5 +138,5 @@ subscription you disable is different: it misses the events delivered while it i
 | `processor.auto` | `true` | `RALPH_PROCESSOR__AUTO` | Make a pass before commands. |
 | `processor.auto_timeout` | `5s` | `RALPH_PROCESSOR__AUTO_TIMEOUT` | Longest an automatic pass may take; must be positive. |
 
-For more detail, see how [search indexing](../../diagrams/search-indexing.md) and
-[issue write-back](../../diagrams/issue-write-back.md) work.
+For more detail, see how [search indexing](search.md#when-text-is-indexed) and
+[issue write-back](../integrations/issue-tracker.md#write-back) work.

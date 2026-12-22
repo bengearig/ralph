@@ -94,8 +94,8 @@ stateDiagram-v2
 Each time a task goes from `IN_PROGRESS` back to `TODO` counts as a failure. When the count reaches
 `loop.stall_threshold`, the task becomes `BLOCKED` instead, so the loop does not keep spending on it.
 
-The one way out of `DONE` is [reconciling](../diagrams/task-state-machine.md) a milestone whose branch has lost the
-task's commit: it can reopen the task as `TODO`.
+The one way out of `DONE` is [reconciling](systems/planning.md#reopen-a-finished-task) a milestone whose branch has
+lost the task's commit: it can reopen the task as `TODO`.
 
 To move a task yourself, ask the agent, or use `ralph task status`. Cancel work you no longer want rather than deleting
 it, which you can do while a task is `PROPOSED`, `TODO` or `BLOCKED`; deleting is for mistakes such as duplicates.
@@ -199,4 +199,4 @@ not committed to git, so a fresh clone starts without it, and it is yours to [ba
 The agent reaches it through ralph's MCP server, and you through the `ralph` command.
 
 To share a plan between clones, `ralph plan` writes it to files under `.ralph/plan` that you commit, and merges other
-people's changes back in. See [plan sharing](../diagrams/plan-sharing.md).
+people's changes back in. See [plan sharing](systems/plan-sharing.md).
