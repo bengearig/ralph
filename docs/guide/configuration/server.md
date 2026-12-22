@@ -35,6 +35,8 @@ export RALPH_SERVER__LISTEN=127.0.0.1:9000
 `--listen` overrides `server.listen`, and `--db` overrides `storage.path`.
 
 The database has no default here: `ralph serve` needs `--db` or [`storage.path`](project-and-storage.md#storage).
+The [`ralph server`](../reference/cli/server.md) commands, which administer the same database directly, choose it the
+same way.
 
 ```sh
 ralph serve --db /var/lib/ralph/server.db --listen 127.0.0.1:9000

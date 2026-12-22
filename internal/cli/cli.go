@@ -56,7 +56,7 @@ type builder struct {
 	loaded *config.Loaded
 	// watchClock drives watches; nil means the real clock.
 	watchClock watch.Clock
-	// clock supplies the time of a source check; nil means the real clock.
+	// clock supplies the time of source checks and server administration; nil means the real clock.
 	clock func() time.Time
 	// notifiers are handed to each opened app; tests set them.
 	notifiers []notifier.Notifier
@@ -104,7 +104,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(),
 	)
 	a.root = root
 	return a

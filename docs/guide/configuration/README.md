@@ -85,7 +85,7 @@ Some flags set a setting:
 | Flag | Setting | Commands |
 |---|---|---|
 | `--log-level` | `log.level` | Any command. |
-| `--db` | `storage.path` | [`ralph serve`](server.md). |
+| `--db` | `storage.path` | [`ralph serve`](server.md) and [`ralph server`](server.md#flags-and-the-database). |
 | `--listen` | `server.listen` | [`ralph serve`](server.md). |
 
 Other flags, such as `--json`, `--project-dir`, `--config` and `ralph serve --allow-non-loopback`, say how a command runs

@@ -44,7 +44,8 @@ flowchart TD
 ## Storage and plan settings
 
 - `storage.path`: the database file. Empty means `ralph.db` in the project's `.ralph` directory; a relative path is taken
-  from the project directory. `ralph serve` has no default and takes a relative path from the working directory.
+  from the project directory. `ralph serve` and `ralph server` have no default and take a relative path from the
+  working directory.
 - `storage.allow_unsafe_path`: opens a database on a network or virtual file system, where SQLite's locks are not
   reliable. Off by default.
 - `plan.dir`: the directory of the tracked plan files, relative to the project directory. `.ralph/plan` by default.

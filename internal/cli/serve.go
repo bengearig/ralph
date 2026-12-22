@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,10 +15,8 @@ import (
 	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
-	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
 func (b *builder) serveCommand() *cobra.Command {
@@ -70,17 +67,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 	if err != nil {
 		return err
 	}
-	if cfg.Storage.Path == "" {
-		return errors.New("no database path: set --db or storage.path")
-	}
-	dbPath, err := filepath.Abs(config.StoragePath(b.rt.WorkDir, cfg))
-	if err != nil {
-		return err
-	}
-	if err := fscheck.CheckWith(dbPath, cfg.Storage.AllowUnsafePath, b.rt.DetectFileSystem); err != nil {
-		return err
-	}
-	st, err := sqlite.Open(ctx, dbPath, b.rt.StoreOptions...)
+	st, dbPath, err := b.openServerDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}

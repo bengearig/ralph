@@ -47,6 +47,13 @@ func (s *Service) GetProject(ctx context.Context) (ProjectView, error) {
 	if err != nil {
 		return ProjectView{}, err
 	}
+	return NewProjectView(p, repos), nil
+}
+
+// NewProjectView is the view of a project bound to the repositories, the primary
+// one listed first.
+func NewProjectView(p domain.Project, repos []domain.Repository) ProjectView {
+	repos = slices.Clone(repos)
 	slices.SortStableFunc(repos, func(a, b domain.Repository) int {
 		switch {
 		case a.Primary == b.Primary:
@@ -65,7 +72,7 @@ func (s *Service) GetProject(ctx context.Context) (ProjectView, error) {
 	for _, r := range repos {
 		view.Repositories = append(view.Repositories, repositoryView(r))
 	}
-	return view, nil
+	return view
 }
 
 // AddRepository binds a repository to the project. The first repository of a

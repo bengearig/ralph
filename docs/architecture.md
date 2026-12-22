@@ -142,6 +142,9 @@ limits what such a session may create in that store, so the MCP server and the C
 Local commands and the API server build the application services in `internal/appservice`, so both take the same settings
 from configuration. The server builds one for the project of each request, over one store and search index.
 
+Administering a server's principals, API keys, grants and projects lives in `internal/identity`. `ralph server` runs it
+over the database directly; the API's administration routes are to run the same operations.
+
 ## Deployment profiles
 
 ```mermaid
