@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/migrate"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/storecheck"
 )
 
 func (b *builder) migrateCommand() *cobra.Command {
@@ -62,6 +64,8 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 		return err
 	}
 	report := migrate.NewReport(src, mapping, a.project.Project.Name, dryRun)
+	// Returned only after the report: the migration is committed by then.
+	var recordErr error
 	if !dryRun {
 		err := a.st.InTx(ctx, func(tx store.Store) error {
 			restorer, ok := tx.(store.Restorer)
@@ -89,15 +93,31 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 			}
 			return errors.New("verification failed: the target was not changed")
 		}
+		recordErr = a.recordStoreID(ctx)
 	}
 	if err := a.writeMigrateReport(report); err != nil {
-		return err
+		return errors.Join(err, recordErr)
 	}
 	if dryRun || a.json {
-		return nil
+		return recordErr
 	}
 	_, err = fmt.Fprintf(a.rt.Out, "next: run \"%s index --rebuild\" to build the search index; search finds nothing until then\n", names.Binary)
-	return err
+	return errors.Join(err, recordErr)
+}
+
+// recordStoreID updates the checkout's record after a migration replaced the
+// database's identifier.
+func (a *app) recordStoreID(ctx context.Context) error {
+	stateDir := filepath.Join(a.projectDir, names.ProjectDir)
+	id, err := store.StoreID(ctx, a.st)
+	if err == nil {
+		err = storecheck.Record(stateDir, id)
+	}
+	if err != nil {
+		return fmt.Errorf("the plan was migrated, but its store identifier was not recorded; delete %s before the next command: %w",
+			storecheck.Path(stateDir), err)
+	}
+	return nil
 }
 
 var errVerificationFailed = errors.New("verification failed")

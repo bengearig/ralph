@@ -28,7 +28,7 @@ func (b *builder) cardsIDCommand() *cobra.Command {
 		Use:   "id",
 		Short: "Show the store identifier that stamps this clone's cards",
 		Long: "Show the store identifier that tells this clone's cards apart from other clones' in a shared tracker\n" +
-			"project, and where it comes from. It never creates one.",
+			"project, and where it comes from.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
@@ -42,14 +42,9 @@ func (b *builder) cardsIDCommand() *cobra.Command {
 						Source  string `json:"source"`
 					}{id, source})
 				}
-				var line string
-				switch source {
-				case service.StoreIDSourceConfig:
+				line := id + " (generated, kept in the store)"
+				if source == service.StoreIDSourceConfig {
 					line = id + " (configured)"
-				case service.StoreIDSourceStore:
-					line = id + " (generated, kept in the store)"
-				default:
-					line = "none yet; one is generated when the first card is created"
 				}
 				_, err = fmt.Fprintln(a.rt.Out, line)
 				return err

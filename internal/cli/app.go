@@ -29,6 +29,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/storecheck"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -126,6 +127,10 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 	if err != nil {
 		return nil, err
 	}
+	// Before wireApp, so a refused database gets no project.
+	if err := checkStoreID(ctx, st, projectDir, dbPath, cfg); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
 	a, err := wireApp(ctx, st, rt, projectDir, cfg, opts)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -214,6 +219,16 @@ func takenStoreIDs(projectDir string, cfg *config.Config) func() (map[string]boo
 		}
 		return ids, nil
 	}
+}
+
+// checkStoreID gives the database an identifier and refuses one that differs
+// from the checkout's record.
+func checkStoreID(ctx context.Context, st store.Store, projectDir, dbPath string, cfg *config.Config) error {
+	id, err := store.EnsureStoreIDAvoiding(ctx, st, nil, takenStoreIDs(projectDir, cfg))
+	if err != nil {
+		return err
+	}
+	return storecheck.Verify(filepath.Join(projectDir, names.ProjectDir), dbPath, id)
 }
 
 // appOption adjusts an app before its processor is built.

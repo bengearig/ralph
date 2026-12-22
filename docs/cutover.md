@@ -175,8 +175,9 @@ If the cutover fails, it has already rolled back. To undo a cutover that succeed
    ```
 
    The options are `--repo DIR` (the default is the current directory), `--dry-run` and `-h`/`--help`. The script moves
-   the new store's `ralph.db`, its `-wal` and `-shm` files and `runs` into `.ralph-rolled-back/<UTC timestamp>`, moves
-   everything in `.ralph-poc` back into `.ralph`, and removes the empty `.ralph-poc`. Nothing is deleted.
+   the new store's `ralph.db`, its `-wal` and `-shm` files, its `ralph.db.store_id` record and `runs` into
+   `.ralph-rolled-back/<UTC timestamp>`, moves everything in `.ralph-poc` back into `.ralph`, and removes the empty
+   `.ralph-poc`. Nothing is deleted.
 4. Revert the cutover commits (the rename, the integration files and the configuration), or check out the commit before
    them. The script edits no tracked file.
 5. Put the PoC's binary back as `ralph`:
