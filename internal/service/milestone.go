@@ -106,6 +106,11 @@ func (s *Service) GetMilestone(ctx context.Context, id int64) (MilestoneView, er
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindMilestone, id); err != nil {
 		return MilestoneView{}, err
 	}
+	if !i.Implicit {
+		if v.OriginIDs, err = s.originIDs(ctx, domain.KindMilestone, id); err != nil {
+			return MilestoneView{}, err
+		}
+	}
 	return v, nil
 }
 

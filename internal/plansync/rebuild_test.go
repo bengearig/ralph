@@ -71,7 +71,7 @@ func (g *target) counts(t *testing.T) map[string]int {
 	out := map[string]int{}
 	for _, table := range []string{
 		"initiatives", "milestones", "tasks", "task_notes", "documents", "initiative_sources", "cards",
-		"plan_sync_base", "events", "event_deliveries", "chunks", "index_inbox", "store_meta",
+		"plan_sync_base", "origin_ids", "events", "event_deliveries", "chunks", "index_inbox", "store_meta",
 	} {
 		var n int
 		ok(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&n))

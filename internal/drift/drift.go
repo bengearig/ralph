@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -205,7 +206,7 @@ func check(ctx context.Context, in Input, branch string) (Report, error) {
 	if branch != "" {
 		m.Branch = branch
 	}
-	tasks, err := in.Service.ListTasks(ctx, service.TaskFilter{MilestoneID: in.MilestoneID, IncludeArchived: true, Statuses: []domain.Status{domain.StatusDone}})
+	tasks, err := in.Service.ListTasks(ctx, service.TaskFilter{MilestoneID: in.MilestoneID, IncludeArchived: true, Statuses: []domain.Status{domain.StatusDone}, WithOriginIDs: true})
 	if err != nil {
 		return Report{}, err
 	}
@@ -502,7 +503,7 @@ func match(ctx context.Context, in Input, head string, t service.TaskView, candi
 		}
 	}
 
-	if hash, err := trailerCommit(t.ID, candidates); err != nil || hash != "" {
+	if hash, err := trailerCommit(t.ID, t.OriginIDs, candidates); err != nil || hash != "" {
 		return MatchTrailer, hash, err
 	}
 
@@ -556,18 +557,36 @@ func cachedPatchID(ctx context.Context, fn func(context.Context, string) (string
 }
 
 // trailerCommit returns the first of candidates whose Ralph-Task trailer
-// names taskID, or "".
-func trailerCommit(taskID string, candidates []git.LogCommit) (string, error) {
-	id, err := domain.ParseID(domain.KindTask, taskID)
-	if err != nil {
-		return "", err
+// names taskID, or failing that one of origins, or "".
+// Another clone's number may be an unrelated task's here, so origins are only a second chance.
+func trailerCommit(taskID string, origins []service.OriginIDView, candidates []git.LogCommit) (string, error) {
+	ids := []string{taskID}
+	for _, o := range origins {
+		ids = append(ids, o.ID)
 	}
+	want := make([]int64, len(ids))
+	for i, v := range ids {
+		n, err := domain.ParseID(domain.KindTask, v)
+		if err != nil {
+			return "", err
+		}
+		want[i] = n
+	}
+	if hash := namingCommit(want[:1], candidates); hash != "" {
+		return hash, nil
+	}
+	return namingCommit(want[1:], candidates), nil
+}
+
+// namingCommit returns the first of candidates with a Ralph-Task trailer
+// naming one of ids, or "".
+func namingCommit(ids []int64, candidates []git.LogCommit) string {
 	for _, c := range candidates {
 		for _, v := range c.Trailers[TrailerKey] {
-			if n, err := domain.ParseID(domain.KindTask, strings.TrimSpace(v)); err == nil && n == id {
-				return c.Hash, nil
+			if n, err := domain.ParseID(domain.KindTask, strings.TrimSpace(v)); err == nil && slices.Contains(ids, n) {
+				return c.Hash
 			}
 		}
 	}
-	return "", nil
+	return ""
 }

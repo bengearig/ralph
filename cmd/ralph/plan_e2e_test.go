@@ -178,6 +178,12 @@ func TestPlanExportRebuildEndToEnd(t *testing.T) {
 		t.Errorf("the second export touched files: %v, then %v", before, after)
 	}
 
+	ids, err := filepath.Glob(filepath.Join(one.planDir(), planfile.KindIDs.Dir(), "*.md"))
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("ID files = %v, %v", ids, err)
+	}
+	source := strings.TrimSuffix(filepath.Base(ids[0]), ".md")
+
 	two := newE2EProject(t)
 	if err := os.CopyFS(two.planDir(), os.DirFS(one.planDir())); err != nil {
 		t.Fatal(err)
@@ -188,7 +194,16 @@ func TestPlanExportRebuildEndToEnd(t *testing.T) {
 		{"status"}, {"initiative", "list"}, {"milestone", "list"}, {"task", "list"}, {"doc", "list"},
 		{"task", "show", "T-1"}, {"task", "show", "T-6"},
 	} {
-		if want, got := one.listing(args...), two.listing(args...); !reflect.DeepEqual(want, got) {
+		want, got := one.listing(args...), two.listing(args...)
+		if args[0] == "task" && args[1] == "show" {
+			shown, ok := got.(map[string]any)
+			origins := []any{map[string]any{"store": source, "id": args[2]}}
+			if !ok || !reflect.DeepEqual(shown["origin_ids"], origins) {
+				t.Errorf("%v of the rebuilt clone lacks %v: %v", args, origins, got)
+			}
+			delete(shown, "origin_ids")
+		}
+		if !reflect.DeepEqual(want, got) {
 			t.Errorf("%v differs:\n%v\nrebuilt:\n%v", args, want, got)
 		}
 	}

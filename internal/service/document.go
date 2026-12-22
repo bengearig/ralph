@@ -98,7 +98,14 @@ func (s *Service) GetDocument(ctx context.Context, id int64) (DocumentView, erro
 	if err != nil {
 		return DocumentView{}, err
 	}
-	return s.documentViewOf(ctx, d)
+	v, err := s.documentViewOf(ctx, d)
+	if err != nil {
+		return DocumentView{}, err
+	}
+	if v.OriginIDs, err = s.originIDs(ctx, domain.KindDocument, id); err != nil {
+		return DocumentView{}, err
+	}
+	return v, nil
 }
 
 // documentViewOf returns the view of d with its body.

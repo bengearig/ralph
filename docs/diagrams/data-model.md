@@ -158,8 +158,7 @@ erDiagram
         string kind PK
         int entity_id PK "the local resource"
         string origin_store_id PK "the store the ID was assigned in"
-        string origin_display_id "the display ID that store gave it"
-        datetime created_at
+        int origin_display "the number of the display ID that store gave it"
     }
     CARD {
         string kind PK

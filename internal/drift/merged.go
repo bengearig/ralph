@@ -42,7 +42,7 @@ func findInBase(ctx context.Context, repo git.Repo, patchIDFn func(context.Conte
 
 func findInRange(ctx context.Context, repo git.Repo, patchID func(string) (string, error),
 	t service.TaskView, candidates []git.LogCommit, f *TaskFinding) error {
-	hash, err := trailerCommit(t.ID, candidates)
+	hash, err := trailerCommit(t.ID, t.OriginIDs, candidates)
 	if err != nil {
 		return err
 	}

@@ -55,9 +55,10 @@ var errNotReproduced = errors.New("the rebuilt plan differs from the files")
 // others are loaded with a suffix, with a warning; the next export writes it.
 // Files whose dependencies form a cycle are refused. The load is verified by
 // collecting it again and comparing it with the files; a difference rolls it
-// back and is listed in the report. It emits no events, creates no search chunks
-// and sets the sync base to the files read. It also deletes the card records
-// that outlived their resource, and warns of the cards they name.
+// back and is listed in the report. It emits no events, creates no search chunks,
+// sets the sync base to the files read and records the other clones' display
+// IDs. It also deletes the card records that outlived their resource, and warns
+// of the cards they name.
 //
 // primaryRepositoryID only marks the primary repository in errors: a milestone
 // of the primary repository names none.
@@ -135,6 +136,9 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 			return err
 		}
 		if err := replaceSyncBase(ctx, tx, projectID, files); err != nil {
+			return err
+		}
+		if err := replaceOrigins(ctx, tx, projectID, recs.ids, numbers.ids); err != nil {
 			return err
 		}
 		rebuilt, err := Collect(ctx, tx, projectID)

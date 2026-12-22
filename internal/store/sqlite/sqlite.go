@@ -129,7 +129,7 @@ func createdOr(given, now time.Time) time.Time {
 	return given.UTC()
 }
 
-var createdAtTables = map[domain.Kind]string{
+var resourceTables = map[domain.Kind]string{
 	domain.KindInitiative: "initiatives",
 	domain.KindMilestone:  "milestones",
 	domain.KindTask:       "tasks",
@@ -140,7 +140,7 @@ var createdAtTables = map[domain.Kind]string{
 // SetCreatedAt rewrites the creation time of a row.
 func (s *Store) SetCreatedAt(ctx context.Context, kind domain.Kind, id int64, at time.Time) error {
 	what := fmt.Sprintf("setting the creation time of %s %d", kind, id)
-	table, ok := createdAtTables[kind]
+	table, ok := resourceTables[kind]
 	if !ok || at.IsZero() {
 		return fmt.Errorf("%s: a resource with a creation time and a time are required: %w", what, domain.ErrInvalid)
 	}

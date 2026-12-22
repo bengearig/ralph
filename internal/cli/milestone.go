@@ -175,7 +175,7 @@ func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, er
 }
 
 func renderMilestone(w io.Writer, d milestoneDetail) error {
-	if err := writeKeyValues(w, milestonePairs(d.MilestoneView, d.deps)); err != nil {
+	if err := writeResourceFields(w, milestonePairs(d.MilestoneView, d.deps), d.OriginIDs); err != nil {
 		return err
 	}
 	if err := writeCardLine(w, d.Card); err != nil {
@@ -341,7 +341,7 @@ func (a *app) writeMilestone(v service.MilestoneView) error {
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}
-	return writeKeyValues(a.rt.Out, milestonePairs(v, nil))
+	return writeResourceFields(a.rt.Out, milestonePairs(v, nil), v.OriginIDs)
 }
 
 func writeMilestoneTable(w io.Writer, views []service.MilestoneView, card bool) error {

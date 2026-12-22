@@ -170,8 +170,8 @@ func fetchInitiative(a *app, id int64) func(context.Context) (initiativeDetail, 
 }
 
 func renderInitiative(w io.Writer, d initiativeDetail) error {
-	if err := writeKeyValues(w, append(initiativePairs(d.InitiativeView),
-		keyValue{"Tasks", orNone(formatCounts(d.Status.TaskCounts))})); err != nil {
+	if err := writeResourceFields(w, append(initiativePairs(d.InitiativeView),
+		keyValue{"Tasks", orNone(formatCounts(d.Status.TaskCounts))}), d.OriginIDs); err != nil {
 		return err
 	}
 	if err := writeCardFields(w, d.InitiativeView); err != nil {
@@ -396,7 +396,7 @@ func (a *app) writeInitiative(v service.InitiativeView) error {
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}
-	if err := writeKeyValues(a.rt.Out, initiativePairs(v)); err != nil {
+	if err := writeResourceFields(a.rt.Out, initiativePairs(v), v.OriginIDs); err != nil {
 		return err
 	}
 	return writeCardFields(a.rt.Out, v)

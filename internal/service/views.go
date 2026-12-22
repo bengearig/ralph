@@ -14,6 +14,13 @@ type ListOptions struct {
 	IncludeArchived bool
 }
 
+// OriginIDView is the display ID a resource has in another clone, named by its
+// store identifier.
+type OriginIDView struct {
+	Store string `json:"store"`
+	ID    string `json:"id"`
+}
+
 // InitiativeView is an initiative as callers see it.
 type InitiativeView struct {
 	ID                string      `json:"id"`
@@ -29,6 +36,9 @@ type InitiativeView struct {
 	Card              *CardView   `json:"card,omitempty"`
 	Source            *SourceView `json:"source,omitempty"`
 	Implicit          bool        `json:"-"`
+	// OriginIDs, here and on the other views, is filled only by the get of one
+	// resource, and on tasks by a list that asks for it.
+	OriginIDs []OriginIDView `json:"origin_ids,omitempty"`
 }
 
 // MilestoneView is a milestone as callers see it.
@@ -52,6 +62,7 @@ type MilestoneView struct {
 	PullRequest  *PullRequestView `json:"pull_request,omitempty"`
 	Card         *CardView        `json:"card,omitempty"`
 	Implicit     bool             `json:"-"`
+	OriginIDs    []OriginIDView   `json:"origin_ids,omitempty"`
 }
 
 // PullRequestView is a milestone's recorded pull request; URL is empty when it
@@ -84,6 +95,8 @@ type TaskView struct {
 	Archived           bool        `json:"archived,omitempty"`
 	Card               *CardView   `json:"card,omitempty"`
 	Source             *SourceView `json:"source,omitempty"`
+
+	OriginIDs []OriginIDView `json:"origin_ids,omitempty"`
 }
 
 // NoteView is a task note as callers see it.
@@ -107,6 +120,8 @@ type DocumentView struct {
 	UpdatedAt          string `json:"updated_at"`
 	ArchivedAt         string `json:"archived_at,omitempty"`
 	Archived           bool   `json:"archived,omitempty"`
+
+	OriginIDs []OriginIDView `json:"origin_ids,omitempty"`
 }
 
 // StatusView is the project's progress across initiatives; OneOffTasks lists

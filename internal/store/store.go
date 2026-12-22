@@ -486,6 +486,21 @@ type Store interface {
 	// error.
 	DeleteSyncBase(ctx context.Context, projectID int64, keys []SyncBaseKey) error
 
+	// ListOriginIDs returns the origin IDs of a resource ordered by origin store
+	// ID. Deleting a resource, or one that owns it, removes its rows. The result
+	// is never nil.
+	ListOriginIDs(ctx context.Context, kind domain.Kind, entityID int64) ([]OriginID, error)
+	// ListOriginIDsByProject returns the origin IDs of the project's resources
+	// ordered by kind, entity ID and origin store ID. The result is never nil.
+	ListOriginIDsByProject(ctx context.Context, projectID int64) ([]OriginID, error)
+	// SaveOriginIDs inserts the rows or overwrites the display number of those
+	// whose kind, entity and origin store exist, in one transaction. No rows is
+	// a no-op. It records no event.
+	SaveOriginIDs(ctx context.Context, rows []OriginID) error
+	// DeleteOriginIDs removes the rows with the kind, entity and origin store of
+	// those given; a missing one is not an error.
+	DeleteOriginIDs(ctx context.Context, rows []OriginID) error
+
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
 	// due at the given time. An owner already queued keeps its attempts, error
 	// and next attempt. A missing project returns ErrNotFound and an owner that
@@ -540,3 +555,12 @@ type SyncBaseRow struct {
 
 // SyncBaseKey names a sync base row.
 type SyncBaseKey struct{ Kind, Key string }
+
+// OriginID is the display number a resource has in another clone. Kind is
+// initiative, milestone, task, note or document.
+type OriginID struct {
+	Kind     domain.Kind
+	EntityID int64
+	StoreID  string
+	Display  int64
+}

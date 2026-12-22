@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/gittest"
 	"github.com/bengearig/ralph/internal/looplock"
@@ -583,6 +584,37 @@ func TestOpenRefusesDrift(t *testing.T) {
 	res := e.mustOpen(t, Options{DryRun: true})
 	if res.Drift == nil || res.Drift.Clean() {
 		t.Errorf("dry run drift = %+v", res.Drift)
+	}
+}
+
+func TestOpenAcceptsOriginIDTrailers(t *testing.T) {
+	t.Parallel()
+	e := newOpenEnv(t, openOpts{})
+	gitCmd(t, e.dir, "switch", "--quiet", testBranch)
+	gitCmd(t, e.dir, "commit", "--quiet", "--amend", "-m", "work\n\n"+drift.TrailerKey+": "+domain.FormatID(domain.KindTask, 41))
+	tip := gitCmd(t, e.dir, "rev-parse", "HEAD")
+	gitCmd(t, e.dir, "switch", "--quiet", "main")
+	base := gitCmd(t, e.dir, "rev-parse", "main")
+	if err := e.svc.RecordMilestoneGit(t.Context(), e.mID, domain.MilestoneGit{Branch: testBranch, BaseCommit: base, HeadCommit: tip}); err != nil {
+		t.Fatal(err)
+	}
+	err := e.svc.Store().SaveOriginIDs(t.Context(), []store.OriginID{
+		{Kind: domain.KindTask, EntityID: e.taskID, StoreID: "k7q2", Display: 41},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := e.mustOpen(t, Options{})
+	if res.Outcome != OutcomeOpened || res.Drift == nil || !res.Drift.Clean() {
+		t.Fatalf("result = %+v", res)
+	}
+	// Without the origin ID only the patch-id would find the rewritten commit.
+	if got := res.Drift.Tasks; len(got) != 1 || got[0].Match != drift.MatchTrailer || got[0].Commit != tip {
+		t.Errorf("tasks = %+v, want %s by trailer", got, tip)
+	}
+	if got := res.Drift.UnattributedCommits; len(got) != 0 {
+		t.Errorf("unattributed = %+v", got)
 	}
 }
 
