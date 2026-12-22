@@ -137,7 +137,7 @@ func (b *builder) docShowCommand() *cobra.Command {
 				if a.json {
 					return writeJSON(a.rt.Out, v)
 				}
-				if err := writeKeyValues(a.rt.Out, docPairs(v)); err != nil {
+				if err := writeResourceFields(a.rt.Out, docPairs(v), v.OriginIDs); err != nil {
 					return err
 				}
 				_, err = fmt.Fprintf(a.rt.Out, "\n%s\n", v.Body)
@@ -316,5 +316,5 @@ func (a *app) writeDocument(v service.DocumentView) error {
 	if a.json {
 		return writeJSON(a.rt.Out, v)
 	}
-	return writeKeyValues(a.rt.Out, docPairs(v))
+	return writeResourceFields(a.rt.Out, docPairs(v), v.OriginIDs)
 }

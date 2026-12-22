@@ -129,6 +129,11 @@ func (s *Service) GetInitiative(ctx context.Context, id int64) (InitiativeView, 
 	if ok {
 		v.Source = &src
 	}
+	if !i.Implicit {
+		if v.OriginIDs, err = s.originIDs(ctx, domain.KindInitiative, id); err != nil {
+			return InitiativeView{}, err
+		}
+	}
 	return v, nil
 }
 

@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -270,7 +271,7 @@ func TestPromoteAndReturn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != p {
+	if !reflect.DeepEqual(got, p) {
 		t.Errorf("Get after promote = %+v, want %+v", got, p)
 	}
 	if _, err := svc.PromoteDocument(ctx, id, ""); !errors.Is(err, domain.ErrInvalid) {

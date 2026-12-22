@@ -187,12 +187,7 @@ func (s *Store) SetInitiativeImplicit(ctx context.Context, id int64) error {
 
 // DeleteInitiative deletes the initiative; the schema cascades its children.
 func (s *Store) DeleteInitiative(ctx context.Context, id int64) error {
-	what := fmt.Sprintf("deleting initiative %d", id)
-	res, err := s.q.ExecContext(ctx, `DELETE FROM initiatives WHERE id = ?`, id)
-	if err != nil {
-		return mapError(err, what, false)
-	}
-	return affectedOne(res, what)
+	return s.deleteResource(ctx, domain.KindInitiative, id, fmt.Sprintf("deleting initiative %d", id))
 }
 
 const milestoneColumns = `m.id, m.stable_id, m.initiative_id, m.repository_id, m.slug, m.title, m.description, m.position,
@@ -444,12 +439,7 @@ func (s *Store) SetMilestoneInitiative(ctx context.Context, id, initiativeID int
 
 // DeleteMilestone deletes the milestone; the schema cascades its children and edges.
 func (s *Store) DeleteMilestone(ctx context.Context, id int64) error {
-	what := fmt.Sprintf("deleting milestone %d", id)
-	res, err := s.q.ExecContext(ctx, `DELETE FROM milestones WHERE id = ?`, id)
-	if err != nil {
-		return mapError(err, what, false)
-	}
-	return affectedOne(res, what)
+	return s.deleteResource(ctx, domain.KindMilestone, id, fmt.Sprintf("deleting milestone %d", id))
 }
 
 // SetMilestoneDependencies replaces the milestone's dependency set.

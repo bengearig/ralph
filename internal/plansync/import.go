@@ -69,9 +69,9 @@ func (o ImportOptions) takes() (takes, error) {
 var errRollback = errors.New("rolled back")
 
 // Import merges the plan files of dir into the project, matching resources by
-// stable ID, and moves the sync base to the files of everything that is settled.
-// It never writes a file. What it cannot merge is listed in the report's
-// conflicts while everything else is applied.
+// stable ID, moves the sync base to the files of everything that is settled and
+// records the other clones' display IDs. It never writes a file. What it cannot
+// merge is listed in the report's conflicts while everything else is applied.
 func Import(ctx context.Context, st store.Store, svc *service.Service, projectID int64, dir string, opts ImportOptions) (ImportReport, error) {
 	report := ImportReport{Dir: dir, DryRun: opts.DryRun}
 	chosen, err := opts.takes()
@@ -104,7 +104,14 @@ func Import(ctx context.Context, st store.Store, svc *service.Service, projectID
 		if err := tx.SaveSyncBase(ctx, projectID, done.rows); err != nil {
 			return err
 		}
-		return tx.DeleteSyncBase(ctx, projectID, done.gone)
+		if err := tx.DeleteSyncBase(ctx, projectID, done.gone); err != nil {
+			return err
+		}
+		numbers, err := localNumbers(ctx, tx, projectID)
+		if err != nil {
+			return err
+		}
+		return replaceOrigins(ctx, tx, projectID, im.ids, numbers)
 	})
 	if err != nil {
 		return report, fmt.Errorf("the plan was imported but the sync base was not saved: %w; run import again to repair it", err)
@@ -117,6 +124,7 @@ type importer struct {
 	projectID int64
 	files     []planfile.File
 	records   map[fileID]planfile.Record
+	ids       []planfile.IDFile
 }
 
 func readImport(projectID int64, dir string) (*importer, error) {
@@ -134,12 +142,13 @@ func readImport(projectID int64, dir string) (*importer, error) {
 	}
 	im := &importer{projectID: projectID, files: files, records: map[fileID]planfile.Record{}}
 	for _, f := range files {
-		if f.Kind == planfile.KindIDs {
-			continue
-		}
 		r, err := planfile.DecodeFile(f)
 		if err != nil {
 			return nil, err
+		}
+		if ids, ok := r.(planfile.IDFile); ok {
+			im.ids = append(im.ids, ids)
+			continue
 		}
 		im.records[fileID{f.Kind, f.Key}] = r
 	}

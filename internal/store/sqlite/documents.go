@@ -223,10 +223,5 @@ func (s *Store) SetDocumentScope(ctx context.Context, id int64, initiativeID, or
 
 // DeleteDocument deletes the document.
 func (s *Store) DeleteDocument(ctx context.Context, id int64) error {
-	what := fmt.Sprintf("deleting document %d", id)
-	res, err := s.q.ExecContext(ctx, `DELETE FROM documents WHERE id = ?`, id)
-	if err != nil {
-		return mapError(err, what, false)
-	}
-	return affectedOne(res, what)
+	return s.deleteResource(ctx, domain.KindDocument, id, fmt.Sprintf("deleting document %d", id))
 }

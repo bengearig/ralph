@@ -176,12 +176,7 @@ func (s *Store) SetTaskMilestone(ctx context.Context, id, milestoneID int64) err
 
 // DeleteTask deletes the task; the schema cascades its notes.
 func (s *Store) DeleteTask(ctx context.Context, id int64) error {
-	what := fmt.Sprintf("deleting task %d", id)
-	res, err := s.q.ExecContext(ctx, `DELETE FROM tasks WHERE id = ?`, id)
-	if err != nil {
-		return mapError(err, what, false)
-	}
-	return affectedOne(res, what)
+	return s.deleteResource(ctx, domain.KindTask, id, fmt.Sprintf("deleting task %d", id))
 }
 
 const noteColumns = `id, stable_id, task_id, kind, body, created_at`
@@ -268,10 +263,5 @@ func (s *Store) UpdateTaskNote(ctx context.Context, n *domain.TaskNote) error {
 
 // DeleteTaskNote deletes the note.
 func (s *Store) DeleteTaskNote(ctx context.Context, id int64) error {
-	what := fmt.Sprintf("deleting task note %d", id)
-	res, err := s.q.ExecContext(ctx, `DELETE FROM task_notes WHERE id = ?`, id)
-	if err != nil {
-		return mapError(err, what, false)
-	}
-	return affectedOne(res, what)
+	return s.deleteResource(ctx, domain.KindNote, id, fmt.Sprintf("deleting task note %d", id))
 }

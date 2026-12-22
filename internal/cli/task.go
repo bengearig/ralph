@@ -451,7 +451,7 @@ func (a *app) writeTask(v service.TaskView) error {
 }
 
 func renderTask(w io.Writer, v service.TaskView) error {
-	if err := writeKeyValues(w, taskPairs(v)); err != nil {
+	if err := writeResourceFields(w, taskPairs(v), v.OriginIDs); err != nil {
 		return err
 	}
 	if err := writeCardLine(w, v.Card); err != nil {

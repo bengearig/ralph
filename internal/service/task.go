@@ -206,6 +206,9 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
 		return TaskView{}, err
 	}
+	if v.OriginIDs, err = s.originIDs(ctx, domain.KindTask, id); err != nil {
+		return TaskView{}, err
+	}
 	return v, nil
 }
 
