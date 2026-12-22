@@ -65,7 +65,7 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+	if _, err := s.q.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
 		name       TEXT NOT NULL,
 		applied_at TEXT NOT NULL
@@ -73,7 +73,7 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 		return fmt.Errorf("creating schema_migrations: %w", err)
 	}
 	var have int
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&have); err != nil {
+	if err := s.q.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&have); err != nil {
 		return fmt.Errorf("reading schema version: %w", err)
 	}
 	if have > len(ms) {
@@ -95,7 +95,7 @@ func (s *Store) migrate(ctx context.Context, fsys fs.FS) error {
 // backup copies the database aside before the migration numbered next runs.
 func (s *Store) backup(ctx context.Context, next int) error {
 	file := fmt.Sprintf("%s.pre-%d-%s.bak", s.path, next, s.now().UTC().Format("20060102T150405Z"))
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO '`+strings.ReplaceAll(file, "'", "''")+`'`); err != nil {
+	if _, err := s.q.ExecContext(ctx, `VACUUM INTO '`+strings.ReplaceAll(file, "'", "''")+`'`); err != nil {
 		return fmt.Errorf("backing up database to %s: %w", file, err)
 	}
 	return nil

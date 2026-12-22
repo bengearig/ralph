@@ -3,12 +3,14 @@ package watch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 type fakeTicker struct {
@@ -344,6 +346,18 @@ func TestRunTransientErrors(t *testing.T) {
 		h := start(t, scripted(snap("a"), step{err: context.DeadlineExceeded}), false, r)
 		h.poll()
 		if _, notices, _ := r.snapshot(); len(notices) != 1 || notices[0] != "waiting: context deadline exceeded" {
+			t.Fatalf("notices = %q", notices)
+		}
+		h.cancel()
+		_ = h.wait()
+	})
+	t.Run("busy store", func(t *testing.T) {
+		t.Parallel()
+		r := &fakeRenderer{}
+		busy := step{err: fmt.Errorf("listing tasks: %w", store.ErrBusy)}
+		h := start(t, scripted(snap("a"), busy), false, r)
+		h.poll()
+		if _, notices, _ := r.snapshot(); len(notices) != 1 || notices[0] != "waiting: "+busy.err.Error() {
 			t.Fatalf("notices = %q", notices)
 		}
 		h.cancel()
