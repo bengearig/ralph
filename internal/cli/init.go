@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/harness"
 	_ "github.com/bengearig/ralph/internal/harness/claudecode" // registers the claude_code installer
 	"github.com/bengearig/ralph/internal/names"
@@ -54,7 +55,8 @@ func (b *builder) initCommand() *cobra.Command {
 			"database in .gitignore, and wires the configured agent harness into the project (--no-harness skips\n" +
 			"that). Safe to rerun; existing config.yaml and integration files are left alone unless --force is\n" +
 			"given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says\n" +
-			"what would happen.",
+			"what would happen. A database on a network or virtual file system is refused unless\n" +
+			"storage.allow_unsafe_path is true.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -147,6 +149,10 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
 	dbPath := config.StoragePath(dir, loaded.Config)
+	// After the config file, so a refused user has somewhere to set the override.
+	if err := fscheck.CheckWith(dbPath, loaded.Config.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
+		return nil, err
+	}
 	action, err = initDatabase(ctx, rt, dbPath, loaded.Config.ProjectName(dir), dryRun)
 	if err != nil {
 		return nil, err
