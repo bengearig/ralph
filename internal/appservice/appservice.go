@@ -1,0 +1,60 @@
+// Package appservice builds application services from configuration, for local
+// commands and the server alike.
+package appservice
+
+import (
+	"log/slog"
+
+	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/embed/ollama"
+	"github.com/bengearig/ralph/internal/search"
+	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
+)
+
+// Options returns the service options that come from cfg, with a new search
+// index. The caller sets the project and whatever depends on a checkout.
+// Building them does not contact the embedder.
+func Options(cfg *config.Config, log *slog.Logger) service.Options {
+	idx := &search.Index{
+		Chunker: search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},
+		Timeout: cfg.Embeddings.Timeout,
+		Log:     log,
+	}
+	if cfg.Embeddings.Provider == "ollama" {
+		idx.Embedder = ollama.FromConfig(cfg.Embeddings)
+	}
+	var cardProvider string
+	if cfg.TaskManager.Provider != config.TaskManagerNone {
+		cardProvider = cfg.TaskManager.Provider
+	}
+	return service.Options{
+		Log:            log,
+		StallThreshold: cfg.Loop.StallThreshold,
+		Index:          idx,
+		SearchLimit:    cfg.Search.Limit,
+		CardProvider:   cardProvider,
+		CardKinds:      cfg.TaskManager.CardKinds,
+		StoreID:        cfg.TaskManager.StoreID,
+	}
+}
+
+// Factory builds the Service of any project in one store. The services share
+// the store, the search index and the embedder.
+type Factory struct {
+	store store.Store
+	opts  service.Options
+}
+
+// NewFactory returns a Factory over st. Its services have no checkout, so no
+// loop guard.
+func NewFactory(st store.Store, cfg *config.Config, log *slog.Logger) *Factory {
+	return &Factory{store: st, opts: Options(cfg, log)}
+}
+
+// Service returns a new Service for the project.
+func (f *Factory) Service(projectID int64) (*service.Service, error) {
+	opts := f.opts
+	opts.ProjectID = projectID
+	return service.New(f.store, opts)
+}

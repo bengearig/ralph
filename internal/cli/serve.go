@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/bengearig/ralph/internal/api"
+	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/names"
@@ -84,6 +85,10 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		return err
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
+	// Before serving, so that no request is the first to generate it.
+	if _, err := store.EnsureStoreID(ctx, st); err != nil {
+		return err
+	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Server.Listen)
 	if err != nil {
 		return err
@@ -97,6 +102,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		Healthy:      storeHealth(st),
 		Identity:     st,
 		Projects:     st,
+		Services:     appservice.NewFactory(st, cfg, log),
 	})
 	if b.wrapHandler != nil {
 		handler = b.wrapHandler(handler)

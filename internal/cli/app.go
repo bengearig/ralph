@@ -13,10 +13,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/embed"
-	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
@@ -26,7 +25,6 @@ import (
 	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/processor"
-	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -149,39 +147,20 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		return nil, err
 	}
 	log := newLogger(rt.Err, cfg.Log)
-	var embedder embed.Embedder
-	if cfg.Embeddings.Provider == "ollama" {
-		embedder = ollama.FromConfig(cfg.Embeddings)
-	}
-	idx := &search.Index{
-		Embedder: embedder,
-		Chunker:  search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},
-		Timeout:  cfg.Embeddings.Timeout,
-		Log:      log,
-	}
-	scope, err := loopScope(rt, projectDir, cfg)
-	if err != nil {
+	svcOpts := appservice.Options(cfg, log)
+	if svcOpts.LoopScope, err = loopScope(rt, projectDir, cfg); err != nil {
 		return nil, err
 	}
-	svc, err := service.New(st, service.Options{
-		LoopScope:      scope,
-		ProjectID:      project.Project.ID,
-		Log:            log,
-		StallThreshold: cfg.Loop.StallThreshold,
-		LoopGuard:      looplock.NewGuard(config.LoopLockPath(projectDir, cfg)),
-		Index:          idx,
-		SearchLimit:    cfg.Search.Limit,
-		CardProvider:   cardProviderName(cfg),
-		CardKinds:      cfg.TaskManager.CardKinds,
-		StoreID:        cfg.TaskManager.StoreID,
-		TakenStoreIDs:  takenStoreIDs(projectDir, cfg),
-	})
+	svcOpts.ProjectID = project.Project.ID
+	svcOpts.LoopGuard = looplock.NewGuard(config.LoopLockPath(projectDir, cfg))
+	svcOpts.TakenStoreIDs = takenStoreIDs(projectDir, cfg)
+	svc, err := service.New(st, svcOpts)
 	if err != nil {
 		return nil, err
 	}
 	var indexer processor.Indexer
-	if embedder != nil {
-		indexer = idx
+	if svcOpts.Index.Embedder != nil {
+		indexer = svcOpts.Index
 	}
 	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
 	for _, o := range opts {
@@ -216,14 +195,6 @@ func loopScope(rt Runtime, projectDir string, cfg *config.Config) (*service.Loop
 		return nil, nil
 	}
 	return loop.ParseSessionMarker(value, config.StoreIdentity(projectDir, cfg))
-}
-
-// cardProviderName is the configured task manager provider, empty for none.
-func cardProviderName(cfg *config.Config) string {
-	if cfg.TaskManager.Provider == config.TaskManagerNone {
-		return ""
-	}
-	return cfg.TaskManager.Provider
 }
 
 // takenStoreIDs returns a reader of the identifiers that have an ID file in the

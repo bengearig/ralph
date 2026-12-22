@@ -27,6 +27,8 @@ type Options struct {
 	Identity store.IdentityStore
 	// Projects resolves the project named in a request's path.
 	Projects ProjectStore
+	// Services builds the service that a project's routes run on.
+	Services ServiceFactory
 	// Now is the clock that expiry and last use are judged by. Nil means
 	// time.Now.
 	Now func() time.Time
@@ -38,6 +40,7 @@ type server struct {
 	healthy      func(context.Context) error
 	identity     store.IdentityStore
 	projects     ProjectStore
+	services     ServiceFactory
 	now          func() time.Time
 	mux          *http.ServeMux
 	// lastUse serializes the recording of when keys were used.
@@ -56,6 +59,7 @@ func newServer(opts Options) *server {
 		healthy:      opts.Healthy,
 		identity:     opts.Identity,
 		projects:     opts.Projects,
+		services:     opts.Services,
 		now:          opts.Now,
 		mux:          http.NewServeMux(),
 	}

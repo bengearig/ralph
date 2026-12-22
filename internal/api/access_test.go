@@ -10,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/appservice"
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -25,11 +28,18 @@ type accessFixture struct {
 func newAccessFixture(t *testing.T, wrap func(store.IdentityStore) store.IdentityStore) *accessFixture {
 	t.Helper()
 	f := &accessFixture{authFixture: newAuthFixture(t, wrap)}
+	cfg := defaultConfig(t)
+	f.server.services = appservice.NewFactory(f.store, cfg, nil)
 	h := func(w http.ResponseWriter, r *http.Request) {
 		f.ran++
 		project, role, ok := requestProject(r.Context())
 		if !ok {
 			t.Error("no project in the context")
+		}
+		if svc, ok := requestService(r.Context()); !ok || svc == nil {
+			t.Error("no service in the context")
+		} else if view, err := svc.GetProject(r.Context()); err != nil || view.Slug != project.Slug {
+			t.Errorf("service of project %q, %v; want %q", view.Slug, err, project.Slug)
 		}
 		_, _ = fmt.Fprintf(w, "%d %s %s", project.ID, project.Slug, role)
 	}
@@ -298,5 +308,85 @@ func TestProjectRouteNeedsAnAccess(t *testing.T) {
 			}()
 			newServer(testOptions(io.Discard)).handleProject(http.MethodGet, "", access, nil, false, nil)
 		})
+	}
+}
+
+func defaultConfig(t *testing.T) *config.Config {
+	t.Helper()
+	loaded, err := config.Load(config.Sources{Environ: []string{"RALPH_EMBEDDINGS__PROVIDER=none"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loaded.Config
+}
+
+type failingFactory struct{ err error }
+
+func (f failingFactory) Service(int64) (*service.Service, error) { return nil, f.err }
+
+func TestProjectRouteWithoutAService(t *testing.T) {
+	t.Parallel()
+	for name, factory := range map[string]ServiceFactory{
+		"no factory":      nil,
+		"failing factory": failingFactory{fmt.Errorf("%w: secret detail", domain.ErrInvalid)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newAccessFixture(t, nil)
+			f.server.services = factory
+			alpha := f.project("alpha")
+			p, as := f.user("alice", false)
+			f.grant(p, alpha, domain.RoleRead)
+
+			detail := wantError(t, f.read("alpha", as), http.StatusInternalServerError, codeInternal)
+			if detail.Message != messageInternal || f.ran != 0 {
+				t.Errorf("message %q, ran %d times", detail.Message, f.ran)
+			}
+			// Access is judged before the service is built.
+			wantNoProject(t, f.read("beta", as), "beta")
+			wantError(t, f.write("alpha", as), http.StatusForbidden, codeForbidden)
+		})
+	}
+}
+
+// Two projects behind one handler: each request's service shows its own
+// project only.
+func TestProjectRoutesServeTheirOwnProject(t *testing.T) {
+	t.Parallel()
+	f := newAccessFixture(t, nil)
+	f.server.handleProject(http.MethodPost, "/initiatives", domain.RoleWrite, nil, false, func(w http.ResponseWriter, r *http.Request) {
+		svc, _ := requestService(r.Context())
+		if _, err := svc.CreateInitiative(r.Context(), service.InitiativeInput{Title: "Shared", Brief: r.PathValue("slug")}); err != nil {
+			f.server.fail(w, r, err)
+		}
+	})
+	f.server.handleProject(http.MethodGet, "/initiatives/{id}", domain.RoleRead, nil, false, func(w http.ResponseWriter, r *http.Request) {
+		svc, _ := requestService(r.Context())
+		id, err := domain.ParseID(domain.KindInitiative, r.PathValue("id"))
+		var view service.InitiativeView
+		if err == nil {
+			view, err = svc.GetInitiative(r.Context(), id)
+		}
+		if err != nil {
+			f.server.fail(w, r, err)
+			return
+		}
+		_, _ = io.WriteString(w, view.Slug+" "+view.Brief)
+	})
+	p, as := f.user("alice", false)
+	for _, slug := range []string{"alpha", "beta"} {
+		f.grant(p, f.project(slug), domain.RoleWrite)
+		if w := f.request(http.MethodPost, "/v1/projects/"+slug+"/initiatives", as); w.Code != http.StatusOK {
+			t.Fatalf("create in %s: %d %s", slug, w.Code, w.Body)
+		}
+	}
+
+	if w := f.request(http.MethodGet, "/v1/projects/alpha/initiatives/I-1", as); w.Body.String() != "shared alpha" {
+		t.Errorf("own initiative: %d %s", w.Code, w.Body)
+	}
+	other := wantError(t, f.request(http.MethodGet, "/v1/projects/alpha/initiatives/I-2", as), http.StatusNotFound, codeNotFound)
+	missing := wantError(t, f.request(http.MethodGet, "/v1/projects/alpha/initiatives/I-9", as), http.StatusNotFound, codeNotFound)
+	if other.Message != "initiative 2: not found" || missing.Message != "initiative 9: not found" {
+		t.Errorf("messages %q and %q tell them apart", other.Message, missing.Message)
 	}
 }

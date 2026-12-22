@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
@@ -193,6 +195,63 @@ func TestServeWithoutAProject(t *testing.T) {
 		t.Error(err)
 	}
 	assertEmptyDir(t, rt.WorkDir)
+}
+
+func TestServeWithSeveralProjects(t *testing.T) {
+	t.Parallel()
+	for name, slugs := range map[string][]string{"none": nil, "two": {"alpha", "beta"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt, _, _ := testRuntime(t)
+			embedder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Errorf("start-up asked the embedder for %s", r.URL.Path)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			t.Cleanup(embedder.Close)
+			rt.Environ = []string{"RALPH_EMBEDDINGS__PROVIDER=ollama", "RALPH_EMBEDDINGS__OLLAMA__BASE_URL=" + embedder.URL}
+			db := filepath.Join(t.TempDir(), "server.db")
+			createProjects(t, db, slugs...)
+			s := startServe(t, rt, nil, "--db", db)
+			if got := getHealth(s.address); got.err != nil || got.status != http.StatusOK {
+				t.Errorf("health = %+v, want 200", got)
+			}
+			if err := s.stop(); err != nil {
+				t.Error(err)
+			}
+
+			st, err := sqlite.Open(context.Background(), db, sqlite.WithoutSync())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = st.Close() }()
+			projects, err := st.ListProjects(context.Background())
+			if err != nil || len(projects) != len(slugs) {
+				t.Errorf("projects = %v, %v; want %d", projects, err, len(slugs))
+			}
+			if id, err := store.StoreID(context.Background(), st); err != nil || id == "" {
+				t.Errorf("store identifier = %q, %v", id, err)
+			}
+		})
+	}
+}
+
+func createProjects(t *testing.T, path string, slugs ...string) {
+	t.Helper()
+	st, err := sqlite.Open(context.Background(), path, sqlite.WithoutSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, slug := range slugs {
+		p := domain.Project{Slug: slug, Name: slug}
+		if err := st.CreateProject(context.Background(), &p); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // createKey adds a principal with a key to the database at path and returns the key.

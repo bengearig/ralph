@@ -27,6 +27,19 @@ func initProject(t *testing.T, rt Runtime) {
 	}
 }
 
+func TestLocalCommandsRefuseSeveralProjects(t *testing.T) {
+	t.Parallel()
+	rt, _, _ := testRuntime(t)
+	initProject(t, rt)
+	createProjects(t, filepath.Join(rt.WorkDir, names.ProjectDir, "ralph.db"), "second")
+	for _, command := range []string{"status", "init"} {
+		err := Execute(context.Background(), rt, []string{command})
+		if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), "2 projects") {
+			t.Errorf("%s: err = %v, want the refusal of several projects", command, err)
+		}
+	}
+}
+
 func globalFlags(t *testing.T, rt Runtime, args ...string) *pflag.FlagSet {
 	t.Helper()
 	flags := newBuilder(rt).root.PersistentFlags()

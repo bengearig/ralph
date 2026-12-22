@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -17,11 +18,17 @@ type ProjectStore interface {
 	GetProjectBySlug(ctx context.Context, slug string) (domain.Project, error)
 }
 
+// ServiceFactory builds the application service of one project.
+type ServiceFactory interface {
+	Service(projectID int64) (*service.Service, error)
+}
+
 type projectKey struct{}
 
 type projectAccess struct {
 	project domain.Project
 	role    domain.Role
+	service *service.Service
 }
 
 // requestProject returns the project of an authorized request and the role the
@@ -29,6 +36,12 @@ type projectAccess struct {
 func requestProject(ctx context.Context) (domain.Project, domain.Role, bool) {
 	a, ok := ctx.Value(projectKey{}).(projectAccess)
 	return a.project, a.role, ok
+}
+
+// requestService returns the service of an authorized request's project.
+func requestService(ctx context.Context) (*service.Service, bool) {
+	a, ok := ctx.Value(projectKey{}).(projectAccess)
+	return a.service, ok
 }
 
 // handleProject registers a route of one project, at path below projectPath, for
@@ -51,6 +64,9 @@ func (s *server) withProject(required domain.Role, next http.HandlerFunc) http.H
 		a, err := s.findAccess(r.Context(), slug)
 		if err == nil && required.AllowsWrite() && !a.role.AllowsWrite() {
 			err = fmt.Errorf("project %q needs write access: %w", slug, ErrForbidden)
+		}
+		if err == nil {
+			a.service, err = s.projectService(a.project.ID)
 		}
 		if err != nil {
 			s.fail(w, r, err)
@@ -84,4 +100,16 @@ func (s *server) findAccess(ctx context.Context, slug string) (projectAccess, er
 		return projectAccess{}, storeFailure("authorizing", err)
 	}
 	return projectAccess{project: project, role: grant.Role}, nil
+}
+
+func (s *server) projectService(projectID int64) (*service.Service, error) {
+	if s.services == nil {
+		return nil, errors.New("no service factory configured")
+	}
+	svc, err := s.services.Service(projectID)
+	if err != nil {
+		// Not wrapped: no sentinel here is the client's to answer for.
+		return nil, errors.New("building the service: " + err.Error())
+	}
+	return svc, nil
 }

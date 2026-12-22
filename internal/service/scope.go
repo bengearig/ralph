@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -10,7 +11,21 @@ import (
 )
 
 // The own* methods load a row and return store.ErrNotFound when it belongs to
-// another project, so a row's existence is never revealed.
+// another project, with the message of a missing row, so that a row's existence
+// is never revealed.
+
+func notFound(what string, id int64) error {
+	return fmt.Errorf("%s %d: %w", what, id, store.ErrNotFound)
+}
+
+// asMissing replaces any store.ErrNotFound met on the way to a row, which may
+// name one of its parents, with notFound for the row itself.
+func asMissing(err error, what string, id int64) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound(what, id)
+	}
+	return err
+}
 
 // ownInitiative and ownMilestone also treat an implicit initiative, and its
 // milestone, as not found unless s.implicitOK.
@@ -20,7 +35,7 @@ func (s *Service) ownInitiative(ctx context.Context, id int64) (domain.Initiativ
 		return domain.Initiative{}, err
 	}
 	if i.Implicit && !s.implicitOK {
-		return domain.Initiative{}, store.ErrNotFound
+		return domain.Initiative{}, notFound("initiative", id)
 	}
 	return i, nil
 }
@@ -31,7 +46,7 @@ func (s *Service) ownMilestone(ctx context.Context, id int64) (domain.Milestone,
 		return domain.Milestone{}, domain.Initiative{}, err
 	}
 	if i.Implicit && !s.implicitOK {
-		return domain.Milestone{}, domain.Initiative{}, store.ErrNotFound
+		return domain.Milestone{}, domain.Initiative{}, notFound("milestone", id)
 	}
 	return m, i, nil
 }
@@ -41,10 +56,10 @@ func (s *Service) ownMilestone(ctx context.Context, id int64) (domain.Milestone,
 func (s *Service) loadInitiative(ctx context.Context, id int64) (domain.Initiative, error) {
 	i, err := s.store.GetInitiative(ctx, id)
 	if err != nil {
-		return domain.Initiative{}, err
+		return domain.Initiative{}, asMissing(err, "initiative", id)
 	}
 	if i.ProjectID != s.projectID {
-		return domain.Initiative{}, store.ErrNotFound
+		return domain.Initiative{}, notFound("initiative", id)
 	}
 	return i, nil
 }
@@ -52,11 +67,11 @@ func (s *Service) loadInitiative(ctx context.Context, id int64) (domain.Initiati
 func (s *Service) loadMilestone(ctx context.Context, id int64) (domain.Milestone, domain.Initiative, error) {
 	m, err := s.store.GetMilestone(ctx, id)
 	if err != nil {
-		return domain.Milestone{}, domain.Initiative{}, err
+		return domain.Milestone{}, domain.Initiative{}, asMissing(err, "milestone", id)
 	}
 	i, err := s.loadInitiative(ctx, m.InitiativeID)
 	if err != nil {
-		return domain.Milestone{}, domain.Initiative{}, err
+		return domain.Milestone{}, domain.Initiative{}, asMissing(err, "milestone", id)
 	}
 	return m, i, nil
 }
@@ -72,11 +87,11 @@ func (s *Service) implicitMode() store.ImplicitMode {
 func (s *Service) ownTask(ctx context.Context, id int64) (domain.Task, domain.Milestone, domain.Initiative, error) {
 	t, err := s.store.GetTask(ctx, id)
 	if err != nil {
-		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, err
+		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, asMissing(err, "task", id)
 	}
 	m, i, err := s.loadMilestone(ctx, t.MilestoneID)
 	if err != nil {
-		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, err
+		return domain.Task{}, domain.Milestone{}, domain.Initiative{}, asMissing(err, "task", id)
 	}
 	return t, m, i, nil
 }
@@ -84,10 +99,10 @@ func (s *Service) ownTask(ctx context.Context, id int64) (domain.Task, domain.Mi
 func (s *Service) ownDocument(ctx context.Context, id int64) (domain.Document, error) {
 	d, err := s.store.GetDocument(ctx, id)
 	if err != nil {
-		return domain.Document{}, err
+		return domain.Document{}, asMissing(err, "document", id)
 	}
 	if d.ProjectID != s.projectID {
-		return domain.Document{}, store.ErrNotFound
+		return domain.Document{}, notFound("document", id)
 	}
 	return d, nil
 }
@@ -95,11 +110,11 @@ func (s *Service) ownDocument(ctx context.Context, id int64) (domain.Document, e
 func (s *Service) ownNote(ctx context.Context, id int64) (domain.TaskNote, domain.Task, error) {
 	n, err := s.store.GetTaskNote(ctx, id)
 	if err != nil {
-		return domain.TaskNote{}, domain.Task{}, err
+		return domain.TaskNote{}, domain.Task{}, asMissing(err, "task note", id)
 	}
 	t, _, _, err := s.ownTask(ctx, n.TaskID)
 	if err != nil {
-		return domain.TaskNote{}, domain.Task{}, err
+		return domain.TaskNote{}, domain.Task{}, asMissing(err, "task note", id)
 	}
 	return n, t, nil
 }

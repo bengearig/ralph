@@ -28,10 +28,10 @@ type RepositoryPatch struct {
 func (s *Service) ownRepository(ctx context.Context, id int64) (domain.Repository, error) {
 	r, err := s.store.GetRepository(ctx, id)
 	if err != nil {
-		return domain.Repository{}, err
+		return domain.Repository{}, asMissing(err, "repository", id)
 	}
 	if r.ProjectID != s.projectID {
-		return domain.Repository{}, store.ErrNotFound
+		return domain.Repository{}, notFound("repository", id)
 	}
 	return r, nil
 }

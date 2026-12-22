@@ -7,6 +7,9 @@ order: 9
 
 The settings of [`ralph serve`](../reference/cli/serve.md), which serves the HTTP API.
 
+One server holds any number of projects, and the settings that shape a project's plan, such as `loop.stall_threshold`,
+`search.limit`, `embeddings` and `task_manager`, apply to every one of them.
+
 `ralph serve` reads no project config file, so `server` in `.ralph/config.yaml` has no effect on it. Its settings come
 from the built-in defaults, the user config file (the [global file](README.md#config-files)), the `--config` file,
 `RALPH_*` environment variables and flags; see [Layers](README.md#layers). For example:

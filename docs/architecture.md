@@ -139,6 +139,9 @@ The loop marks each agent session's environment with the store and the milestone
 limits what such a session may create in that store, so the MCP server and the CLI behave alike. See the
 [loop flow](diagrams/loop-flow.md#what-a-session-may-create) diagram.
 
+Local commands and the API server build the application services in `internal/appservice`, so both take the same settings
+from configuration. The server builds one for the project of each request, over one store and search index.
+
 ## Deployment profiles
 
 ```mermaid
