@@ -346,7 +346,8 @@ type Store interface {
 	// KeywordSearch matches any of the letter and digit words of the query,
 	// stemmed, against the filtered chunks and returns the best hits first. A
 	// query without words returns no hits. A limit of 0 means no limit. Embeddings
-	// are not loaded.
+	// are not loaded. A hit's score depends only on the chunks of the filter's
+	// project.
 	KeywordSearch(ctx context.Context, query string, f ChunkFilter, limit int) ([]KeywordHit, error)
 
 	// CreateImport stores an import record. ProjectID is required and must
