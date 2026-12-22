@@ -134,7 +134,7 @@ func (e *prEnv) remoteHas() bool {
 
 func (e *prEnv) holdLock() {
 	e.t.Helper()
-	path := looplock.Path(e.rt.WorkDir)
+	path := config.LoopLockPath(e.rt.WorkDir, &config.Config{})
 	lock, err := looplock.Acquire(path, "milestone M-9")
 	if err != nil {
 		e.t.Fatal(err)

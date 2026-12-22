@@ -171,7 +171,7 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lock, err := looplock.Acquire(looplock.Path(rt.WorkDir), "milestone "+ms.ID)
+	lock, err := looplock.Acquire(config.LoopLockPath(rt.WorkDir, a.cfg), "milestone "+ms.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

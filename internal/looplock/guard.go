@@ -20,13 +20,13 @@ func NewGuard(path string) func(ctx context.Context, action, target string, mile
 			return nil
 		}
 		if h.Milestone == "" {
-			return fmt.Errorf("%w: cannot %s %s while a loop holds the lock (holder unknown)",
-				ErrLoopRunning, action, target)
+			return fmt.Errorf("%w: cannot %s %s while a loop%s holds the lock (holder unknown)",
+				ErrLoopRunning, action, target, h.In())
 		}
 		for _, id := range milestoneIDs {
 			if domain.FormatID(domain.KindMilestone, id) == h.Milestone {
-				return fmt.Errorf("%w: cannot %s %s while the loop (pid %d) is working on %s",
-					ErrLoopRunning, action, target, h.PID, h.Milestone)
+				return fmt.Errorf("%w: cannot %s %s while the loop (pid %d)%s is working on %s",
+					ErrLoopRunning, action, target, h.PID, h.In(), h.Milestone)
 			}
 		}
 		return nil

@@ -316,7 +316,7 @@ func TestMergeRefusesArchivedInitiative(t *testing.T) {
 func TestMergeRefusesHeldLock(t *testing.T) {
 	t.Parallel()
 	e := newMergeEnv(t)
-	path := looplock.Path(e.dir)
+	path := config.LoopLockPath(e.dir, e.cfg)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

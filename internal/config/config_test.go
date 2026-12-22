@@ -61,6 +61,26 @@ func TestStoragePath(t *testing.T) {
 	}
 }
 
+func TestLoopLockPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	abs := filepath.Join(t.TempDir(), "shared.db")
+	tests := []struct{ name, path, want string }{
+		{"default", "", filepath.Join(dir, names.ProjectDir, "loop.lock")},
+		{"relative", "data/plan.db", filepath.Join(dir, "data", "plan.db.loop.lock")},
+		{"absolute", abs, abs + ".loop.lock"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Storage: StorageConfig{Path: tc.path}}
+			if got := LoopLockPath(dir, c); got != tc.want {
+				t.Errorf("LoopLockPath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlanDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -51,6 +51,8 @@ Does not change:
 
 4. Make sure no loop is running, in this repository or from another terminal. The cutover refuses to run while
    `.ralph/loop.lock` exists. If a loop died and left the file, check that no loop is running and remove the file by hand.
+   With `storage.path` set, the lock is `<database file>.loop.lock` beside the database instead; the script does not check
+   it, so make sure yourself that no loop holds it.
 5. Check out the merged base branch with a clean working tree. The scripts refuse a tree with uncommitted changes, or a
    merge or rebase in progress.
 
@@ -88,7 +90,8 @@ The options are:
 
 The preflight stops, with a message that names the problem and exit code 1, unless: the directory is the root of a git
 work tree with a clean status and no merge or rebase in progress; `.ralph/ralph.db` exists; `.ralph-poc` does not;
-`.ralph/loop.lock` does not exist; the binary you passed is the new one (it has the `migrate` command); and the
+`.ralph/loop.lock` does not exist (a lock beside a database that `storage.path` names is not checked); the binary you
+passed is the new one (it has the `migrate` command); and the
 configuration loads, including your global configuration. A usage error exits 2.
 
 Reading the output: every line that starts with `==>` is an action. The dry run prints the moves and the commands the
@@ -161,7 +164,8 @@ An installed release updates itself with `ralph update`.
 
 If the cutover fails, it has already rolled back. To undo a cutover that succeeded:
 
-1. Make sure no loop is running. The rollback refuses to run while `.ralph/loop.lock` exists.
+1. Make sure no loop is running. The rollback refuses to run while `.ralph/loop.lock` exists. With `storage.path` set,
+   the lock is beside the database instead, and the script does not check it.
 2. Preview it:
 
    ```sh

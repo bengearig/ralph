@@ -524,6 +524,16 @@ func StoragePath(projectDir string, c *Config) string {
 	}
 }
 
+// LoopLockPath returns the loop's lock file: in the project's state directory
+// when storage.path is unset, else beside the database, so that the checkouts
+// sharing it share one loop.
+func LoopLockPath(projectDir string, c *Config) string {
+	if c.Storage.Path == "" {
+		return filepath.Join(projectDir, names.ProjectDir, "loop.lock")
+	}
+	return StoragePath(projectDir, c) + ".loop.lock"
+}
+
 // PlanConfig locates the tracked plan files.
 type PlanConfig struct {
 	Dir string `koanf:"dir" json:"dir"`

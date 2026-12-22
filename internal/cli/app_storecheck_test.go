@@ -13,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/migrate"
 	"github.com/bengearig/ralph/internal/migrate/migratetest"
 	"github.com/bengearig/ralph/internal/names"
@@ -255,4 +256,58 @@ func TestTwoCheckoutsShareOneDatabase(t *testing.T) {
 			t.Errorf("%s record = %q, want %q", name, got, id)
 		}
 	}
+}
+
+func TestSharedDatabaseSharesLoopLock(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := filepath.Join(t.TempDir(), "shared.db")
+	checkout := func() *planEnv {
+		t.Helper()
+		rt, out, errOut := testRuntime(t)
+		e := &planEnv{t: t, rt: rt, out: out, errOut: errOut}
+		e.setStoragePath(db)
+		initProject(t, rt)
+		return e
+	}
+	first, second := checkout(), checkout()
+	var created struct {
+		ID          string `json:"id"`
+		MilestoneID string `json:"milestone_id"`
+	}
+	first.mustJSON(&created, "task", "quick", "Fix it", "--description", "d", "--criteria", "c")
+	first.mustRun("task", "status", created.ID, "IN_PROGRESS")
+
+	open := func(e *planEnv) *app {
+		t.Helper()
+		a, err := openApp(ctx, e.rt, globalFlags(t, e.rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		return a
+	}
+	a, b := open(first), open(second)
+	lockPath := config.LoopLockPath(first.rt.WorkDir, a.cfg)
+	lock, err := looplock.Acquire(lockPath, "milestone "+created.MilestoneID, looplock.InCheckout(first.rt.WorkDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+
+	holder, held, err := looplock.Probe(config.LoopLockPath(second.rt.WorkDir, b.cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !held {
+		t.Skip("locking is a no-op on this platform")
+	}
+	if holder.Checkout != first.rt.WorkDir {
+		t.Errorf("holder = %+v, want checkout %s", holder, first.rt.WorkDir)
+	}
+	_, err = second.run("task", "delete", created.ID, "--force", "--yes")
+	if !errors.Is(err, looplock.ErrLoopRunning) || !strings.Contains(err.Error(), first.rt.WorkDir) {
+		t.Errorf("task delete = %v, want ErrLoopRunning naming %s", err, first.rt.WorkDir)
+	}
+	second.mustRun("task", "show", created.ID)
 }

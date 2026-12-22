@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/looplock"
@@ -154,7 +155,7 @@ func TestMilestoneMergeRefusals(t *testing.T) {
 	t.Run("running loop", func(t *testing.T) {
 		t.Parallel()
 		e := newMergeEnv(t)
-		lock, err := looplock.Acquire(looplock.Path(e.rt.WorkDir), "milestone M-9")
+		lock, err := looplock.Acquire(config.LoopLockPath(e.rt.WorkDir, &config.Config{}), "milestone M-9")
 		if err != nil {
 			t.Fatal(err)
 		}
