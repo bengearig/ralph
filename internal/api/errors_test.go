@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
+	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
@@ -48,6 +49,7 @@ func TestErrorMapping(t *testing.T) {
 		{"needs force", service.ErrNeedsForce, 409, "needs_force"},
 		{"document choice required", service.ErrDocumentChoiceRequired, 409, "document_choice_required"},
 		{"document choice error", &service.DocumentChoiceError{Initiative: "I-1"}, 409, "document_choice_required"},
+		{"last admin", identity.ErrLastAdmin, 409, "last_admin"},
 		{"loop running", looplock.ErrLoopRunning, 409, "conflict"},
 		{"conflict", store.ErrConflict, 409, "conflict"},
 		{"version mismatch", ErrVersionMismatch, 412, "version_mismatch"},

@@ -18,6 +18,10 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
+// ErrLastAdmin refuses a change that would leave no usable admin: an enabled
+// admin principal with a key that is neither revoked nor expired.
+var ErrLastAdmin = errors.New("the change would leave no usable admin")
+
 // The errors of this package quote no name, prefix or slug that was looked up:
 // what was passed could be a key.
 
