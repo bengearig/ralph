@@ -27,3 +27,5 @@ about something still to come says so.
 - [How ralph works](systems/README.md)
 - [Integrations](integrations/README.md)
 - [Operating ralph](operating/README.md)
+- [Configuration](configuration/README.md)
+- [Reference](reference/README.md)
