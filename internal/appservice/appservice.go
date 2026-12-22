@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
@@ -52,9 +53,11 @@ func NewFactory(st store.Store, cfg *config.Config, log *slog.Logger) *Factory {
 	return &Factory{store: st, opts: Options(cfg, log)}
 }
 
-// Service returns a new Service for the project.
-func (f *Factory) Service(projectID int64) (*service.Service, error) {
+// Service returns a new Service for the project, acting for by. The zero
+// Principal records no actor.
+func (f *Factory) Service(projectID int64, by domain.Principal) (*service.Service, error) {
 	opts := f.opts
 	opts.ProjectID = projectID
+	opts.Actor = service.Actor{ID: by.ID, Name: by.Name}
 	return service.New(f.store, opts)
 }

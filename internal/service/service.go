@@ -18,6 +18,7 @@ type Service struct {
 	store          store.Store
 	log            *slog.Logger
 	projectID      int64
+	actor          Actor
 	stallThreshold int
 	loopGuard      func(ctx context.Context, action, target string, milestoneIDs []int64) error
 	index          *search.Index
@@ -39,10 +40,18 @@ type Service struct {
 	shownSlugs map[string]string
 }
 
+// Actor is the principal a Service acts for; the zero value is local use.
+type Actor struct {
+	ID   int64
+	Name string
+}
+
 // Options configures a Service.
 type Options struct {
 	// ProjectID is the project every operation is scoped to; it must be non-zero.
 	ProjectID int64
+	// Actor is recorded on every event the service writes.
+	Actor Actor
 	// Log receives diagnostics; nil discards them.
 	Log *slog.Logger
 	// StallThreshold is the number of consecutive failed iterations after which
@@ -98,6 +107,7 @@ func New(st store.Store, opts Options) (*Service, error) {
 		store:          st,
 		log:            log,
 		projectID:      opts.ProjectID,
+		actor:          opts.Actor,
 		stallThreshold: opts.StallThreshold,
 		loopGuard:      opts.LoopGuard,
 		index:          opts.Index,

@@ -70,10 +70,10 @@ func TestFactoryWithAnUnreachableEmbedder(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := appservice.NewFactory(st, cfg, nil)
-	if _, err := f.Service(0); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := f.Service(0, domain.Principal{}); !errors.Is(err, domain.ErrInvalid) {
 		t.Errorf("Service(0) = %v, want ErrInvalid", err)
 	}
-	svc, err := f.Service(p.ID)
+	svc, err := f.Service(p.ID, domain.Principal{})
 	if err != nil {
 		t.Fatal(err)
 	}

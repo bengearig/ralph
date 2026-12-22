@@ -122,7 +122,11 @@ type Event struct {
 	Kind       domain.Kind     `json:"kind"`
 	ResourceID int64           `json:"resource_id"`
 	Payload    json.RawMessage `json:"payload"`
-	CreatedAt  time.Time       `json:"created_at"`
+	// ActorID is the principal who made the change, 0 for none.
+	ActorID int64 `json:"-"`
+	// Actor is that principal's name, filled by the store on read only.
+	Actor     string    `json:"actor,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Delivery is one event owed to one consumer, with its retry state.

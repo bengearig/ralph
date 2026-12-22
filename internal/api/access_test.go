@@ -322,7 +322,9 @@ func defaultConfig(t *testing.T) *config.Config {
 
 type failingFactory struct{ err error }
 
-func (f failingFactory) Service(int64) (*service.Service, error) { return nil, f.err }
+func (f failingFactory) Service(int64, domain.Principal) (*service.Service, error) {
+	return nil, f.err
+}
 
 func TestProjectRouteWithoutAService(t *testing.T) {
 	t.Parallel()

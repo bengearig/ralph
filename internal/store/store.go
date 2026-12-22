@@ -371,7 +371,9 @@ type Store interface {
 
 	// AppendEvent stores the event in the project's outbox. It sets ID and, when
 	// zero, CreatedAt. An unknown type or a payload that is not valid JSON returns
-	// an error wrapping domain.ErrInvalid; a missing project returns ErrNotFound.
+	// an error wrapping domain.ErrInvalid; a missing project, or an ActorID that
+	// names no principal, returns ErrNotFound. Actor is ignored: reads return the
+	// principal's current name.
 	AppendEvent(ctx context.Context, e *event.Event) error
 	// ListEvents returns the project's events with an ID above afterID, oldest
 	// first. A limit of 0 means no limit. The result is never nil.

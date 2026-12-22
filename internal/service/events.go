@@ -33,6 +33,7 @@ func (s *Service) record(ctx context.Context, typ event.Type, kind domain.Kind, 
 		Kind:       kind,
 		ResourceID: id,
 		Payload:    payload,
+		ActorID:    s.actor.ID,
 	})
 }
 

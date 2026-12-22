@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -867,6 +868,63 @@ var identityCases = []Case{
 			sameValue(t, "principal", getPrincipal(t, ids, p.ID), p)
 			sameValue(t, "key", getKey(t, ids, k.Prefix), k)
 			wantGrants(t, ids, store.GrantFilter{}, changedGrant, deletedGrant)
+		},
+	},
+	{
+		Name:   "events-carry-the-actor-and-its-name",
+		Covers: []string{"CreatePrincipal", "SetPrincipalDisabled"},
+		Run: func(t *testing.T, st store.Store) {
+			ids := identityOf(t, st)
+			p := newProject(t, st)
+			alice, bob := newPrincipal(t, ids, false), newPrincipal(t, ids, false)
+			want := []domain.Principal{alice, {}, bob}
+			appended := make([]event.Event, len(want))
+			for i, by := range want {
+				e := eventValue(p.ID)
+				e.ActorID, e.Actor = by.ID, "ignored"
+				noErr(t, "AppendEvent", st.AppendEvent(t.Context(), &e))
+				appended[i] = e
+				deliver(t, st, e.ID, "webhooks", eventTime)
+			}
+			// A disabled principal is still the author of its changes.
+			at := identityTime
+			noErr(t, "SetPrincipalDisabled", ids.SetPrincipalDisabled(t.Context(), alice.ID, &at))
+
+			check := func(what string, i int, got event.Event) {
+				t.Helper()
+				expected := appended[i]
+				expected.Actor = want[i].Name
+				sameValue(t, what, got, expected)
+			}
+			listed, err := st.ListEvents(t.Context(), p.ID, 0, 0)
+			noErr(t, "ListEvents", err)
+			claimed := claim(t, st, claimOptions(p.ID, "webhooks"))
+			queued, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{})
+			noErr(t, "ListDeliveries", err)
+			if len(listed) != len(want) || len(claimed) != len(want) || len(queued) != len(want) {
+				t.Fatalf("%d listed, %d claimed, %d queued, want %d of each", len(listed), len(claimed), len(queued), len(want))
+			}
+			for i := range want {
+				check("listed event", i, listed[i])
+				check("claimed event", i, claimed[i].Event)
+				// ListDeliveries is newest event first.
+				check("queued event", i, queued[len(want)-1-i].Event)
+			}
+		},
+	},
+	{
+		Name:   "append-with-a-missing-actor-is-not-found",
+		Covers: []string{"CreatePrincipal"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			e := eventValue(p.ID)
+			e.ActorID = missingID
+			wantErr(t, "AppendEvent", st.AppendEvent(t.Context(), &e), store.ErrNotFound)
+			got, err := st.ListEvents(t.Context(), p.ID, 0, 0)
+			noErr(t, "ListEvents", err)
+			if len(got) != 0 {
+				t.Fatalf("%d events after a refused append, want 0", len(got))
+			}
 		},
 	},
 }

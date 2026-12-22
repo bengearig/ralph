@@ -18,9 +18,10 @@ type ProjectStore interface {
 	GetProjectBySlug(ctx context.Context, slug string) (domain.Project, error)
 }
 
-// ServiceFactory builds the application service of one project.
+// ServiceFactory builds the application service of one project, acting for one
+// principal.
 type ServiceFactory interface {
-	Service(projectID int64) (*service.Service, error)
+	Service(projectID int64, by domain.Principal) (*service.Service, error)
 }
 
 type projectKey struct{}
@@ -66,7 +67,8 @@ func (s *server) withProject(required domain.Role, next http.HandlerFunc) http.H
 			err = fmt.Errorf("project %q needs write access: %w", slug, ErrForbidden)
 		}
 		if err == nil {
-			a.service, err = s.projectService(a.project.ID)
+			p, _ := principal(r.Context())
+			a.service, err = s.projectService(a.project.ID, p)
 		}
 		if err != nil {
 			s.fail(w, r, err)
@@ -102,11 +104,11 @@ func (s *server) findAccess(ctx context.Context, slug string) (projectAccess, er
 	return projectAccess{project: project, role: grant.Role}, nil
 }
 
-func (s *server) projectService(projectID int64) (*service.Service, error) {
+func (s *server) projectService(projectID int64, by domain.Principal) (*service.Service, error) {
 	if s.services == nil {
 		return nil, errors.New("no service factory configured")
 	}
-	svc, err := s.services.Service(projectID)
+	svc, err := s.services.Service(projectID, by)
 	if err != nil {
 		// Not wrapped: no sentinel here is the client's to answer for.
 		return nil, errors.New("building the service: " + err.Error())

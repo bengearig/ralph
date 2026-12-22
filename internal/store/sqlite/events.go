@@ -14,18 +14,22 @@ import (
 	"github.com/bengearig/ralph/internal/event"
 )
 
-const eventColumns = `e.id, e.project_id, e.type, e.version, e.kind, e.resource_id, e.payload, e.created_at`
+const eventColumns = `e.id, e.project_id, e.type, e.version, e.kind, e.resource_id, e.payload, e.created_at,
+	e.actor_id, (SELECT name FROM principals WHERE id = e.actor_id)`
 
 const deliveryColumns = `d.id, d.event_id, d.consumer, d.attempts, d.last_error, d.next_attempt_at, d.claimed_until, d.delivered_at`
 
 func scanEvent(row scanner, dest ...any) (event.Event, error) {
 	var e event.Event
 	var typ, kind, payload, created string
-	args := append([]any{&e.ID, &e.ProjectID, &typ, &e.Version, &kind, &e.ResourceID, &payload, &created}, dest...)
+	var actorID sql.NullInt64
+	var actor sql.NullString
+	args := append([]any{&e.ID, &e.ProjectID, &typ, &e.Version, &kind, &e.ResourceID, &payload, &created, &actorID, &actor}, dest...)
 	if err := row.Scan(args...); err != nil {
 		return event.Event{}, err
 	}
 	e.Type, e.Kind, e.Payload = event.Type(typ), domain.Kind(kind), json.RawMessage(payload)
+	e.ActorID, e.Actor = actorID.Int64, actor.String
 	var err error
 	if e.CreatedAt, err = parseTime(created); err != nil {
 		return event.Event{}, err
@@ -54,8 +58,9 @@ func (s *Store) AppendEvent(ctx context.Context, e *event.Event) error {
 	}
 	created = created.UTC()
 	res, err := s.q.ExecContext(ctx,
-		`INSERT INTO events (project_id, type, version, kind, resource_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		e.ProjectID, string(e.Type), e.Version, string(e.Kind), e.ResourceID, string(e.Payload), formatTime(created))
+		`INSERT INTO events (project_id, type, version, kind, resource_id, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.ProjectID, string(e.Type), e.Version, string(e.Kind), e.ResourceID, string(e.Payload),
+		sql.NullInt64{Int64: e.ActorID, Valid: e.ActorID != 0}, formatTime(created))
 	if err != nil {
 		return mapError(err, fmt.Sprintf("appending %s event", e.Type), false)
 	}
