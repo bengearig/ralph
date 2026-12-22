@@ -40,3 +40,11 @@ flowchart TD
     check -- yes --> run["The application runs"]
     check -- no --> fail["Fail fast with a clear error and no silent fallback"]
 ```
+
+## Storage and plan settings
+
+- `storage.path`: the database file. Empty means `ralph.db` in the project's `.ralph` directory; a relative path is taken
+  from the project directory.
+- `storage.allow_unsafe_path`: opens a database on a network or virtual file system, where SQLite's locks are not
+  reliable. Off by default.
+- `plan.dir`: the directory of the tracked plan files, relative to the project directory. `.ralph/plan` by default.

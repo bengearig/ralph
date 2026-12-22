@@ -36,6 +36,14 @@ func (e *planEnv) planFiles(dir string) []string {
 	return out
 }
 
+func TestPlanHelpPointsAtTheGuide(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	if help := e.mustRun("plan", "--help"); !strings.Contains(help, "See docs/guide/systems/plan-sharing.md.") {
+		t.Errorf("plan --help does not point at the guide:\n%s", help)
+	}
+}
+
 func TestPlanExportCommand(t *testing.T) {
 	t.Parallel()
 	e := newPlanEnv(t)

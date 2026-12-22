@@ -24,6 +24,8 @@ func (b *builder) planCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plan",
 		Short: "Share the plan between clones as files",
+		Long: "Share the plan between clones as files that you move with git.\n" +
+			"See docs/guide/systems/plan-sharing.md.",
 	}
 	cmd.AddCommand(b.planExportCommand(), b.planImportCommand(), b.planRebuildCommand(), b.planStatusCommand())
 	return cmd

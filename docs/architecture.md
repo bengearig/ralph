@@ -32,7 +32,7 @@ flowchart TB
         loopeng["Loop engine<br/>plan, iterate, stall, drift, reconcile"]
         delivery["Delivery<br/>branches, commits, pull requests, merge"]
         workflows["Workflow library<br/>(Receive, Articulate, ...)"]
-        planshare["Plan sharing<br/>export, import, shared database path"]
+        planshare["Plan sharing<br/>export, import and rebuild over plan files,<br/>shared database path"]
         events["Events<br/>domain events and outbox"]
     end
 
@@ -78,6 +78,7 @@ flowchart TB
     webhooks -. "events out" .-> external
 
     cli --> svc
+    cli --> planshare
     mcpstdio --> svc
     cli -. "remote mode" .-> api
     mcpstdio -. "remote mode" .-> api
@@ -111,6 +112,7 @@ flowchart TB
     search --> embedport
     knowledge --> search
     planshare --> planning
+    planshare --> knowledge
     planshare --> storeport
     planning --> search
     loopeng --> planning
@@ -123,6 +125,14 @@ flowchart TB
     cfg -. "wires" .-> interfaces
     cfg -. "wires" .-> ports
 ```
+
+Plan sharing covers the committed export and the shared database path, described for users in the
+[guide to sharing a plan](guide/systems/plan-sharing.md). For the export, `internal/planfile` reads and writes the plan
+files, `internal/planmerge` merges a resource field by field, and `internal/plansync` moves the plan between the store
+and the files; import applies its changes through the application services. For a shared path, `internal/fscheck`
+refuses a database on a network or virtual file system unless configuration allows it, `internal/storecheck` keeps a
+checkout from silently switching databases, and the loop's lock sits beside the database file. See the
+[plan sharing](diagrams/plan-sharing.md) and [export and import flow](diagrams/plan-export-import-flow.md) diagrams.
 
 ## Deployment profiles
 
