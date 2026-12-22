@@ -21,6 +21,15 @@ import (
 
 const packageTag = "v0.0.1-test"
 
+const nativeOnlyEnv = "CI_NATIVE_ONLY"
+
+func skipCrossPlatform(t *testing.T) {
+	t.Helper()
+	if os.Getenv(nativeOnlyEnv) != "" {
+		t.Skipf("builds for another platform; skipped because %s is set", nativeOnlyEnv)
+	}
+}
+
 func requirePackagingTools(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -190,6 +199,7 @@ func TestPackageOneTarget(t *testing.T) {
 
 func TestPackageWindowsZip(t *testing.T) {
 	t.Parallel()
+	skipCrossPlatform(t)
 	script := requirePackagingTools(t)
 	if _, err := exec.LookPath("zip"); err != nil {
 		if _, err := exec.LookPath("python3"); err != nil {
@@ -222,6 +232,7 @@ func TestPackageWindowsZip(t *testing.T) {
 
 func TestPackageChecksumsSortedAndArchivesOnly(t *testing.T) {
 	t.Parallel()
+	skipCrossPlatform(t)
 	script := requirePackagingTools(t)
 
 	dist := t.TempDir()
