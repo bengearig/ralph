@@ -121,7 +121,7 @@ func TestProjectAccess(t *testing.T) {
 	f.grant(reader, beta, domain.RoleWrite)
 
 	f.wantAccess(f.read("alpha", asReader), alpha, domain.RoleRead)
-	if w := f.request(http.MethodGet, "/v1/projects/alpha", asReader); w.Code != http.StatusOK || w.Body.String() != `{"slug":"alpha","name":"alpha"}` {
+	if w := f.request(http.MethodGet, "/v1/projects/alpha", asReader); w.Code != http.StatusOK || w.Body.String() != fmt.Sprintf(`{"id":"P-%d","slug":"alpha","name":"alpha","repositories":[]}`, alpha.ID) {
 		t.Errorf("project: %d %s", w.Code, w.Body)
 	}
 	f.wantAccess(f.read("alpha", asWriter), alpha, domain.RoleWrite)

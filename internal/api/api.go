@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/store"
 )
@@ -31,8 +30,8 @@ type Options struct {
 	Projects ProjectStore
 	// Services builds the service that a project's routes run on.
 	Services ServiceFactory
-	// Administration holds what the routes for principals, keys and grants
-	// change. It must be the store of Identity.
+	// Administration holds what the administration routes change. It must be
+	// the store of Identity.
 	Administration identity.Store
 	// Now is the clock that expiry and last use are judged by. Nil means
 	// time.Now.
@@ -80,7 +79,8 @@ func newServer(opts Options) *server {
 		s.now = time.Now
 	}
 	s.mux.HandleFunc(healthRoute, s.health)
-	s.handleProject(http.MethodGet, "", domain.RoleRead, nil, false, s.getProject)
+	s.projectRoutes()
+	s.repositoryRoutes()
 	s.principalRoutes()
 	s.keyRoutes()
 	s.grantRoutes()

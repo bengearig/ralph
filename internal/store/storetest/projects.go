@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
@@ -121,6 +122,56 @@ var projectCases = []Case{
 			got, err := st.GetProjectBySlug(t.Context(), want.Slug)
 			noErr(t, "GetProjectBySlug", err)
 			sameValue(t, "project", got, want)
+		},
+	},
+	{
+		Name:   "update-writes-the-name-only",
+		Covers: []string{"UpdateProject", "GetProject"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newProject(t, st)
+			other := newProject(t, st)
+
+			edit := before
+			edit.Name = unique("renamed")
+			edit.Slug = unique("moved")
+			edit.StableID = newStableID(t)
+			edit.CreatedAt = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+			noErr(t, "UpdateProject", st.UpdateProject(t.Context(), &edit))
+
+			got, err := st.GetProject(t.Context(), before.ID)
+			noErr(t, "GetProject", err)
+			notBefore(t, "UpdatedAt", got.UpdatedAt, before.UpdatedAt)
+			sameTime(t, "returned UpdatedAt", edit.UpdatedAt, got.UpdatedAt)
+			want := before
+			want.Name, want.UpdatedAt = edit.Name, got.UpdatedAt
+			sameValue(t, "project", got, want)
+
+			untouched, err := st.GetProject(t.Context(), other.ID)
+			noErr(t, "GetProject", err)
+			sameValue(t, "other project", untouched, other)
+		},
+	},
+	{
+		Name:   "update-validation-failure-writes-nothing",
+		Covers: []string{"UpdateProject", "GetProject"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newProject(t, st)
+			edit := before
+			edit.Name = "  "
+			wantErr(t, "UpdateProject", st.UpdateProject(t.Context(), &edit), domain.ErrInvalid)
+
+			got, err := st.GetProject(t.Context(), before.ID)
+			noErr(t, "GetProject", err)
+			sameValue(t, "project", got, before)
+		},
+	},
+	{
+		Name:   "update-missing-gives-not-found",
+		Covers: []string{"UpdateProject"},
+		Run: func(t *testing.T, st store.Store) {
+			p := projectValue()
+			p.ID = 987654
+			wantErr(t, "UpdateProject", st.UpdateProject(t.Context(), &p), store.ErrNotFound)
 		},
 	},
 	{

@@ -507,6 +507,62 @@ func (a *Admin) CreateProject(ctx context.Context, name, slug string) (service.P
 	return service.NewProjectView(p, nil), nil
 }
 
+// FindProject returns the project with the slug.
+func (a *Admin) FindProject(ctx context.Context, slug string) (domain.Project, error) {
+	return findProject(ctx, a.store, slug)
+}
+
+// GetProject returns the view of the project with the slug.
+func (a *Admin) GetProject(ctx context.Context, slug string) (service.ProjectView, error) {
+	_, view, err := readProject(ctx, a.store, slug)
+	return view, err
+}
+
+// RenameProject changes the project's name, or with a nil name changes nothing.
+// The slug stays. A non-nil check sees the project as it is, in the transaction
+// that changes it, and its error stops the change.
+func (a *Admin) RenameProject(ctx context.Context, slug string, name *string,
+	check func(service.ProjectView) error,
+) (service.ProjectView, error) {
+	var renamed string
+	if name != nil {
+		renamed = strings.TrimSpace(*name)
+		if err := domain.RequireText("Name", renamed); err != nil {
+			return service.ProjectView{}, err
+		}
+	}
+	var view service.ProjectView
+	var changed bool
+	err := a.inTx(ctx, func(tx Store) error {
+		p, current, err := readProject(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		if check != nil {
+			if err := check(current); err != nil {
+				return err
+			}
+		}
+		view = current
+		if name == nil || p.Name == renamed {
+			return nil
+		}
+		p.Name = renamed
+		if err := tx.UpdateProject(ctx, &p); err != nil {
+			return err
+		}
+		view.Name, changed = p.Name, true
+		return nil
+	})
+	if err != nil {
+		return service.ProjectView{}, err
+	}
+	if changed {
+		a.logChange(ctx, "project renamed", "project", view.Slug)
+	}
+	return view, nil
+}
+
 // ListProjects returns every project in creation order.
 func (a *Admin) ListProjects(ctx context.Context) ([]service.ProjectView, error) {
 	projects, err := a.store.ListProjects(ctx)
@@ -515,11 +571,9 @@ func (a *Admin) ListProjects(ctx context.Context) ([]service.ProjectView, error)
 	}
 	out := make([]service.ProjectView, len(projects))
 	for i, p := range projects {
-		repos, err := a.store.ListRepositories(ctx, p.ID)
-		if err != nil {
+		if out[i], err = projectView(ctx, a.store, p); err != nil {
 			return nil, err
 		}
-		out[i] = service.NewProjectView(p, repos)
 	}
 	return out, nil
 }
@@ -564,6 +618,23 @@ func findProject(ctx context.Context, st Store, slug string) (domain.Project, er
 		return domain.Project{}, fmt.Errorf("no project has that slug: %w", store.ErrNotFound)
 	}
 	return p, err
+}
+
+func readProject(ctx context.Context, st Store, slug string) (domain.Project, service.ProjectView, error) {
+	p, err := findProject(ctx, st, slug)
+	if err != nil {
+		return domain.Project{}, service.ProjectView{}, err
+	}
+	view, err := projectView(ctx, st, p)
+	return p, view, err
+}
+
+func projectView(ctx context.Context, st Store, p domain.Project) (service.ProjectView, error) {
+	repos, err := st.ListRepositories(ctx, p.ID)
+	if err != nil {
+		return service.ProjectView{}, err
+	}
+	return service.NewProjectView(p, repos), nil
 }
 
 func findKey(ctx context.Context, st Store, prefix string) (domain.APIKey, error) {

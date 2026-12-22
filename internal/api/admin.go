@@ -11,8 +11,8 @@ import (
 const apiPath = "/v1"
 
 // handleAdmin registers an administration route, at path below apiPath, for
-// server administrators. No grant is needed or looked at, so the route has no
-// service of a project.
+// server administrators. No grant is needed or looked at, so the request
+// carries no project or service.
 func (s *server) handleAdmin(method, path string, query queryParams, takesBody bool, h http.HandlerFunc,
 	options ...routeOption,
 ) {

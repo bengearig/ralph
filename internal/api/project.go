@@ -1,13 +1,100 @@
 package api
 
-import "net/http"
+import (
+	"errors"
+	"fmt"
+	"net/http"
 
-type projectView struct {
-	Slug string `json:"slug"`
-	Name string `json:"name"`
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/identity"
+	"github.com/bengearig/ralph/internal/service"
+)
+
+func (s *server) projectRoutes() {
+	s.handleProject(http.MethodGet, "", domain.RoleRead, nil, false, s.getProject)
+	s.handleAdmin(http.MethodGet, "/projects", pageParams(), false, s.administered(s.listProjects))
+	s.handleAdmin(http.MethodPost, "/projects", nil, true, s.administered(s.createProject))
+	// For an administrator without a grant, whom the project's own route refuses.
+	s.handleAdmin(http.MethodGet, "/admin/projects/{slug}", nil, false, s.administered(s.getAnyProject))
+	s.handleAdmin(http.MethodPatch, "/projects/{slug}", nil, true, s.administered(s.renameProject), acceptsIfMatch)
 }
 
 func (s *server) getProject(w http.ResponseWriter, r *http.Request) {
-	p, _, _ := requestProject(r.Context())
-	s.writeJSON(w, r, http.StatusOK, projectView{Slug: p.Slug, Name: p.Name})
+	svc, ok := requestService(r.Context())
+	if !ok {
+		s.fail(w, r, errors.New("reading the project: no service"))
+		return
+	}
+	v, err := svc.GetProject(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeTagged(w, r, http.StatusOK, v)
+}
+
+func (s *server) getAnyProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	v, err := a.GetProject(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeTagged(w, r, http.StatusOK, v)
+}
+
+func (s *server) listProjects(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	p, err := parsePage(r, "projects")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	views, err := a.ListProjects(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writePage(s, w, r, p, views, func(v service.ProjectView) string { return v.Slug })
+}
+
+func (s *server) createProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	var body struct {
+		Name string  `json:"name"`
+		Slug *string `json:"slug"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Name == "" {
+		s.fail(w, r, errRequired("name"))
+		return
+	}
+	var slug string
+	if body.Slug != nil {
+		if slug = *body.Slug; slug == "" {
+			s.fail(w, r, fmt.Errorf("%w: slug must not be empty", domain.ErrInvalid))
+			return
+		}
+	}
+	v, err := a.CreateProject(r.Context(), body.Name, slug)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeTagged(w, r, http.StatusCreated, v)
+}
+
+func (s *server) renameProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	var body struct {
+		Name *string `json:"name"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	v, err := a.RenameProject(r.Context(), r.PathValue("slug"), body.Name,
+		func(current service.ProjectView) error { return checkIfMatch(r, current) })
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeTagged(w, r, http.StatusOK, v)
 }

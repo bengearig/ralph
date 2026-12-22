@@ -219,7 +219,7 @@ func TestServeAuthenticatesAndAuthorizes(t *testing.T) {
 				want        outcome
 				body        string
 			}{
-				{http.MethodGet, project(tc.slug), tc.read, `{"slug":"alpha","name":"Alpha Project"}`},
+				{http.MethodGet, project(tc.slug), tc.read, `{"id":"P-1","slug":"alpha","name":"Alpha Project","repositories":[]}`},
 				{http.MethodPost, project(tc.slug) + "/probe", tc.write, ""},
 			} {
 				got := send(t, request.method, request.url, tc.authorization)

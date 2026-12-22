@@ -59,6 +59,25 @@ func (s *Store) CreateProject(ctx context.Context, p *domain.Project) error {
 	return nil
 }
 
+// UpdateProject writes the name.
+func (s *Store) UpdateProject(ctx context.Context, p *domain.Project) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	what := fmt.Sprintf("updating project %d", p.ID)
+	now := s.now().UTC()
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE projects SET name = ?, updated_at = ? WHERE id = ?`, p.Name, formatTime(now), p.ID)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	if err := affectedOne(res, what); err != nil {
+		return err
+	}
+	p.UpdatedAt = now
+	return nil
+}
+
 // GetProject returns the project with the ID.
 func (s *Store) GetProject(ctx context.Context, id int64) (domain.Project, error) {
 	p, err := scanProject(s.q.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`, id))

@@ -17,7 +17,7 @@ func TestIdentityRoutesNeedAnAdmin(t *testing.T) {
 	before := func() string {
 		t.Helper()
 		var state string
-		for _, target := range []string{"/v1/principals", "/v1/keys", "/v1/grants"} {
+		for _, target := range []string{"/v1/principals", "/v1/keys", "/v1/grants", "/v1/projects"} {
 			w := f.do(http.MethodGet, target, "")
 			if w.Code != http.StatusOK {
 				t.Fatalf("%s: %d %s", target, w.Code, w.Body)
@@ -46,6 +46,14 @@ func TestIdentityRoutesNeedAnAdmin(t *testing.T) {
 			{http.MethodGet, "/v1/grants", ""},
 			{http.MethodPut, "/v1/grants/" + principal + "/" + project, `{"role":"write"}`},
 			{http.MethodDelete, "/v1/grants/" + principal + "/" + project, ""},
+			{http.MethodGet, "/v1/projects", ""},
+			{http.MethodPost, "/v1/projects", `{"name":"` + principal + `"}`},
+			{http.MethodGet, "/v1/admin/projects/" + project, ""},
+			{http.MethodPatch, "/v1/projects/" + project, `{"name":"renamed"}`},
+			{http.MethodPost, "/v1/projects/" + project + "/repositories", `{"name":"app"}`},
+			{http.MethodPatch, "/v1/projects/" + project + "/repositories/R-1", `{"name":"moved"}`},
+			{http.MethodPost, "/v1/projects/" + project + "/repositories/R-1/primary", ""},
+			{http.MethodDelete, "/v1/projects/" + project + "/repositories/R-1", ""},
 		}
 	}
 	existing := routes("writer", f.rootKey.Prefix, "alpha")

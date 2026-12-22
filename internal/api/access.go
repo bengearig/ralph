@@ -11,7 +11,7 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
-const projectPath = "/v1/projects/{slug}"
+const projectPath = apiPath + "/projects/{slug}"
 
 // ProjectStore finds the project a request names.
 type ProjectStore interface {
