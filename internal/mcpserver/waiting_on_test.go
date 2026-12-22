@@ -8,6 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/service"
 )
@@ -108,4 +110,49 @@ func TestMilestoneGetSchemaHasWaitingOn(t *testing.T) {
 		return
 	}
 	t.Fatal("milestone_get not listed")
+}
+
+func TestMilestoneGetWaitingOnAcrossInitiatives(t *testing.T) {
+	t.Parallel()
+	e := newDriftEnv(t)
+	ctx := t.Context()
+	const branch = "ralph/initiative/sso"
+	e.git("branch", branch, driftBranch)
+	if err := e.svc.RecordInitiativeGit(ctx, 1, domain.InitiativeGit{Branch: branch, BaseCommit: e.base}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Billing"}); err != nil {
+		t.Fatal(err)
+	}
+	setDependsOn(t, e, 2, 1)
+	if _, err := e.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: 2, Title: "Invoices", DependsOn: []int64{1}}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.Load(config.Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, e.svc, "dev", Options{DriftInput: func(ctx context.Context, id int64) (drift.Input, error) {
+		return drift.NewInput(ctx, e.svc, loaded.Config, e.root, id)
+	}})
+
+	if got := milestoneGetRaw(t, cs, "M-2"); got["waiting_on"] != nil {
+		t.Errorf("same initiative waiting_on = %v, want absent", got["waiting_on"])
+	}
+	got := milestoneGetRaw(t, cs, "M-3")
+	raw, ok := got["waiting_on"].([]any)
+	if !ok || len(raw) != 1 {
+		t.Fatalf("waiting_on = %v, want one finding", got["waiting_on"])
+	}
+	f := raw[0].(map[string]any)
+	if f["id"] != "M-1" || f["reason"] != "is on branch "+branch+" and not yet in main" ||
+		f["fix"] != "open and merge I-1's pull request from "+branch+" into main" {
+		t.Errorf("finding = %v", f)
+	}
+
+	e.git("switch", "--quiet", "main")
+	e.git("merge", "--quiet", "--ff-only", branch)
+	if got := milestoneGetRaw(t, cs, "M-3"); got["waiting_on"] != nil {
+		t.Errorf("waiting_on = %v after reaching main, want absent", got["waiting_on"])
+	}
 }

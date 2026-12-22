@@ -273,7 +273,7 @@ func (t *tools) waitingOn(ctx context.Context, m service.MilestoneView) []loop.D
 		if err != nil {
 			return nil
 		}
-		f, err := loop.ClassifyDependency(ctx, dm, func(ctx context.Context) (drift.Input, error) {
+		f, err := loop.ClassifyDependency(ctx, m, dm, func(ctx context.Context) (drift.Input, error) {
 			return t.driftInput(ctx, depID)
 		})
 		if err != nil {

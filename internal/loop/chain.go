@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -36,6 +37,8 @@ type ChainEntry struct {
 	Disposition string `json:"disposition"`
 	Reason      string `json:"reason,omitempty"`
 	Fix         string `json:"fix,omitempty"`
+	// noCommits marks a done_unmerged milestone with nothing to merge.
+	noCommits bool
 }
 
 // ChainStep is the next thing to do for an initiative. Entry is nil for complete.
@@ -80,6 +83,11 @@ func Overview(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 			e.Disposition = DispositionDoneUnmerged
 			e.Reason = r.Summary()
 			e.Fix = names.Binary + " milestone merge " + m.ID
+			if !cfg.Loop.CommitPerTask && r.State == drift.StateUnchanged && r.Recorded.HeadCommit == r.Recorded.BaseCommit {
+				e.noCommits = true
+				e.Reason = "has no commits on its branch"
+				e.Fix = fmt.Sprintf("commit its work, then run %s milestone reconcile %s --accept", names.Binary, m.ID)
+			}
 		case domain.MilestoneReady, domain.MilestoneInProgress:
 			e.Disposition = DispositionReady
 			if force {
@@ -123,7 +131,9 @@ func NextStep(entries []ChainEntry) ChainStep {
 			return ChainStep{Action: ActionRun, Entry: e}
 		case DispositionDoneUnmerged:
 			stop := *e
-			stop.Reason = "needs a merge"
+			if !stop.noCommits {
+				stop.Reason = "needs a merge"
+			}
 			return ChainStep{Action: ActionStop, Entry: &stop}
 		}
 		return ChainStep{Action: ActionStop, Entry: e}

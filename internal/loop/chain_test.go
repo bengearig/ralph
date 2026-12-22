@@ -158,3 +158,44 @@ func TestNextStep(t *testing.T) {
 		})
 	}
 }
+
+func TestOverviewEmptyMilestone(t *testing.T) {
+	t.Parallel()
+	e := newDepEnv(t)
+	ctx := t.Context()
+	// M-1 has no tasks.
+	if _, err := e.svc.SetTaskStatus(ctx, e.task(t, "dropped", 0, domain.StatusTodo), domain.StatusCancelled, "r"); err != nil {
+		t.Fatal(err)
+	}
+	empty := e.depMilestone(t, "empty", doneSteps...)
+	tip := gitCmd(t, e.dir, "rev-parse", "main")
+	gitCmd(t, e.dir, "branch", "ralph/empty", tip)
+	if err := e.svc.RecordMilestoneGit(ctx, empty, domain.MilestoneGit{Branch: "ralph/empty", BaseCommit: tip, HeadCommit: tip}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := e.overview(t, false)[1]; got.Disposition != DispositionMerged {
+		t.Errorf("with commit_per_task = %+v", got)
+	}
+
+	e.cfg.Loop.CommitPerTask = false
+	entries := e.overview(t, false)
+	fix := "commit its work, then run " + names.Binary + " milestone reconcile M-2 --accept"
+	if got := entries[1]; got.Disposition != DispositionDoneUnmerged || got.Reason != "has no commits on its branch" || got.Fix != fix {
+		t.Errorf("without commit_per_task = %+v", got)
+	}
+	if s := NextStep(entries); s.Action != ActionStop || s.Entry.Reason != "has no commits on its branch" || s.Entry.Fix != fix {
+		t.Errorf("step = %+v %+v", s, s.Entry)
+	}
+
+	gitCmd(t, e.dir, "switch", "--quiet", "ralph/empty")
+	commitFile(t, e.dir, "work.txt")
+	head := gitCmd(t, e.dir, "rev-parse", "HEAD")
+	gitCmd(t, e.dir, "switch", "--quiet", "main")
+	if err := e.svc.RecordMilestoneGit(ctx, empty, domain.MilestoneGit{Branch: "ralph/empty", BaseCommit: tip, HeadCommit: head}); err != nil {
+		t.Fatal(err)
+	}
+	if s := NextStep(e.overview(t, false)); s.Entry == nil || s.Entry.Reason != "needs a merge" || s.Entry.Fix != names.Binary+" milestone merge M-2" {
+		t.Errorf("step after committing = %+v %+v", s, s.Entry)
+	}
+}

@@ -258,7 +258,15 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 	}
 	switch step.Action {
 	case loop.ActionComplete:
-		_, err := fmt.Fprintf(a.rt.Out, "initiative %s is complete: every milestone is merged or cancelled\n", iRef)
+		i, err := a.svc.GetInitiative(ctx, id)
+		if err != nil {
+			return err
+		}
+		msg := fmt.Sprintf("initiative %s is complete: every milestone is merged or cancelled", iRef)
+		if i.Branch != "" {
+			msg += "; the work is on branch " + i.Branch
+		}
+		_, err = fmt.Fprintln(a.rt.Out, msg)
 		return err
 	case loop.ActionStop:
 		msg := "stopped at " + next.stopMessage()

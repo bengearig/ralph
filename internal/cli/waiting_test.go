@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/service"
 )
@@ -123,7 +124,7 @@ func TestWaitingOnCachesChecks(t *testing.T) {
 	a := &app{rt: rt, cfg: &config.Config{}, projectDir: dir}
 	w := a.newWaitingChecker()
 	var calls atomic.Int32
-	w.check = func(_ context.Context, _ *service.Service, _ *config.Config, _ string, id int64) (loop.DependencyFinding, error) {
+	w.check = func(_ context.Context, _ *service.Service, _ *config.Config, _ string, _ service.MilestoneView, id int64) (loop.DependencyFinding, error) {
 		calls.Add(1)
 		return loop.DependencyFinding{ID: "M-1", State: loop.DependencyNotMerged, Reason: "r", Fix: "f"}, nil
 	}
@@ -135,5 +136,46 @@ func TestWaitingOnCachesChecks(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("checks = %d, want 1", n)
+	}
+}
+
+func TestWaitingOnInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	e := dependentOnDone(t)
+	const branch = "ralph/initiative/plan"
+	tip := e.git("rev-parse", e.branch)
+	e.git("branch", branch, tip)
+	g := domain.InitiativeGit{Branch: branch, BaseCommit: e.git("rev-parse", "main")}
+	if err := e.service().RecordInitiativeGit(t.Context(), 1, g); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRun("initiative", "create", "Other")
+	e.mustRun("milestone", "create", "I-2", "Elsewhere", "--depends-on", "M-1")
+
+	out := e.mustRun("status")
+	if l := lineWith(out, "M-2 ["); strings.Contains(l, "waiting on") {
+		t.Errorf("same initiative line = %q", l)
+	}
+	if l := lineWith(out, "M-3 ["); !strings.Contains(l, "waiting on M-1") {
+		t.Errorf("other initiative line = %q", l)
+	}
+	if l := lineWith(e.mustRun("milestone", "show", "M-3"), "Depends on"); !strings.Contains(l, "is on branch "+branch+" and not yet in main") {
+		t.Errorf("show line = %q", l)
+	}
+}
+
+func TestLoopInitiativeCompleteNamesBranch(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	const branch = "ralph/initiative/plan"
+	e.git("branch", branch, e.branch)
+	g := domain.InitiativeGit{Branch: branch, BaseCommit: e.git("rev-parse", "main")}
+	if err := e.service().RecordInitiativeGit(t.Context(), 1, g); err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.loop("--initiative", "I-1")
+	want := "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch " + branch + "\n"
+	if err != nil || out != want {
+		t.Errorf("err = %v, out = %q", err, out)
 	}
 }
