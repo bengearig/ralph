@@ -2,7 +2,6 @@ package ci
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/migrate/migratetest"
@@ -43,12 +41,6 @@ type scriptResult struct {
 	code   int
 }
 
-var (
-	builtBinary     string
-	builtBinaryErr  error
-	buildBinaryOnce sync.Once
-)
-
 func skipCutoverTest(t testing.TB) {
 	t.Helper()
 	if testing.Short() {
@@ -62,30 +54,6 @@ func skipCutoverTest(t testing.TB) {
 			t.Skipf("%s not found", tool)
 		}
 	}
-}
-
-// newBinary builds cmd/ralph once per test binary.
-func newBinary(t *testing.T) string {
-	t.Helper()
-	buildBinaryOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "ralph-cutover-bin-")
-		if err != nil {
-			builtBinaryErr = err
-			return
-		}
-		path := filepath.Join(dir, "ralph")
-		cmd := exec.CommandContext(context.Background(), "go", "build", "-o", path, "./cmd/ralph")
-		cmd.Dir = repoRoot(t)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			builtBinaryErr = fmt.Errorf("go build: %w\n%s", err, out)
-			return
-		}
-		builtBinary = path
-	})
-	if builtBinaryErr != nil {
-		t.Fatal(builtBinaryErr)
-	}
-	return builtBinary
 }
 
 func copyFile(t testing.TB, src, dst string) {

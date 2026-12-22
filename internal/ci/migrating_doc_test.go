@@ -9,7 +9,7 @@ import (
 
 func TestMigratingDoc(t *testing.T) {
 	t.Parallel()
-	body, err := os.ReadFile(filepath.Join("..", "..", "docs", "migrating.md"))
+	body, err := os.ReadFile(filepath.Join("..", "..", "docs", "guide", "operating", "migrating.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestMigratingDoc(t *testing.T) {
 		"Cards are not migrated",
 	} {
 		if !strings.Contains(string(body), want) {
-			t.Errorf("docs/migrating.md lacks %q", want)
+			t.Errorf("docs/guide/operating/migrating.md lacks %q", want)
 		}
 	}
 }

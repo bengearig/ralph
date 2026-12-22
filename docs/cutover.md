@@ -27,7 +27,7 @@ Does not change:
 - The tracked `.ralph/config.yaml` stays where it is. Its settings move to the new schema in a pull request that is
   merged before the cutover, because the preflight loads it with the new binary.
 - Your plan: every ID, status, note and document is copied by `ralph migrate poc`. What it keeps and what it does not
-  is in [Migrating the proof of concept's plan](migrating.md).
+  is in [Migrating the proof of concept's plan](guide/operating/migrating.md).
 
 ## Before you start
 
@@ -66,7 +66,7 @@ go build -o /tmp/ralph-new ./cmd/ralph
 ```
 
 or install a release, made by pushing a tag as [Releasing](releasing.md) describes and installed as
-[Installing and updating](installing.md) describes. With the install script, choose a directory that is not on your
+[Installation](guide/installation.md) describes. With the install script, choose a directory that is not on your
 `PATH` (`--dir`), so that the new binary does not shadow the PoC yet.
 
 Do not put the new binary on the `PATH` as `ralph` yet. The scripts take its path, and until the cutover has succeeded
