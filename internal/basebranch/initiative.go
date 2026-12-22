@@ -3,7 +3,9 @@ package basebranch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -23,25 +25,33 @@ type DropResult struct {
 	Branch  string `json:"branch"`
 	Dropped bool   `json:"dropped"`
 	// Unmerged lists the milestones that dropping leaves unmerged.
-	Unmerged     []string `json:"unmerged"`
-	BranchExists bool     `json:"-"`
-	Warnings     []string `json:"-"`
+	Unmerged []string `json:"unmerged"`
+	// RecordedMerged lists the commit-less milestones dropping recorded as
+	// merged.
+	RecordedMerged []string `json:"recorded_merged"`
+	BranchExists   bool     `json:"-"`
+	Warnings       []string `json:"-"`
 }
 
 // DropInitiativeBranch clears an initiative's recorded branch and keeps the git
 // branch. Unless force is set, it refuses while a milestone not recorded as
 // merged has a pull request, and a branch holding work that the local
-// repository base lacks.
+// repository base lacks. The commit-less milestones of a branch retirable
+// against that base are recorded as merged first.
 func DropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, force bool) (DropResult, error) {
-	res := DropResult{Initiative: domain.FormatID(domain.KindInitiative, initiativeID), Unmerged: []string{}, Warnings: []string{}}
+	return dropInitiativeBranch(ctx, svc, cfg, projectDir, initiativeID, force, nil)
+}
+
+func dropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, force bool, record recordFunc) (DropResult, error) {
+	res := DropResult{Initiative: domain.FormatID(domain.KindInitiative, initiativeID), Unmerged: []string{}, RecordedMerged: []string{}, Warnings: []string{}}
 	if err := svc.CheckInitiativeWritable(ctx, initiativeID); err != nil {
 		return res, err
 	}
-	record, err := initiativeGit(ctx, svc, initiativeID)
-	if err != nil || record.Branch == "" {
+	recorded, err := initiativeGit(ctx, svc, initiativeID)
+	if err != nil || recorded.Branch == "" {
 		return res, err
 	}
-	res.Branch = record.Branch
+	res.Branch = recorded.Branch
 	if err := checkLoopLock(cfg, projectDir, "dropping an initiative branch changes what the loop works from"); err != nil {
 		return res, err
 	}
@@ -49,7 +59,7 @@ func DropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config
 	if err != nil {
 		return res, err
 	}
-	if res.BranchExists, err = repo.BranchExists(ctx, record.Branch); err != nil {
+	if res.BranchExists, err = repo.BranchExists(ctx, recorded.Branch); err != nil {
 		return res, err
 	}
 	// Judged before the record goes, so a failure leaves it in place.
@@ -60,9 +70,12 @@ func DropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config
 		if err := res.checkPullRequest(ctx, svc, initiativeID); err != nil {
 			return res, err
 		}
-		if err := res.checkDroppable(ctx, svc, cfg, projectDir, repo, initiativeID, record); err != nil {
+		if err := res.checkDroppable(ctx, svc, cfg, projectDir, repo, initiativeID, recorded); err != nil {
 			return res, err
 		}
+	}
+	if err := res.recordCommitless(ctx, svc, cfg, projectDir, repo, initiativeID, force, record); err != nil {
+		return res, err
 	}
 	if err := svc.ClearInitiativeGit(ctx, initiativeID); err != nil {
 		return res, err
@@ -74,32 +87,39 @@ func DropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config
 // Retirable reports whether the initiative's branch has had work that baseRef,
 // a ref of the repository base, now holds. An initiative without a local branch
 // has nothing to judge and is not retirable.
-func Retirable(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, baseRef string) (bool, error) {
+//
+// A commit-less milestone (DONE, head equal to base commit, with
+// loop.commit_per_task on) is neither required to be merged nor enough on its
+// own, as a squash or rebase merge leaves nothing of it to find. When the branch
+// is retirable by its milestones rather than by ancestry, commitless holds those
+// the branch added that are not recorded as merged; record them before clearing
+// the branch's record.
+func Retirable(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, baseRef string) (retirable bool, commitless []int64, err error) {
 	record, err := initiativeGit(ctx, svc, initiativeID)
 	if err != nil || record.Branch == "" {
-		return false, err
+		return false, nil, err
 	}
 	repo, err := git.Open(ctx, projectDir)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	exists, err := repo.BranchExists(ctx, record.Branch)
 	if err != nil || !exists {
-		return false, err
+		return false, nil, err
 	}
 	tip, err := repo.RevParse(ctx, "refs/heads/"+record.Branch)
 	if err != nil || tip == record.BaseCommit {
-		return false, err
+		return false, nil, err
 	}
 	if ok, err := repo.IsAncestor(ctx, tip, baseRef); err != nil || ok {
-		return ok, err
+		return ok, nil, err
 	}
 	if ok, err := repo.CommitExists(ctx, record.BaseCommit); err != nil || !ok {
-		return false, err
+		return false, nil, err
 	}
 	ms, err := svc.ListMilestones(ctx, initiativeID, service.ListOptions{})
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	worked := false
 	for _, m := range ms {
@@ -108,22 +128,31 @@ func Retirable(ctx context.Context, svc *service.Service, cfg *config.Config, pr
 		}
 		on, err := addedSince(ctx, repo, m.HeadCommit, record.BaseCommit, tip)
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		if !on {
 			continue
 		}
 		id, err := domain.ParseID(domain.KindMilestone, m.ID)
 		if err != nil {
-			return false, err
+			return false, nil, err
+		}
+		if cfg.Loop.CommitPerTask && m.HeadCommit == m.BaseCommit {
+			if m.MergedAt == "" {
+				commitless = append(commitless, id)
+			}
+			continue
 		}
 		merged, err := mergedInto(ctx, svc, cfg, projectDir, id, baseRef)
 		if err != nil || !merged {
-			return false, err
+			return false, nil, err
 		}
 		worked = true
 	}
-	return worked, nil
+	if !worked {
+		return false, nil, nil
+	}
+	return true, commitless, nil
 }
 
 func initiativeGit(ctx context.Context, svc *service.Service, initiativeID int64) (domain.InitiativeGit, error) {
@@ -233,6 +262,54 @@ func (r *DropResult) checkPullRequest(ctx context.Context, svc *service.Service,
 		errs.ErrNeedsHuman, strings.Join(recorded, ", "), r.Initiative, names.Binary, names.Binary, r.Initiative)
 }
 
+// recordCommitless records as merged the commit-less milestones of a branch
+// retirable against the local repository base, and takes them out of Unmerged.
+// With force, a failure is a warning.
+func (r *DropResult) recordCommitless(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, initiativeID int64, force bool, record recordFunc) error {
+	if !cfg.Loop.CommitPerTask {
+		return nil
+	}
+	fail := func(err error) error {
+		if !force {
+			return err
+		}
+		r.Warnings = append(r.Warnings, err.Error())
+		return nil
+	}
+	judge := func() ([]int64, error) {
+		base, err := primaryBase(ctx, svc)
+		if err != nil {
+			return nil, err
+		}
+		baseRef := "refs/heads/" + base
+		if ok, err := repo.RefExists(ctx, baseRef); err != nil || !ok {
+			return nil, err
+		}
+		_, commitless, err := Retirable(ctx, svc, cfg, projectDir, initiativeID, baseRef)
+		return commitless, err
+	}
+	commitless, err := judge()
+	if err != nil {
+		return fail(fmt.Errorf("could not judge whether %s is retirable: %w", r.Branch, err))
+	}
+	recordMerged, now := recorderFor(svc, record, time.Time{})
+	for _, id := range commitless {
+		ref := domain.FormatID(domain.KindMilestone, id)
+		done, err := recordMerged(ctx, id, now)
+		if err != nil {
+			if err := fail(fmt.Errorf("could not record %s as merged: %w", ref, err)); err != nil {
+				return err
+			}
+			continue
+		}
+		r.Unmerged = slices.DeleteFunc(r.Unmerged, func(m string) bool { return m == ref })
+		if done {
+			r.RecordedMerged = append(r.RecordedMerged, ref)
+		}
+	}
+	return nil
+}
+
 // checkDroppable returns nil when dropping the branch leaves no work behind,
 // and otherwise an errs.ErrNeedsHuman saying what it would leave.
 func (r *DropResult) checkDroppable(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, initiativeID int64, record domain.InitiativeGit) error {
@@ -260,7 +337,7 @@ func (r *DropResult) checkDroppable(ctx context.Context, svc *service.Service, c
 	if ok, err := repo.IsAncestor(ctx, tip, baseRef); err != nil || ok {
 		return err
 	}
-	if ok, err := Retirable(ctx, svc, cfg, projectDir, initiativeID, baseRef); err != nil || ok {
+	if ok, _, err := Retirable(ctx, svc, cfg, projectDir, initiativeID, baseRef); err != nil || ok {
 		return err
 	}
 	commits, err := repo.Log(ctx, baseRef+".."+branchRef)

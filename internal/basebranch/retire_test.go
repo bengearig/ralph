@@ -1,13 +1,16 @@
 package basebranch
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
+	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -103,6 +106,126 @@ func TestSyncRetiresMergedInitiativeBranch(t *testing.T) {
 			}
 			if len(res.RecordedMerges) != 0 || res.RetiredBranches == nil || len(res.RetiredBranches) != 0 || e.mergedEvents(t) != 2 {
 				t.Errorf("second sync: %+v, %d events", res, e.mergedEvents(t))
+			}
+		})
+	}
+}
+
+// newCommitlessRetireEnv is newRetireEnv with a commit-less M-3 and the branch
+// squash-merged on the remote.
+func newCommitlessRetireEnv(t *testing.T) (*mergeEnv, int64) {
+	t.Helper()
+	e, _ := newRetireEnv(t)
+	empty := e.commitlessMilestone(t, "empty")
+	e.mergePullRequest(t, "squash", squashMessage("T-1", "T-2"))
+	return e, empty
+}
+
+func TestSyncRecordsCommitlessMilestone(t *testing.T) {
+	t.Parallel()
+	e, empty := newCommitlessRetireEnv(t)
+
+	res, err := e.sync(t, SyncOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.RetiredBranches, retired(false)) || len(res.RecordedMerges) != 0 ||
+		e.mergedEvents(t) != 0 || e.mergedAt(t, "M-3") != "" || e.recordedBranch(t) != initiativeBranch {
+		t.Fatalf("dry run: %+v, %d events", res, e.mergedEvents(t))
+	}
+
+	res, err = e.sync(t, SyncOptions{Now: recordTime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.RecordedMerges, []string{"M-1", "M-2", "M-3"}) || len(res.Warnings) != 0 ||
+		!reflect.DeepEqual(res.RetiredBranches, retired(false)) || e.recordedBranch(t) != "" {
+		t.Fatalf("sync: %+v", res)
+	}
+	if e.mergedAt(t, "M-3") == "" || e.mergedEvents(t) != 3 {
+		t.Errorf("merged_at %q, %d events", e.mergedAt(t, "M-3"), e.mergedEvents(t))
+	}
+	res, err = e.sync(t, SyncOptions{})
+	if err != nil || len(res.RecordedMerges) != 0 || e.mergedEvents(t) != 3 {
+		t.Errorf("second sync: %+v, %v, %d events", res, err, e.mergedEvents(t))
+	}
+
+	sameInitiative, _ := e.newMilestone(t, "dependent", "", domain.StatusTodo)
+	other, err := e.svc.CreateInitiative(t.Context(), service.InitiativeInput{Title: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	external, _ := e.newMilestoneIn(t, mustID(t, domain.KindInitiative, other.ID), "external", "", domain.StatusTodo)
+	for _, id := range []int64{sameInitiative, external} {
+		if _, err := e.svc.UpdateMilestone(t.Context(), id, service.MilestonePatch{DependsOn: &[]int64{empty}}); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := loop.DependencyCheck(t.Context(), e.svc, e.cfg, e.dir, id)
+		if err != nil || len(fs) != 1 || !fs[0].Satisfied || fs[0].State != loop.DependencySatisfied {
+			t.Errorf("dependencies = %+v, %v", fs, err)
+		}
+	}
+	entries, err := loop.Overview(t.Context(), e.svc, e.cfg, e.dir, e.iID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(entries, func(c loop.ChainEntry) bool { return c.Milestone == "M-3" })
+	if i < 0 || entries[i].Disposition != loop.DispositionMerged {
+		t.Errorf("chain = %+v", entries)
+	}
+}
+
+func TestSyncKeepsBranchWhenCommitlessRecordingFails(t *testing.T) {
+	t.Parallel()
+	e, empty := newCommitlessRetireEnv(t)
+	record := func(ctx context.Context, id int64, at time.Time) (bool, error) {
+		if id == empty {
+			return false, errRecord
+		}
+		return e.svc.RecordMilestoneMerged(ctx, id, at)
+	}
+	res, err := e.sync(t, SyncOptions{DeleteBranches: true, record: record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "could not retire the initiative branch of I-1: could not record M-3 as merged: " + errRecord.Error()
+	if len(res.RetiredBranches) != 0 || !slices.Contains(res.Warnings, want) || e.recordedBranch(t) != initiativeBranch ||
+		!e.branchExists(t, initiativeBranch) {
+		t.Fatalf("result = %+v", res)
+	}
+	res, err = e.sync(t, SyncOptions{})
+	if err != nil || !reflect.DeepEqual(res.RecordedMerges, []string{"M-3"}) || !reflect.DeepEqual(res.RetiredBranches, retired(false)) {
+		t.Errorf("retry: %+v, %v", res, err)
+	}
+}
+
+func TestSyncRecordsNoCommitlessMilestoneOnAKeptBranch(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		squashed []string
+		off      bool
+	}{
+		"another milestone unmerged": {squashed: []string{"T-1"}},
+		"commit_per_task off":        {squashed: []string{"T-1", "T-2"}, off: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newInitiativeMergeEnv(t)
+			e.git(t, "branch", "--force", initiativeBranch, mergeBranch)
+			e.stackedMilestone(t, "second")
+			e.commitlessMilestone(t, "empty")
+			ref := initiativeBranch
+			if len(tc.squashed) == 1 {
+				ref = mergeBranch
+			}
+			e.squash(t, ref, tc.squashed...)
+			e.cfg.Loop.CommitPerTask = !tc.off
+			res, err := e.sync(t, SyncOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.RetiredBranches) != 0 || e.mergedAt(t, "M-3") != "" || e.recordedBranch(t) != initiativeBranch {
+				t.Errorf("result = %+v", res)
 			}
 		})
 	}

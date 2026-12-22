@@ -34,9 +34,12 @@ branch.
 Sync also retires initiative branches: once the base branch holds the work of an
 initiative's branch, whether by a merge commit, a fast-forward, a squash or a
 rebase, sync forgets the record, so the initiative works from the base branch
-again. Pull request records on milestones are kept. A recorded branch that does
-not exist locally is left alone with a warning. --dry-run reports the branches
-that would be retired.
+again. A finished milestone without commits of its own (with
+loop.commit_per_task on) leaves nothing a squash or rebase merge could show, so
+sync records it as merged when it retires the branch on the strength of the
+other milestones. Pull request records on milestones are kept. A recorded branch
+that does not exist locally is left alone with a warning. --dry-run reports the
+branches that would be retired and records nothing.
 
 --delete-branches removes the local branches of the milestones this sync
 merged and of the initiatives it retires. Only those branches are considered,

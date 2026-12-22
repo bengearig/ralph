@@ -119,7 +119,8 @@ func primaryBase(ctx context.Context, svc *service.Service) (string, error) {
 // base branch to it. It never pushes, merges, rewrites, or switches branches,
 // and deletes only when opts.DeleteBranches is set: the local branches of the
 // milestones it brought in and of the initiatives it retired, with git's safe
-// delete. It clears the record of each initiative branch that is retirable.
+// delete. It clears the record of each initiative branch that is retirable,
+// first recording as merged the commit-less milestones Retirable hands back.
 func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
 	remote := cfg.Git.Remote
 	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}, RetiredBranches: []RetiredBranch{}}
@@ -236,7 +237,8 @@ func (r *SyncResult) deleteBranch(ctx context.Context, repo git.Repo, branch str
 }
 
 // retireBranches clears the record of every initiative branch retirable
-// against r.To. Like recordMerges it never fails the sync.
+// against r.To. Like recordMerges it never fails the sync; a branch whose
+// commit-less milestones cannot be recorded is kept for a later one.
 func (r *SyncResult) retireBranches(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, opts SyncOptions) {
 	initiatives, err := svc.ListInitiatives(ctx, service.ListOptions{})
 	if err != nil {
@@ -268,12 +270,23 @@ func (r *SyncResult) retireBranch(ctx context.Context, svc *service.Service, cfg
 			record.Branch, initiative, names.Binary, initiative))
 		return nil
 	}
-	ok, err := Retirable(ctx, svc, cfg, projectDir, id, r.To)
+	ok, commitless, err := Retirable(ctx, svc, cfg, projectDir, id, r.To)
 	if err != nil || !ok {
 		return err
 	}
 	retired := RetiredBranch{Initiative: initiative, Branch: record.Branch}
 	if !opts.DryRun {
+		recordMerged, now := opts.recorder(svc)
+		for _, mid := range commitless {
+			ref := domain.FormatID(domain.KindMilestone, mid)
+			done, err := recordMerged(ctx, mid, now)
+			if err != nil {
+				return fmt.Errorf("could not record %s as merged: %w", ref, err)
+			}
+			if done {
+				r.RecordedMerges = append(r.RecordedMerges, ref)
+			}
+		}
 		if err := svc.ClearInitiativeGit(ctx, id); err != nil {
 			return err
 		}
