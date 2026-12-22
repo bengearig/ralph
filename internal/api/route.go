@@ -21,10 +21,15 @@ const (
 // queryParams are the query parameters a route accepts, by name.
 type queryParams map[string]arity
 
-// handle registers a route whose requests are validated before h runs. Access
-// checks belong outside the validation, so that they answer first.
+// handle registers a route whose requests are validated before h runs.
 func (s *server) handle(pattern string, query queryParams, takesBody bool, h http.HandlerFunc) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc(pattern, validated(query, takesBody, h))
+}
+
+// validated runs h for the requests that have only the accepted parameters and
+// body. Access checks belong outside it, so that they answer first.
+func validated(query queryParams, takesBody bool, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		err := checkQuery(r.URL.RawQuery, query)
 		if err == nil && !takesBody {
 			err = checkNoBody(r)
@@ -34,7 +39,7 @@ func (s *server) handle(pattern string, query queryParams, takesBody bool, h htt
 			return
 		}
 		h(w, r)
-	})
+	}
 }
 
 func checkQuery(raw string, accepted queryParams) error {

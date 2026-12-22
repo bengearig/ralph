@@ -96,6 +96,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		MaxBodyBytes: cfg.Server.MaxBodyBytes,
 		Healthy:      storeHealth(st),
 		Identity:     st,
+		Projects:     st,
 	})
 	if b.wrapHandler != nil {
 		handler = b.wrapHandler(handler)

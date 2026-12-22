@@ -81,7 +81,7 @@ func (s *server) authenticate(r *http.Request) (domain.Principal, error) {
 		return domain.Principal{}, &rejection{reason: "unknown key", prefix: prefix}
 	}
 	if err != nil {
-		return domain.Principal{}, storeFailure(err)
+		return domain.Principal{}, storeFailure("authenticating", err)
 	}
 	now := s.now()
 	switch {
@@ -94,7 +94,7 @@ func (s *server) authenticate(r *http.Request) (domain.Principal, error) {
 	}
 	p, err := s.identity.GetPrincipal(ctx, stored.PrincipalID)
 	if err != nil {
-		return domain.Principal{}, storeFailure(err)
+		return domain.Principal{}, storeFailure("authenticating", err)
 	}
 	if p.DisabledAt != nil {
 		return domain.Principal{}, &rejection{reason: "principal disabled", prefix: prefix}
@@ -125,12 +125,12 @@ func bearerKey(h http.Header) (key, prefix string, err error) {
 }
 
 // storeFailure keeps only store.ErrBusy matchable: a missing or invalid row met
-// while authenticating is the server's fault, not a 404 or a 400.
-func storeFailure(err error) error {
+// while checking access is the server's fault, not a 404 or a 400.
+func storeFailure(doing string, err error) error {
 	if errors.Is(err, store.ErrBusy) {
-		return fmt.Errorf("authenticating: %w", err)
+		return fmt.Errorf("%s: %w", doing, err)
 	}
-	return errors.New("authenticating: " + err.Error())
+	return errors.New(doing + ": " + err.Error())
 }
 
 // recordUse notes that key was used, at most once per lastUseInterval. A failure

@@ -72,6 +72,7 @@ type authFixture struct {
 	store   *sqlite.Store
 	clock   *testClock
 	log     *bytes.Buffer
+	server  *server
 	handler http.Handler
 	// seen is the principal of the latest request to reach the route.
 	seen domain.Principal
@@ -96,7 +97,7 @@ func newAuthFixture(t *testing.T, wrap func(store.IdentityStore) store.IdentityS
 		log:   &bytes.Buffer{},
 	}
 	opts := testOptions(f.log)
-	opts.Identity, opts.Now = st, f.clock.Now
+	opts.Identity, opts.Projects, opts.Now = st, st, f.clock.Now
 	if wrap != nil {
 		opts.Identity = wrap(st)
 	}
@@ -109,7 +110,7 @@ func newAuthFixture(t *testing.T, wrap func(store.IdentityStore) store.IdentityS
 		f.seen = p
 		_, _ = io.WriteString(w, p.Name)
 	})
-	f.handler = s.handler()
+	f.server, f.handler = s, s.handler()
 	return f
 }
 

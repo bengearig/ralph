@@ -25,6 +25,8 @@ type Options struct {
 	// Identity holds the principals and keys that requests are authenticated
 	// against. When nil only the health check is served.
 	Identity store.IdentityStore
+	// Projects resolves the project named in a request's path.
+	Projects ProjectStore
 	// Now is the clock that expiry and last use are judged by. Nil means
 	// time.Now.
 	Now func() time.Time
@@ -35,6 +37,7 @@ type server struct {
 	maxBodyBytes int64
 	healthy      func(context.Context) error
 	identity     store.IdentityStore
+	projects     ProjectStore
 	now          func() time.Time
 	mux          *http.ServeMux
 	// lastUse serializes the recording of when keys were used.
@@ -52,6 +55,7 @@ func newServer(opts Options) *server {
 		maxBodyBytes: opts.MaxBodyBytes,
 		healthy:      opts.Healthy,
 		identity:     opts.Identity,
+		projects:     opts.Projects,
 		now:          opts.Now,
 		mux:          http.NewServeMux(),
 	}
