@@ -51,9 +51,13 @@ type RebuildReport struct {
 var errNotReproduced = errors.New("the rebuilt plan differs from the files")
 
 // Rebuild loads the plan files of dir into the project, which must hold no plan.
-// The load is verified by collecting it again and comparing it with the files;
-// a difference rolls it back and is listed in the report. It emits no events,
-// creates no search chunks and sets the sync base to the files loaded.
+// Where files of one scope share a slug, the earliest resource keeps it and the
+// others are loaded with a suffix, with a warning; the next export writes it.
+// Files whose dependencies form a cycle are refused. The load is verified by
+// collecting it again and comparing it with the files; a difference rolls it
+// back and is listed in the report. It emits no events, creates no search chunks
+// and sets the sync base to the files read. It also deletes the card records
+// that outlived their resource, and warns of the cards they name.
 //
 // primaryRepositoryID only marks the primary repository in errors: a milestone
 // of the primary repository names none.
@@ -71,6 +75,11 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		return report, err
 	}
 	repos, err := st.ListRepositories(ctx, projectID)
+	if err != nil {
+		return report, err
+	}
+	renames := recs.renameSlugs()
+	expected, err := reencoded(files, renames)
 	if err != nil {
 		return report, err
 	}
@@ -94,17 +103,32 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 	}
 	report.Counts = recs.counts()
 	report.Warnings = rebuildWarnings(recs, chosen, ownID, snap.Tasks)
-	report.OK = true
 	if opts.DryRun {
+		restorer, err := asRestorer(st)
+		if err != nil {
+			return report, err
+		}
+		orphans, err := restorer.ListOrphanCards(ctx)
+		if err != nil {
+			return report, err
+		}
+		report.Warnings = append(report.Warnings, renameWarnings(renames)...)
+		report.Warnings = append(report.Warnings, orphanWarnings(orphans, "would remove")...)
+		report.OK = true
 		return report, nil
 	}
 
+	report.OK = true
+	var orphans []taskmanager.Record
 	err = st.InTx(ctx, func(tx store.Store) error {
-		restorer, ok := tx.(store.Restorer)
-		if !ok {
-			return errors.New("this store cannot restore a plan")
+		restorer, err := asRestorer(tx)
+		if err != nil {
+			return err
 		}
 		if _, err := store.EnsureFreeStoreID(ctx, tx, opts.GenerateStoreID, idFileKeys(files)); err != nil {
+			return err
+		}
+		if orphans, err = restorer.ListOrphanCards(ctx); err != nil {
 			return err
 		}
 		if err := restorer.RestorePlan(ctx, snap); err != nil {
@@ -117,7 +141,7 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		if err != nil {
 			return fmt.Errorf("verifying the rebuilt plan: %w", err)
 		}
-		if diffs := compareFiles(files, rebuilt.Files); len(diffs) > 0 {
+		if diffs := compareFiles(expected, rebuilt.Files); len(diffs) > 0 {
 			report.Differences = diffs
 			return errNotReproduced
 		}
@@ -131,7 +155,35 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		report.OK = false
 		return report, err
 	}
+	report.Warnings = append(report.Warnings, renameWarnings(renames)...)
+	report.Warnings = append(report.Warnings, orphanWarnings(orphans, "removed")...)
 	return report, nil
+}
+
+func asRestorer(st store.Store) (store.Restorer, error) {
+	r, ok := st.(store.Restorer)
+	if !ok {
+		return nil, errors.New("this store cannot restore a plan")
+	}
+	return r, nil
+}
+
+// orphanWarnings names the cards of the leftover records. Only a task is named
+// by number: an initiative or milestone number may be that of a hidden one.
+func orphanWarnings(orphans []taskmanager.Record, verb string) []string {
+	var out []string
+	for _, r := range orphans {
+		if r.Key == "" {
+			continue
+		}
+		owner := "a deleted " + string(r.Kind)
+		if r.Kind == domain.KindTask {
+			owner = domain.FormatID(r.Kind, r.EntityID)
+		}
+		out = append(out, fmt.Sprintf("%s the leftover %s card %s of %s; close it in the tracker if it is still open",
+			verb, r.Provider, r.Key, owner))
+	}
+	return out
 }
 
 // replaceSyncBase makes the sync base hold exactly the resource files.
@@ -464,20 +516,6 @@ func (b snapshotBuilder) repository(m planfile.Milestone) (*int64, error) {
 		pathOf(m), ErrUnresolved, m.Repository, strings.Join(bound, ", "))
 }
 
-// uniqueSlugs refuses two files with one slug in a scope, which two clones can
-// add independently. The store would name the clash by display ID, which may be
-// a hidden one.
-type uniqueSlugs map[[2]string]string
-
-func (u uniqueSlugs) add(scope, slug string, r planfile.Record) error {
-	k := [2]string{scope, slug}
-	if first, dup := u[k]; dup {
-		return fmt.Errorf("%s and %s: %w: both have the slug %q; change one of them", first, pathOf(r), store.ErrConflict, slug)
-	}
-	u[k] = pathOf(r)
-	return nil
-}
-
 func invalid(r planfile.Record, err error) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", pathOf(r), err)
@@ -500,14 +538,13 @@ func (b snapshotBuilder) build(projectID int64) (store.PlanSnapshot, error) {
 }
 
 func (b snapshotBuilder) initiatives(snap *store.PlanSnapshot) error {
-	slugs := uniqueSlugs{}
 	for _, r := range b.recs.initiatives {
 		out := domain.Initiative{
 			ID: b.numbers.ids[planfile.KindInitiative][r.StableID], StableID: r.StableID, ProjectID: snap.ProjectID,
 			Slug: r.Slug, Title: r.Title, Brief: r.Brief, ParentCard: r.ParentCard, Sprint: r.Sprint, Implicit: r.Implicit,
 			CreatedAt: r.CreatedAt.Time, UpdatedAt: r.CreatedAt.Time, ArchivedAt: r.ArchivedAt.Time,
 		}
-		if err := cmp.Or(invalid(r, out.Validate()), slugs.add("", r.Slug, r)); err != nil {
+		if err := invalid(r, out.Validate()); err != nil {
 			return err
 		}
 		snap.Initiatives = append(snap.Initiatives, out)
@@ -516,7 +553,7 @@ func (b snapshotBuilder) initiatives(snap *store.PlanSnapshot) error {
 }
 
 func (b snapshotBuilder) milestones(snap *store.PlanSnapshot) error {
-	slugs := uniqueSlugs{}
+	deps, paths := map[string][]string{}, map[string]string{}
 	for _, r := range b.recs.milestones {
 		initiative, err := b.ref(r, "initiative", planfile.KindInitiative, r.Initiative)
 		if err != nil {
@@ -537,10 +574,11 @@ func (b snapshotBuilder) milestones(snap *store.PlanSnapshot) error {
 			},
 			MergedAt: r.MergedAt.Time, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.CreatedAt.Time,
 		}
-		if err := cmp.Or(invalid(r, out.Validate()), slugs.add(r.Initiative, r.Slug, r)); err != nil {
+		if err := invalid(r, out.Validate()); err != nil {
 			return err
 		}
 		snap.Milestones = append(snap.Milestones, out)
+		deps[r.StableID], paths[r.StableID] = r.DependsOn, pathOf(r)
 
 		seen := map[string]bool{}
 		for _, stable := range r.DependsOn {
@@ -556,6 +594,14 @@ func (b snapshotBuilder) milestones(snap *store.PlanSnapshot) error {
 				MilestoneID: out.ID, DependsOnID: on, CreatedAt: r.CreatedAt.Time,
 			})
 		}
+	}
+	if cycles := domain.Cycles(deps); len(cycles) > 0 {
+		var named []string
+		for _, stable := range cycles[0] {
+			named = append(named, paths[stable])
+		}
+		return fmt.Errorf("%w: dependency cycle %s; remove one of these depends_on entries",
+			store.ErrConflict, strings.Join(append(named, named[0]), " -> "))
 	}
 	return nil
 }
@@ -599,7 +645,6 @@ func (b snapshotBuilder) notes(snap *store.PlanSnapshot) error {
 }
 
 func (b snapshotBuilder) documents(snap *store.PlanSnapshot) error {
-	slugs := uniqueSlugs{}
 	for _, r := range b.recs.documents {
 		initiative, err := b.optionalRef(r, "initiative", r.Initiative)
 		if err != nil {
@@ -614,7 +659,7 @@ func (b snapshotBuilder) documents(snap *store.PlanSnapshot) error {
 			InitiativeID: initiative, OriginInitiativeID: origin, Kind: r.DocKind, Slug: r.Slug, Title: r.Title, Body: r.Body,
 			CreatedAt: r.CreatedAt.Time, UpdatedAt: r.CreatedAt.Time, ArchivedAt: r.ArchivedAt.Time,
 		}
-		if err := cmp.Or(invalid(r, out.Validate()), slugs.add(r.Initiative, r.Slug, r)); err != nil {
+		if err := invalid(r, out.Validate()); err != nil {
 			return err
 		}
 		snap.Documents = append(snap.Documents, out)

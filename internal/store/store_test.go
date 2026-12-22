@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 func TestSentinelErrors(t *testing.T) {
@@ -55,6 +56,8 @@ func TestStoreMethodSet(t *testing.T) {
 		"CreateWebhook", "GetWebhookByName", "ListWebhooks", "SetWebhookActive", "DeleteWebhook",
 		"GetWebhookDelivery", "SaveWebhookDelivery", "ListWebhookDeliveries",
 		"GetCard", "SaveCard", "ListCards", "ListProjectCards", "DeleteCard", "ClaimCard",
+		"ReplaceMilestoneMerged", "SetCreatedAt", "SetInitiativeImplicit", "SetInitiativeSourceCreatedAt",
+		"SetMilestoneInitiative", "SetTaskMilestone", "UpdateTaskNote",
 		"ListSyncBase", "SaveSyncBase", "DeleteSyncBase", "GetInitiativeSource", "CreateInitiativeSource", "UpdateInitiativeSource", "ListInitiativeSources", "ListInitiativeSourcesByIssue",
 	}
 	sort.Strings(want)
@@ -107,3 +110,5 @@ func TestRestorerIsSeparateFromStore(t *testing.T) {
 type restorerStub struct{}
 
 func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return nil }
+
+func (restorerStub) ListOrphanCards(context.Context) ([]taskmanager.Record, error) { return nil, nil }

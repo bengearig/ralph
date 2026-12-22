@@ -83,12 +83,13 @@ func (s *Store) CreateDocument(ctx context.Context, d *domain.Document) error {
 			}
 		}
 		now := tx.now().UTC()
+		at := createdOr(d.CreatedAt, now)
 		res, err := tx.q.ExecContext(ctx,
 			`INSERT INTO documents (stable_id, project_id, initiative_id, origin_initiative_id, kind, slug, title, body,
 				archived_at, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			sid, d.ProjectID, nullableID(d.InitiativeID), nullableID(d.OriginInitiativeID), string(d.Kind), d.Slug,
-			d.Title, d.Body, nullableTime(d.ArchivedAt), formatTime(now), formatTime(now))
+			d.Title, d.Body, nullableTime(d.ArchivedAt), formatTime(at), formatTime(now))
 		if err != nil {
 			return mapError(err, what, false)
 		}
@@ -96,7 +97,7 @@ func (s *Store) CreateDocument(ctx context.Context, d *domain.Document) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", what, err)
 		}
-		created.StableID, created.CreatedAt, created.UpdatedAt = sid, now, now
+		created.StableID, created.CreatedAt, created.UpdatedAt = sid, at, now
 		return nil
 	})
 	if err != nil {

@@ -53,25 +53,8 @@ func (s *Store) SaveCard(ctx context.Context, r taskmanager.Record) error {
 
 // ListCards returns the provider's records of the kind ordered by entity ID.
 func (s *Store) ListCards(ctx context.Context, provider string, kind domain.Kind) ([]taskmanager.Record, error) {
-	const what = "listing card records"
-	rows, err := s.q.QueryContext(ctx,
+	return s.queryCards(ctx, "listing card records",
 		`SELECT `+cardColumns+` FROM cards WHERE provider = ? AND kind = ? ORDER BY entity_id`, provider, string(kind))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	defer func() { _ = rows.Close() }()
-	out := []taskmanager.Record{}
-	for rows.Next() {
-		r, err := scanCard(rows)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", what, err)
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	return out, nil
 }
 
 // ListProjectCards returns the project's records of every provider.
@@ -80,7 +63,7 @@ func (s *Store) ListProjectCards(ctx context.Context, projectID int64) ([]taskma
 	if projectID == 0 {
 		return nil, fmt.Errorf("%s: project ID is required: %w", what, domain.ErrInvalid)
 	}
-	rows, err := s.q.QueryContext(ctx,
+	return s.queryCards(ctx, what,
 		`SELECT `+cardColumns+` FROM cards WHERE
 		   (kind = 'initiative' AND entity_id IN (SELECT id FROM initiatives WHERE project_id = ?))
 		OR (kind = 'milestone' AND entity_id IN (
@@ -89,6 +72,11 @@ func (s *Store) ListProjectCards(ctx context.Context, projectID int64) ([]taskma
 		     SELECT t.id FROM tasks t JOIN milestones m ON m.id = t.milestone_id
 		     JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?))
 		ORDER BY kind, entity_id, provider`, projectID, projectID, projectID)
+}
+
+// queryCards runs a query that selects cardColumns.
+func (s *Store) queryCards(ctx context.Context, what, query string, args ...any) ([]taskmanager.Record, error) {
+	rows, err := s.q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}

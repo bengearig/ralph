@@ -1,0 +1,18 @@
+imported from .ralph/plan: 0 added, 0 updated, 0 deleted, 0 unchanged, 7 conflicts
+! milestone Docs (its repository is not bound to this project)
+  repository "docs"
+! task Gone here (deleted here, changed there)
+! task T-14 Merge: description (changed on both sides)
+  local: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé...
+  incoming: first\nsecond\r\n\tthird\u001b
+! task T-15 Two fields: title, description (changed on both sides)
+  title:
+    local: here
+    incoming: there
+  description:
+    local:
+    incoming: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé
+! task T-16 Gone there (deleted there, changed here)
+! task T-17 Running (the delete was refused)
+  T-17 is in progress
+! note N-3 note on Merge (a note was edited, and notes can only be added)

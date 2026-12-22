@@ -48,8 +48,13 @@ type ImportLinkRow struct {
 // Restorer is implemented by a store that can load a snapshot into an empty
 // project. RestorePlan keeps the snapshot's IDs and times, emits no events and
 // creates no chunks. It is optional: the Store interface does not include it.
+//
+// ListOrphanCards returns the card records whose initiative, milestone or task
+// is in no project, ordered by kind, entity ID and provider. RestorePlan deletes
+// them, so that none attaches to a resource that reuses the number.
 type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
+	ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error)
 }
 
 // CheckRestoreTarget fails the way RestorePlan does when the project already

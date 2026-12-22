@@ -31,6 +31,9 @@ type Service struct {
 	implicitOK bool
 	// inTx is set on a Service bound to a transaction.
 	inTx bool
+	// shownSlugs maps the placeholder slugs of a plan being applied to the
+	// slugs events show in their place.
+	shownSlugs map[string]string
 }
 
 // Options configures a Service.

@@ -55,6 +55,8 @@ sequenceDiagram
             Note over A,S: Add it with a local display ID, and record the other clones' display IDs in origin_ids, read by the services from every clone's ID file under .ralph/plan/ids/
         else Deleted in the files and the local copy equals the base
             Note over A: Delete it through the service guards
+        else Only times that each clone records for itself differ, such as merged_at or a source's checked_at
+            Note over A: Settle by time, with no conflict
         else Changed on both sides to different values, or deleted against a local edit, or a delete is refused
             Note over A,S: A conflict, reported, left as it is locally, and its base is not advanced
         end
@@ -80,8 +82,8 @@ sequenceDiagram
         A->>N: Events and the search index follow
     else Keep the local value
         P->>C: ralph plan import --take ours
-        C->>A: Make the local value the base
-        A->>S: Write the local value to plan_sync_base
+        C->>A: Keep the local value
+        A->>S: Write the incoming file text to plan_sync_base
         Note over A,F: The next export publishes it
     end
 

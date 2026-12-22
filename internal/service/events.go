@@ -22,7 +22,7 @@ func (s *Service) record(ctx context.Context, typ event.Type, kind domain.Kind, 
 	if implicitResource(resource) {
 		return nil
 	}
-	payload, err := event.EncodePayload(resource, change)
+	payload, err := event.EncodePayload(s.withShownSlug(resource), change)
 	if err != nil {
 		return err
 	}
@@ -46,6 +46,28 @@ func implicitResource(resource any) bool {
 		return v.Implicit
 	}
 	return false
+}
+
+// withShownSlug replaces a placeholder slug in the view.
+func (s *Service) withShownSlug(resource any) any {
+	switch v := resource.(type) {
+	case InitiativeView:
+		if slug, ok := s.shownSlugs[v.Slug]; ok {
+			v.Slug = slug
+		}
+		return v
+	case MilestoneView:
+		if slug, ok := s.shownSlugs[v.Slug]; ok {
+			v.Slug = slug
+		}
+		return v
+	case DocumentView:
+		if slug, ok := s.shownSlugs[v.Slug]; ok {
+			v.Slug = slug
+		}
+		return v
+	}
+	return resource
 }
 
 // renamed returns the change for a title edit: the old title when it differs.

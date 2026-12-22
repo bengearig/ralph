@@ -36,3 +36,25 @@ func TestValidateSlug(t *testing.T) {
 		}
 	}
 }
+
+func TestSuffixSlug(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", MaxSlugLen)
+	for _, c := range []struct {
+		slug string
+		n    int
+		want string
+	}{
+		{"plan", 2, "plan-2"},
+		{long, 2, long[:MaxSlugLen-2] + "-2"},
+		{long[:MaxSlugLen-3] + "-bb", 10, long[:MaxSlugLen-3] + "-10"},
+	} {
+		got := SuffixSlug(c.slug, c.n)
+		if got != c.want {
+			t.Errorf("SuffixSlug(%q, %d) = %q, want %q", c.slug, c.n, got, c.want)
+		}
+		if err := ValidateSlug(got); err != nil {
+			t.Errorf("SuffixSlug(%q, %d): %v", c.slug, c.n, err)
+		}
+	}
+}

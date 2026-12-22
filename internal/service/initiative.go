@@ -86,20 +86,29 @@ func (s *Service) createInitiative(ctx context.Context, in InitiativeInput) (Ini
 		ParentCard: parentCard,
 		Sprint:     sprint,
 	}
-	err = createWithSlug(in.Slug, i.Title, "initiative", func(slug string) error {
-		i.Slug = slug
-		return s.store.CreateInitiative(ctx, &i)
-	})
-	if err != nil {
+	if err := s.insertInitiative(ctx, &i, in.Slug); err != nil {
 		return InitiativeView{}, err
 	}
+	return initiativeView(i), nil
+}
+
+// insertInitiative stores i under slug, or one derived from its title when
+// empty, then indexes and records it. An implicit one is neither indexed nor
+// recorded. It must run in a transaction.
+func (s *Service) insertInitiative(ctx context.Context, i *domain.Initiative, slug string) error {
+	err := createWithSlug(slug, i.Title, "initiative", func(slug string) error {
+		i.Slug = slug
+		return s.store.CreateInitiative(ctx, i)
+	})
+	if err != nil {
+		return err
+	}
 	if !i.Implicit {
-		if err := s.chunk(ctx, initiativeItem(i)); err != nil {
-			return InitiativeView{}, err
+		if err := s.chunk(ctx, initiativeItem(*i)); err != nil {
+			return err
 		}
 	}
-	view := initiativeView(i)
-	return view, s.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, view, event.Change{})
+	return s.record(ctx, event.InitiativeCreated, domain.KindInitiative, i.ID, initiativeView(*i), event.Change{})
 }
 
 // GetInitiative returns the initiative, or store.ErrNotFound when it is not

@@ -18,10 +18,14 @@ type Time struct{ time.Time }
 
 // MarshalYAML implements yaml.Marshaler.
 func (t Time) MarshalYAML() (any, error) {
+	return t.text(), nil
+}
+
+func (t Time) text() string {
 	if t.IsZero() {
-		return "", nil
+		return ""
 	}
-	return t.UTC().Format(time.RFC3339Nano), nil
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 // UnmarshalYAML implements yaml.Unmarshaler.
@@ -30,21 +34,28 @@ func (t *Time) UnmarshalYAML(n *yaml.Node) error {
 	if err := n.Decode(&s); err != nil {
 		return err
 	}
+	v, err := parseTime(s)
+	if err != nil {
+		return err
+	}
+	*t = v
+	return nil
+}
+
+func parseTime(s string) (Time, error) {
 	if s == "" {
-		*t = Time{}
-		return nil
+		return Time{}, nil
 	}
 	v, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil {
-		return fmt.Errorf("%q is not an RFC 3339 time", s)
+		return Time{}, fmt.Errorf("%q is not an RFC 3339 time", s)
 	}
-	*t = Time{v.UTC()}
-	return nil
+	return Time{v.UTC()}, nil
 }
 
 // Initiative is an initiative file; the brief is its body.
 type Initiative struct {
-	StableID   string `yaml:"stable_id"`
+	StableID   string `yaml:"stable_id" plan:"key"`
 	Slug       string `yaml:"slug"`
 	Title      string `yaml:"title"`
 	ParentCard string `yaml:"parent_card"`
@@ -52,20 +63,20 @@ type Initiative struct {
 	Implicit   bool   `yaml:"implicit"`
 	CreatedAt  Time   `yaml:"created_at"`
 	ArchivedAt Time   `yaml:"archived_at"`
-	Brief      string `yaml:"-"`
+	Brief      string `yaml:"-" plan:"brief"`
 }
 
 // PullRequest identifies the pull request of a milestone.
 type PullRequest struct {
-	Provider   string `yaml:"provider"`
-	Namespace  string `yaml:"namespace"`
-	Repository string `yaml:"repository"`
-	Number     int    `yaml:"number"`
+	Provider   string `yaml:"provider" json:"provider"`
+	Namespace  string `yaml:"namespace" json:"namespace"`
+	Repository string `yaml:"repository" json:"repository"`
+	Number     int    `yaml:"number" json:"number"`
 }
 
 // Milestone is a milestone file; the description is its body.
 type Milestone struct {
-	StableID    string      `yaml:"stable_id"`
+	StableID    string      `yaml:"stable_id" plan:"key"`
 	Initiative  string      `yaml:"initiative"`
 	Repository  string      `yaml:"repository"`
 	Slug        string      `yaml:"slug"`
@@ -75,12 +86,12 @@ type Milestone struct {
 	PullRequest PullRequest `yaml:"pull_request"`
 	MergedAt    Time        `yaml:"merged_at"`
 	CreatedAt   Time        `yaml:"created_at"`
-	Description string      `yaml:"-"`
+	Description string      `yaml:"-" plan:"description"`
 }
 
 // Task is a task file; the description and the acceptance criteria are its body.
 type Task struct {
-	StableID           string        `yaml:"stable_id"`
+	StableID           string        `yaml:"stable_id" plan:"key"`
 	Milestone          string        `yaml:"milestone"`
 	Title              string        `yaml:"title"`
 	Status             domain.Status `yaml:"status"`
@@ -88,22 +99,22 @@ type Task struct {
 	FailureCount       int           `yaml:"failure_count"`
 	BlockedReason      string        `yaml:"blocked_reason"`
 	CreatedAt          Time          `yaml:"created_at"`
-	Description        string        `yaml:"-"`
-	AcceptanceCriteria string        `yaml:"-"`
+	Description        string        `yaml:"-" plan:"description"`
+	AcceptanceCriteria string        `yaml:"-" plan:"acceptance_criteria"`
 }
 
 // Note is a task note file; the text is its body.
 type Note struct {
-	StableID  string          `yaml:"stable_id"`
+	StableID  string          `yaml:"stable_id" plan:"key"`
 	Task      string          `yaml:"task"`
 	NoteKind  domain.NoteKind `yaml:"kind"`
 	CreatedAt Time            `yaml:"created_at"`
-	Text      string          `yaml:"-"`
+	Text      string          `yaml:"-" plan:"text"`
 }
 
 // Document is a document file; the document's body is its body.
 type Document struct {
-	StableID         string         `yaml:"stable_id"`
+	StableID         string         `yaml:"stable_id" plan:"key"`
 	Initiative       string         `yaml:"initiative"`
 	OriginInitiative string         `yaml:"origin_initiative"`
 	DocKind          domain.DocKind `yaml:"kind"`
@@ -111,14 +122,14 @@ type Document struct {
 	Title            string         `yaml:"title"`
 	ArchivedAt       Time           `yaml:"archived_at"`
 	CreatedAt        Time           `yaml:"created_at"`
-	Body             string         `yaml:"-"`
+	Body             string         `yaml:"-" plan:"body"`
 }
 
 // Card is the record of a card in a task manager; it has no body.
 type Card struct {
-	CardKind  string `yaml:"kind"`
-	Owner     string `yaml:"owner"`
-	Provider  string `yaml:"provider"`
+	CardKind  string `yaml:"kind" plan:"key"`
+	Owner     string `yaml:"owner" plan:"key"`
+	Provider  string `yaml:"provider" plan:"key"`
 	CardKey   string `yaml:"card_key"`
 	URL       string `yaml:"url"`
 	ParentKey string `yaml:"parent_key"`
@@ -126,7 +137,7 @@ type Card struct {
 
 // Source links an initiative to its issue; it has no body.
 type Source struct {
-	Initiative     string `yaml:"initiative"`
+	Initiative     string `yaml:"initiative" plan:"key"`
 	Provider       string `yaml:"provider"`
 	Namespace      string `yaml:"namespace"`
 	Repository     string `yaml:"repository"`
@@ -148,7 +159,7 @@ type IDEntry struct {
 
 // IDFile is a clone's file of the display IDs it uses; it has no body.
 type IDFile struct {
-	Store   string    `yaml:"store"`
+	Store   string    `yaml:"store" plan:"key"`
 	Entries []IDEntry `yaml:"entries"`
 }
 

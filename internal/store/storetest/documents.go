@@ -454,4 +454,28 @@ var documentCases = []Case{
 				[]int64{inKeep.ID, unrelated.ID, promoted.ID, promotedKept.ID})
 		},
 	},
+	{
+		Name:   "create-keeps-a-given-creation-time-and-stable-id",
+		Covers: []string{"CreateDocument", "GetDocument"},
+		Run: func(t *testing.T, st store.Store) {
+			d := documentValue(newProject(t, st).ID, nil)
+			d.StableID, d.CreatedAt = newStableID(t), givenTime
+			sid := d.StableID
+			noErr(t, "CreateDocument", st.CreateDocument(t.Context(), &d))
+			got := getDocument(t, st, d.ID)
+			sameValue(t, "document", got, d)
+			checkGiven(t, got.StableID, sid, got.CreatedAt, got.UpdatedAt)
+		},
+	},
+	{
+		Name:   "set-created-at-changes-only-the-creation-time",
+		Covers: []string{"SetCreatedAt", "GetDocument"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newDocument(t, st, newProject(t, st).ID, nil)
+			noErr(t, "SetCreatedAt", st.SetCreatedAt(t.Context(), domain.KindDocument, before.ID, givenTime))
+			want := before
+			want.CreatedAt = givenTime
+			sameValue(t, "document", getDocument(t, st, before.ID), want)
+		},
+	},
 }

@@ -2,10 +2,12 @@ package domain
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
-const maxSlugLen = 60
+// MaxSlugLen is the longest slug in canonical form.
+const MaxSlugLen = 60
 
 // Slugify turns a title into a slug of lowercase ASCII letters and digits joined by single dashes.
 func Slugify(title string) string {
@@ -23,8 +25,8 @@ func Slugify(title string) string {
 		}
 	}
 	s := b.String()
-	if len(s) > maxSlugLen {
-		s = strings.TrimRight(s[:maxSlugLen], "-")
+	if len(s) > MaxSlugLen {
+		s = strings.TrimRight(s[:MaxSlugLen], "-")
 	}
 	return s
 }
@@ -38,4 +40,14 @@ func ValidateSlug(s string) error {
 		return fmt.Errorf("%w: slug %q must use lowercase letters and digits separated by single dashes", ErrInvalid, s)
 	}
 	return nil
+}
+
+// SuffixSlug returns slug followed by -n, shortening slug so that the result is
+// still a canonical slug.
+func SuffixSlug(slug string, n int) string {
+	suffix := "-" + strconv.Itoa(n)
+	if len(slug)+len(suffix) > MaxSlugLen {
+		slug = strings.TrimRight(slug[:MaxSlugLen-len(suffix)], "-")
+	}
+	return slug + suffix
 }

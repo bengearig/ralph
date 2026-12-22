@@ -1,0 +1,12 @@
+imported from .ralph/plan: 1 added, 2 updated, 0 deleted, 0 unchanged, 2 conflicts
++ task Brand new
+~ task T-5 Fix the typo: status, title, merged_at
+~ task T-6 Alone: revision
+! task T-5 Fix the typo: title, description (changed on both sides)
+  title:
+    local: here
+    incoming: there
+  description:
+    local: mine
+    incoming: yours
+! task T-6 Alone (the delete was refused)

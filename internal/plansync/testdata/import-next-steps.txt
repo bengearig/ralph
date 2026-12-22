@@ -1,0 +1,3 @@
+settle: ralph plan import --take theirs|ours T-14
+settle: ralph plan import --take theirs|ours D-2
+or edit it here with the usual commands and run ralph plan import again

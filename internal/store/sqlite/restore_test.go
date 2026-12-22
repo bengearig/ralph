@@ -245,39 +245,39 @@ func TestRestorePlanReplacesMeta(t *testing.T) {
 	}
 }
 
+// createOneOfEach creates a row in each restored table and returns their IDs.
+func createOneOfEach(t *testing.T, s *Store, p domain.Project, name string) map[string]int64 {
+	t.Helper()
+	ctx := t.Context()
+	in := domain.Initiative{ProjectID: p.ID, Slug: name, Title: "New"}
+	if err := s.CreateInitiative(ctx, &in); err != nil {
+		t.Fatal(err)
+	}
+	m := domain.Milestone{InitiativeID: in.ID, Slug: name, Title: "New", Position: 1}
+	if err := s.CreateMilestone(ctx, &m); err != nil {
+		t.Fatal(err)
+	}
+	task := domain.Task{MilestoneID: m.ID, Title: "New", Status: domain.StatusTodo, Position: 1}
+	if err := s.CreateTask(ctx, &task); err != nil {
+		t.Fatal(err)
+	}
+	n := domain.TaskNote{TaskID: task.ID, Kind: domain.NoteGeneral, Body: "new"}
+	if err := s.AddTaskNote(ctx, &n); err != nil {
+		t.Fatal(err)
+	}
+	d := domain.Document{ProjectID: p.ID, Kind: domain.DocNote, Slug: name, Title: "New"}
+	if err := s.CreateDocument(ctx, &d); err != nil {
+		t.Fatal(err)
+	}
+	im := domain.Import{ProjectID: p.ID, Path: name + ".md", Status: domain.ImportPending, Content: "c", ContentHash: "h", Size: 1}
+	if err := s.CreateImport(ctx, &im); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]int64{"initiatives": in.ID, "milestones": m.ID, "tasks": task.ID, "task_notes": n.ID, "documents": d.ID, "imports": im.ID}
+}
+
 func TestRestorePlanSequences(t *testing.T) {
 	t.Parallel()
-
-	// next creates one row of each table and returns their IDs.
-	next := func(t *testing.T, s *Store, p domain.Project) map[string]int64 {
-		t.Helper()
-		ctx := t.Context()
-		in := domain.Initiative{ProjectID: p.ID, Slug: "new", Title: "New"}
-		if err := s.CreateInitiative(ctx, &in); err != nil {
-			t.Fatal(err)
-		}
-		m := domain.Milestone{InitiativeID: in.ID, Slug: "new", Title: "New", Position: 1}
-		if err := s.CreateMilestone(ctx, &m); err != nil {
-			t.Fatal(err)
-		}
-		task := domain.Task{MilestoneID: m.ID, Title: "New", Status: domain.StatusTodo, Position: 1}
-		if err := s.CreateTask(ctx, &task); err != nil {
-			t.Fatal(err)
-		}
-		n := domain.TaskNote{TaskID: task.ID, Kind: domain.NoteGeneral, Body: "new"}
-		if err := s.AddTaskNote(ctx, &n); err != nil {
-			t.Fatal(err)
-		}
-		d := domain.Document{ProjectID: p.ID, Kind: domain.DocNote, Slug: "new", Title: "New"}
-		if err := s.CreateDocument(ctx, &d); err != nil {
-			t.Fatal(err)
-		}
-		im := domain.Import{ProjectID: p.ID, Path: "new.md", Status: domain.ImportPending, Content: "c", ContentHash: "h", Size: 1}
-		if err := s.CreateImport(ctx, &im); err != nil {
-			t.Fatal(err)
-		}
-		return map[string]int64{"initiatives": in.ID, "milestones": m.ID, "tasks": task.ID, "task_notes": n.ID, "documents": d.ID, "imports": im.ID}
-	}
 
 	for _, tc := range []struct {
 		name string
@@ -301,7 +301,7 @@ func TestRestorePlanSequences(t *testing.T) {
 			if err := s.RestorePlan(t.Context(), snap); err != nil {
 				t.Fatal(err)
 			}
-			for table, id := range next(t, s, p) {
+			for table, id := range createOneOfEach(t, s, p, "new") {
 				want := max(largest[table], snap.Sequences[table])
 				if id != want+1 {
 					t.Errorf("%s: next ID %d, want %d", table, id, want+1)
@@ -309,6 +309,100 @@ func TestRestorePlanSequences(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRestorePlanKeepsHigherCounters(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	ctx := t.Context()
+	snap := testSnapshot(t, p.ID)
+
+	passed := func(ids map[string]int64) bool {
+		for table, seq := range snap.Sequences {
+			if ids[table] <= seq {
+				return false
+			}
+		}
+		return true
+	}
+	var created []map[string]int64
+	issued := map[string]int64{}
+	for !passed(issued) {
+		issued = createOneOfEach(t, s, p, fmt.Sprintf("old-%d", len(created)))
+		created = append(created, issued)
+	}
+	for _, ids := range created {
+		for _, err := range []error{
+			s.DeleteTaskNote(ctx, ids["task_notes"]),
+			s.DeleteTask(ctx, ids["tasks"]),
+			s.DeleteMilestone(ctx, ids["milestones"]),
+			s.DeleteDocument(ctx, ids["documents"]),
+			s.DeleteInitiative(ctx, ids["initiatives"]),
+		} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM imports`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RestorePlan(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string][]int64{}
+	for _, i := range snap.Initiatives {
+		want["initiatives"] = append(want["initiatives"], i.ID)
+	}
+	for _, m := range snap.Milestones {
+		want["milestones"] = append(want["milestones"], m.ID)
+	}
+	for _, task := range snap.Tasks {
+		want["tasks"] = append(want["tasks"], task.ID)
+	}
+	for _, n := range snap.Notes {
+		want["task_notes"] = append(want["task_notes"], n.ID)
+	}
+	for _, d := range snap.Documents {
+		want["documents"] = append(want["documents"], d.ID)
+	}
+	for _, im := range snap.Imports {
+		want["imports"] = append(want["imports"], im.ID)
+	}
+	for table, ids := range want {
+		if got := rowIDs(t, s, table); !slices.Equal(got, ids) {
+			t.Errorf("%s: restored IDs %v, want %v", table, got, ids)
+		}
+	}
+
+	for table, id := range createOneOfEach(t, s, p, "new") {
+		if id != issued[table]+1 {
+			t.Errorf("%s: next ID %d, want %d", table, id, issued[table]+1)
+		}
+	}
+}
+
+func rowIDs(t *testing.T, s *Store, table string) []int64 {
+	t.Helper()
+	rows, err := s.db.QueryContext(t.Context(), `SELECT id FROM `+table+` ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ids
 }
 
 func TestRestorePlanRequiresEmptyProject(t *testing.T) {
@@ -696,6 +790,157 @@ func TestRestorePlanKeepsMilestoneRepository(t *testing.T) {
 		if !reflect.DeepEqual(got.RepositoryID, want.RepositoryID) {
 			t.Errorf("milestone %d repository = %v, want %v", want.ID, got.RepositoryID, want.RepositoryID)
 		}
+	}
+}
+
+func saveCards(t *testing.T, s *Store, cards ...taskmanager.Record) {
+	t.Helper()
+	for _, c := range cards {
+		if err := s.SaveCard(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func orphans(t *testing.T, s *Store) []taskmanager.Record {
+	t.Helper()
+	got, err := s.ListOrphanCards(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// otherPlan gives a second project an initiative, a milestone and a task, each
+// with a card record, and returns the records in listing order.
+func otherPlan(t *testing.T, s *Store) (domain.Project, []taskmanager.Record) {
+	t.Helper()
+	ctx := t.Context()
+	p := domain.Project{Slug: "other", Name: "Other"}
+	if err := s.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	in := domain.Initiative{ProjectID: p.ID, Slug: "x", Title: "X"}
+	if err := s.CreateInitiative(ctx, &in); err != nil {
+		t.Fatal(err)
+	}
+	m := domain.Milestone{InitiativeID: in.ID, Slug: "x", Title: "X", Position: 1}
+	if err := s.CreateMilestone(ctx, &m); err != nil {
+		t.Fatal(err)
+	}
+	task := domain.Task{MilestoneID: m.ID, Title: "X", Status: domain.StatusTodo, Position: 1}
+	if err := s.CreateTask(ctx, &task); err != nil {
+		t.Fatal(err)
+	}
+	cards := []taskmanager.Record{
+		{Kind: domain.KindInitiative, EntityID: in.ID, Provider: "jira", Key: "OTH-1"},
+		{Kind: domain.KindMilestone, EntityID: m.ID, Provider: "jira", Key: "OTH-2"},
+		{Kind: domain.KindTask, EntityID: task.ID, Provider: "jira", Key: "OTH-3"},
+	}
+	saveCards(t, s, cards...)
+	return p, cards
+}
+
+func TestRestorePlanRemovesLeftoverCards(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	saveCards(t, s,
+		taskmanager.Record{Kind: domain.KindInitiative, EntityID: 100, Provider: "jira", Key: "OLD-1"},
+		taskmanager.Record{Kind: domain.KindMilestone, EntityID: 100, Provider: "linear", Key: "OLD-2"},
+		taskmanager.Record{Kind: domain.KindTask, EntityID: 100, Provider: "jira", Key: "OLD-3"},
+		taskmanager.Record{Kind: domain.KindTask, EntityID: 100, Provider: "linear"},
+		// Same primary key as a snapshot card.
+		taskmanager.Record{Kind: domain.KindTask, EntityID: 10, Provider: "jira", Key: "OLD-4", ContentHash: "old", LastError: "old"},
+		// Restored entities the snapshot has no card for.
+		taskmanager.Record{Kind: domain.KindTask, EntityID: 20, Provider: "jira", Key: "OLD-5"},
+		taskmanager.Record{Kind: domain.KindInitiative, EntityID: 3, Provider: "linear", Key: "OLD-6"},
+	)
+
+	snap := linkedSnapshot(t, p.ID)
+	if err := s.RestorePlan(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.ListProjectCards(t.Context(), p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Clone(snap.Cards)
+	for i := range want {
+		want[i].ContentHash, want[i].LastError, want[i].AttemptedAt, want[i].SyncedAt = "", "", time.Time{}, time.Time{}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("cards:\n got %+v\nwant %+v", got, want)
+	}
+	if n := rowCounts(t, s)["cards"]; n != int64(len(want)) {
+		t.Errorf("cards table holds %d rows, want %d", n, len(want))
+	}
+}
+
+func TestRestorePlanKeepsOtherProjectsCards(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	other, want := otherPlan(t, s)
+	saveCards(t, s, taskmanager.Record{Kind: domain.KindTask, EntityID: 100, Provider: "jira", Key: "OLD-1"})
+
+	// The snapshot's IDs must not clash with the other project's.
+	snap := testSnapshot(t, p.ID)
+	if err := s.RestorePlan(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.ListProjectCards(t.Context(), other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("cards:\n got %+v\nwant %+v", got, want)
+	}
+	if left := orphans(t, s); len(left) != 0 {
+		t.Errorf("leftovers = %+v", left)
+	}
+}
+
+func TestListOrphanCards(t *testing.T) {
+	t.Parallel()
+	s, _ := restoreStore(t)
+	if got := orphans(t, s); got == nil || len(got) != 0 {
+		t.Fatalf("leftovers of an empty store = %#v, want an empty slice", got)
+	}
+	otherPlan(t, s)
+	want := []taskmanager.Record{
+		{Kind: domain.KindInitiative, EntityID: 100, Provider: "jira", Key: "OLD-1"},
+		{Kind: domain.KindMilestone, EntityID: 90, Provider: "jira"},
+		{Kind: domain.KindMilestone, EntityID: 100, Provider: "jira", Key: "OLD-2"},
+		{Kind: domain.KindTask, EntityID: 90, Provider: "linear", Key: "OLD-3"},
+		{Kind: domain.KindTask, EntityID: 100, Provider: "jira", Key: "OLD-4"},
+		{Kind: domain.KindTask, EntityID: 100, Provider: "linear", Key: "OLD-5"},
+	}
+	for _, c := range slices.Backward(want) {
+		saveCards(t, s, c)
+	}
+	// Only the kinds a plan restores are leftovers.
+	saveCards(t, s, taskmanager.Record{Kind: domain.KindDocument, EntityID: 100, Provider: "jira", Key: "DOC-1"})
+
+	if got := orphans(t, s); !reflect.DeepEqual(got, want) {
+		t.Errorf("leftovers:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestRestorePlanFailureKeepsLeftoverCards(t *testing.T) {
+	t.Parallel()
+	s, p := restoreStore(t)
+	saveCards(t, s, taskmanager.Record{Kind: domain.KindTask, EntityID: 100, Provider: "jira", Key: "OLD-1"})
+	before := rowCounts(t, s)
+	want := orphans(t, s)
+	snap := testSnapshot(t, p.ID)
+	snap.Notes[1].ID = snap.Notes[0].ID
+	if err := s.RestorePlan(t.Context(), snap); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("error = %v, want %v", err, store.ErrConflict)
+	}
+	assertUnchanged(t, s, before)
+	if got := orphans(t, s); !reflect.DeepEqual(got, want) {
+		t.Errorf("leftovers = %+v, want %+v", got, want)
 	}
 }
 

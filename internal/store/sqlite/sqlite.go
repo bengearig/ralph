@@ -16,6 +16,7 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -118,6 +119,36 @@ func (s *Store) inTx(ctx context.Context, fn func(*Store) error) error {
 		return fmt.Errorf("committing transaction: %w", err)
 	}
 	return nil
+}
+
+// createdOr returns the creation time a caller gave a create, else now.
+func createdOr(given, now time.Time) time.Time {
+	if given.IsZero() {
+		return now.UTC()
+	}
+	return given.UTC()
+}
+
+var createdAtTables = map[domain.Kind]string{
+	domain.KindInitiative: "initiatives",
+	domain.KindMilestone:  "milestones",
+	domain.KindTask:       "tasks",
+	domain.KindNote:       "task_notes",
+	domain.KindDocument:   "documents",
+}
+
+// SetCreatedAt rewrites the creation time of a row.
+func (s *Store) SetCreatedAt(ctx context.Context, kind domain.Kind, id int64, at time.Time) error {
+	what := fmt.Sprintf("setting the creation time of %s %d", kind, id)
+	table, ok := createdAtTables[kind]
+	if !ok || at.IsZero() {
+		return fmt.Errorf("%s: a resource with a creation time and a time are required: %w", what, domain.ErrInvalid)
+	}
+	res, err := s.q.ExecContext(ctx, `UPDATE `+table+` SET created_at = ? WHERE id = ?`, formatTime(at), id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
 }
 
 func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

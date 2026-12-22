@@ -1,0 +1,12 @@
+imported from .ralph/plan: 0 added, 0 updated, 0 deleted, 0 unchanged, 2 conflicts
+! task T-7 Merge: status, description (would leave the task without a description or acceptance criteria)
+  status:
+    local: TODO
+    incoming: PROPOSED
+  description:
+    local: Do it
+    incoming:
+! task T-8 Report: acceptance_criteria (would leave the task without a description or acceptance criteria)
+  the incoming task has no description or acceptance criteria, so fix the plan file or take ours
+  local: Tests pass
+  incoming:

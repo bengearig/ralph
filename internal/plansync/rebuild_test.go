@@ -4,18 +4,21 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
 // target is a fresh database to rebuild into.
@@ -458,11 +461,11 @@ func TestRebuildMalformedFileNamesPath(t *testing.T) {
 			editRecord(t, dir, p, planfile.KindMilestone, func(r *planfile.Milestone) { r.DependsOn = []string{self} })
 			return []string{p, "depends_on"}
 		}},
-		{"shared slug", func(t *testing.T, f *fixture, dir string) []string {
-			a := f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.first)
-			b := f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.second)
-			editRecord(t, dir, b, planfile.KindMilestone, func(r *planfile.Milestone) { r.Slug = "first" })
-			return []string{a, b, `"first"`}
+		{"shared invalid slug", func(t *testing.T, f *fixture, dir string) []string {
+			for _, id := range []int64{f.first, f.second} {
+				setSlug(t, dir, f.filePath(t, domain.KindMilestone, planfile.KindMilestone, id), planfile.KindMilestone, "Not a slug")
+			}
+			return []string{"milestones/", "Slug"}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -500,6 +503,10 @@ func (s retitlingStore) InTx(ctx context.Context, fn func(store.Store) error) er
 	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(retitlingStore{tx}) })
 }
 
+func (s retitlingStore) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
+	return s.Store.(store.Restorer).ListOrphanCards(ctx)
+}
+
 func (s retitlingStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	if err := s.Store.(store.Restorer).RestorePlan(ctx, p); err != nil {
 		return err
@@ -523,6 +530,98 @@ func TestRebuildVerificationFailureRollsBack(t *testing.T) {
 		t.Fatalf("report = %+v", r)
 	}
 	g.wantEmpty(t)
+}
+
+// leftovers saves card records of resources that do not exist and returns them
+// as the store lists them.
+func (g *target) leftovers(t *testing.T) []taskmanager.Record {
+	t.Helper()
+	for _, c := range []taskmanager.Record{
+		{Kind: domain.KindInitiative, EntityID: 801, Provider: "jira", Key: "OLD-1"},
+		{Kind: domain.KindMilestone, EntityID: 802, Provider: "linear", Key: "OLD-2"},
+		{Kind: domain.KindTask, EntityID: 803, Provider: "jira", Key: "OLD-3"},
+		{Kind: domain.KindTask, EntityID: 804, Provider: "jira"},
+	} {
+		ok(t, g.st.SaveCard(t.Context(), c))
+	}
+	return must(g.st.ListOrphanCards(t.Context()))
+}
+
+func leftoverWarnings(r RebuildReport) []string {
+	var out []string
+	for _, w := range r.Warnings {
+		if strings.Contains(w, "leftover") {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func TestRebuildReportsLeftoverCards(t *testing.T) {
+	t.Parallel()
+	_, dir := exported(t)
+	g := newTarget(t)
+	before := g.leftovers(t)
+	want := func(verb string) []string {
+		const close = "; close it in the tracker if it is still open"
+		return []string{
+			verb + " the leftover jira card OLD-1 of a deleted initiative" + close,
+			verb + " the leftover linear card OLD-2 of a deleted milestone" + close,
+			verb + " the leftover jira card OLD-3 of T-803" + close,
+		}
+	}
+
+	dry, err := g.rebuild(t.Context(), dir, RebuildOptions{DryRun: true})
+	ok(t, err)
+	if got := leftoverWarnings(dry); !dry.OK || !slices.Equal(got, want("would remove")) {
+		t.Errorf("dry run: ok = %v, warnings = %q", dry.OK, got)
+	}
+	if got := must(g.st.ListOrphanCards(t.Context())); !slices.Equal(got, before) {
+		t.Errorf("dry run left %+v, want %+v", got, before)
+	}
+
+	r := g.mustRebuild(t, dir)
+	if got := leftoverWarnings(r); !slices.Equal(got, want("removed")) {
+		t.Errorf("warnings = %q", got)
+	}
+	if got := must(g.st.ListOrphanCards(t.Context())); len(got) != 0 {
+		t.Errorf("leftovers = %+v", got)
+	}
+}
+
+func TestRebuildVerificationFailureKeepsLeftoverCards(t *testing.T) {
+	t.Parallel()
+	_, dir := exported(t)
+	g := newTarget(t)
+	before := g.leftovers(t)
+
+	r, err := Rebuild(t.Context(), retitlingStore{g.st}, g.projectID, g.primaryID, dir, RebuildOptions{})
+	ok(t, err)
+	if r.OK || len(leftoverWarnings(r)) != 0 {
+		t.Errorf("report = %+v", r)
+	}
+	if got := must(g.st.ListOrphanCards(t.Context())); !slices.Equal(got, before) {
+		t.Errorf("leftovers = %+v, want %+v", got, before)
+	}
+}
+
+// plainStore hides that its store is a Restorer.
+type plainStore struct{ store.Store }
+
+func (s plainStore) InTx(ctx context.Context, fn func(store.Store) error) error {
+	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(plainStore{tx}) })
+}
+
+func TestRebuildNeedsARestorer(t *testing.T) {
+	t.Parallel()
+	_, dir := exported(t)
+	g := newTarget(t)
+	for _, dry := range []bool{false, true} {
+		r, err := Rebuild(t.Context(), plainStore{g.st}, g.projectID, g.primaryID, dir, RebuildOptions{DryRun: dry})
+		if r.OK || err == nil || !strings.Contains(err.Error(), "cannot restore a plan") {
+			t.Errorf("dry run %v: ok = %v, err = %v", dry, r.OK, err)
+		}
+	}
 }
 
 func TestRebuildWritesNoEventsOrChunks(t *testing.T) {
@@ -618,5 +717,261 @@ func TestRebuildDryRunWritesNothing(t *testing.T) {
 	g.wantEmpty(t)
 	if !mapsEqual(before, snapshot(t, dir)) {
 		t.Error("files changed")
+	}
+}
+
+func slugOf(t *testing.T, dir, rel string, kind planfile.Kind) string {
+	t.Helper()
+	r := must(planfile.Decode(kind, []byte(readFile(t, dir, rel))))
+	for _, f := range planfile.Fields(r) {
+		if f.Name == "slug" {
+			return f.Value
+		}
+	}
+	t.Fatalf("%s has no slug", rel)
+	return ""
+}
+
+func setSlug(t *testing.T, dir, rel string, kind planfile.Kind, slug string) {
+	t.Helper()
+	r := must(planfile.Decode(kind, []byte(readFile(t, dir, rel))))
+	writeRecord(t, dir, must(planfile.WithFields(r, []planfile.Field{{Name: "slug", Value: slug}})))
+}
+
+// reslug is a file that a rebuild loads under another slug, and the one that
+// keeps the shared slug.
+type reslug struct {
+	kind                   planfile.Kind
+	path, keeper, from, to string
+}
+
+func (r reslug) warning() string {
+	return fmt.Sprintf("%s: the slug %q is also used by %s; loaded as %q, run ralph plan export to publish it",
+		r.path, r.from, r.keeper, r.to)
+}
+
+func warningsOf(renames []reslug) []string {
+	var out []string
+	for _, r := range renames {
+		out = append(out, r.warning())
+	}
+	slices.Sort(out)
+	return out
+}
+
+func renameWarningsOf(r RebuildReport) []string {
+	var out []string
+	for _, w := range r.Warnings {
+		if strings.Contains(w, "is also used by") {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// wantRenames rebuilds dir, publishes the new slugs and rebuilds from them.
+func wantRenames(t *testing.T, dir string, renames []reslug) {
+	t.Helper()
+	g := newTarget(t)
+	r := g.mustRebuild(t, dir)
+	want := warningsOf(renames)
+	if got := renameWarningsOf(r); !slices.Equal(got, want) {
+		t.Fatalf("warnings = %q, want %q", got, want)
+	}
+	for _, w := range want {
+		if m := displayID.FindString(w); m != "" {
+			t.Errorf("the warning names %s: %s", m, w)
+		}
+	}
+
+	s := must(Status(t.Context(), g.st, g.projectID, dir))
+	if s.ToExport == 0 || s.ToImport != 0 || s.Diverged != 0 {
+		t.Errorf("status = %+v", s)
+	}
+	e := must(Export(t.Context(), g.st, g.projectID, dir, ExportOptions{}))
+	if e.Refused || e.Changed.Count != len(renames) || e.Removed.Count != 0 {
+		t.Fatalf("export = %+v", e)
+	}
+	for _, x := range renames {
+		if got := slugOf(t, dir, x.path, x.kind); got != x.to {
+			t.Errorf("%s has the slug %q, want %q", x.path, got, x.to)
+		}
+		if got := slugOf(t, dir, x.keeper, x.kind); got != x.from {
+			t.Errorf("%s has the slug %q, want %q", x.keeper, got, x.from)
+		}
+	}
+	if !must(Status(t.Context(), g.st, g.projectID, dir)).InSync {
+		t.Error("not in sync after the export")
+	}
+	again := newTarget(t).mustRebuild(t, dir)
+	if got := renameWarningsOf(again); len(got) != 0 {
+		t.Errorf("second rebuild warnings = %q", got)
+	}
+}
+
+func TestRebuildRenamesSharedSlugs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("each scope", func(t *testing.T) {
+		t.Parallel()
+		f, dir := exported(t)
+		milestone := func(id int64) string { return f.filePath(t, domain.KindMilestone, planfile.KindMilestone, id) }
+		initiative := func(id int64) string { return f.filePath(t, domain.KindInitiative, planfile.KindInitiative, id) }
+		document := func(id int64) string { return f.filePath(t, domain.KindDocument, planfile.KindDocument, id) }
+
+		ms := reslug{planfile.KindMilestone, milestone(f.second), milestone(f.first), "first", "first-2"}
+		is := reslug{planfile.KindInitiative, initiative(f.archived), initiative(f.initiative), "share-plans", "share-plans-2"}
+		setSlug(t, dir, ms.path, ms.kind, ms.from)
+		setSlug(t, dir, is.path, is.kind, is.from)
+
+		// Later than every fixture document, so the fixture's keep their slugs.
+		later := planfile.Time{Time: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)}
+		owner := f.stable(t, domain.KindInitiative, f.initiative)
+		own := planfile.Document{
+			StableID: extraKey, Initiative: owner, DocKind: domain.DocNote, CreatedAt: later,
+			Slug: "shared-across", Title: "Again",
+		}
+		wide := planfile.Document{
+			StableID: "00000000-0000-7000-8000-000000000002", DocKind: domain.DocNote, CreatedAt: later,
+			Slug: slugOf(t, dir, document(f.projectDoc), planfile.KindDocument), Title: "Again",
+		}
+		writeRecord(t, dir, own)
+		writeRecord(t, dir, wide)
+		// The same slug in another scope is not shared.
+		setSlug(t, dir, milestone(f.docsMilestone), planfile.KindMilestone, "shared-across")
+		setSlug(t, dir, document(f.initDoc), planfile.KindDocument, "shared-across")
+
+		wantRenames(t, dir, []reslug{
+			ms, is,
+			{planfile.KindDocument, pathOf(own), document(f.initDoc), "shared-across", "shared-across-2"},
+			{planfile.KindDocument, pathOf(wide), document(f.projectDoc), wide.Slug, wide.Slug + "-2"},
+		})
+	})
+
+	t.Run("a one-off's hidden initiative", func(t *testing.T) {
+		t.Parallel()
+		f, dir := exported(t)
+		hidden := f.filePath(t, domain.KindInitiative, planfile.KindInitiative, f.hidden)
+		ordinary := f.filePath(t, domain.KindInitiative, planfile.KindInitiative, f.initiative)
+		slug := slugOf(t, dir, hidden, planfile.KindInitiative)
+		setSlug(t, dir, ordinary, planfile.KindInitiative, slug)
+		wantRenames(t, dir, []reslug{{planfile.KindInitiative, hidden, ordinary, slug, slug + "-2"}})
+	})
+
+	t.Run("a taken suffix is skipped", func(t *testing.T) {
+		t.Parallel()
+		f, dir := exported(t)
+		milestone := func(id int64) string { return f.filePath(t, domain.KindMilestone, planfile.KindMilestone, id) }
+		setSlug(t, dir, milestone(f.second), planfile.KindMilestone, "first")
+		setSlug(t, dir, milestone(f.docsMilestone), planfile.KindMilestone, "first-2")
+		extra := planfile.Milestone{
+			StableID: extraKey, Initiative: f.stable(t, domain.KindInitiative, f.initiative), Slug: "first",
+			Title: "Fourth", Position: 4, CreatedAt: planfile.Time{Time: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)},
+		}
+		writeRecord(t, dir, extra)
+		wantRenames(t, dir, []reslug{
+			{planfile.KindMilestone, milestone(f.second), milestone(f.first), "first", "first-3"},
+			{planfile.KindMilestone, pathOf(extra), milestone(f.first), "first", "first-4"},
+		})
+	})
+
+	t.Run("a slug of the longest length", func(t *testing.T) {
+		t.Parallel()
+		f, dir := exported(t)
+		first := f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.first)
+		second := f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.second)
+		long := strings.Repeat("a", domain.MaxSlugLen)
+		setSlug(t, dir, first, planfile.KindMilestone, long)
+		setSlug(t, dir, second, planfile.KindMilestone, long)
+		wantRenames(t, dir, []reslug{{planfile.KindMilestone, second, first, long, long[:domain.MaxSlugLen-2] + "-2"}})
+	})
+
+	t.Run("the earlier creation keeps it, then the smaller stable ID", func(t *testing.T) {
+		t.Parallel()
+		f, dir := exported(t)
+		owner := f.stable(t, domain.KindInitiative, f.initiative)
+		at := func(year int) planfile.Time { return planfile.Time{Time: time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)} }
+		doc := func(key string, year int) planfile.Document {
+			d := planfile.Document{StableID: key, Initiative: owner, DocKind: domain.DocNote, Slug: "same", Title: "Same", CreatedAt: at(year)}
+			writeRecord(t, dir, d)
+			return d
+		}
+		late := doc(extraKey, 2101)
+		tied := doc("00000000-0000-7000-8000-000000000003", 2100)
+		early := doc("00000000-0000-7000-8000-000000000002", 2100)
+
+		g := newTarget(t)
+		r := g.mustRebuild(t, dir)
+		want := warningsOf([]reslug{
+			{planfile.KindDocument, pathOf(tied), pathOf(early), "same", "same-2"},
+			{planfile.KindDocument, pathOf(late), pathOf(early), "same", "same-3"},
+		})
+		if got := renameWarningsOf(r); !slices.Equal(got, want) {
+			t.Errorf("warnings = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a failed verification reports none", func(t *testing.T) {
+		t.Parallel()
+		f, dir := exported(t)
+		setSlug(t, dir, f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.second), planfile.KindMilestone, "first")
+		g := newTarget(t)
+		r, err := Rebuild(t.Context(), retitlingStore{g.st}, g.projectID, g.primaryID, dir, RebuildOptions{})
+		ok(t, err)
+		if r.OK || len(r.Differences) != 1 || len(renameWarningsOf(r)) != 0 {
+			t.Errorf("report = %+v", r)
+		}
+		g.wantEmpty(t)
+	})
+}
+
+func TestRebuildDryRunReportsRenames(t *testing.T) {
+	t.Parallel()
+	f, dir := exported(t)
+	first := f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.first)
+	second := f.filePath(t, domain.KindMilestone, planfile.KindMilestone, f.second)
+	setSlug(t, dir, second, planfile.KindMilestone, "first")
+	before := snapshot(t, dir)
+
+	g := newTarget(t)
+	r, err := g.rebuild(t.Context(), dir, RebuildOptions{DryRun: true})
+	ok(t, err)
+	want := warningsOf([]reslug{{planfile.KindMilestone, second, first, "first", "first-2"}})
+	if got := renameWarningsOf(r); !r.OK || !slices.Equal(got, want) {
+		t.Errorf("ok = %v, warnings = %q, want %q", r.OK, got, want)
+	}
+	g.wantEmpty(t)
+	if !mapsEqual(before, snapshot(t, dir)) {
+		t.Error("files changed")
+	}
+}
+
+func TestRebuildRefusesDependencyCycle(t *testing.T) {
+	t.Parallel()
+	f, dir := exported(t)
+	ids := []int64{f.first, f.docsMilestone, f.second}
+	var stable, paths []string
+	for _, id := range ids {
+		stable = append(stable, f.stable(t, domain.KindMilestone, id))
+		paths = append(paths, f.filePath(t, domain.KindMilestone, planfile.KindMilestone, id))
+	}
+	// Second already depends on first.
+	for i := range 2 {
+		editRecord(t, dir, paths[i], planfile.KindMilestone, func(r *planfile.Milestone) { r.DependsOn = []string{stable[i+1]} })
+	}
+	start := slices.Index(stable, slices.Min(stable))
+	var named []string
+	for i := range len(paths) + 1 {
+		named = append(named, paths[(start+i)%len(paths)])
+	}
+
+	g := newTarget(t)
+	for _, dry := range []bool{false, true} {
+		_, err := g.rebuild(t.Context(), dir, RebuildOptions{DryRun: dry})
+		if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), strings.Join(named, " -> ")) {
+			t.Fatalf("dry run %v: err = %v, want the cycle %v", dry, err, named)
+		}
+		g.wantEmpty(t)
 	}
 }

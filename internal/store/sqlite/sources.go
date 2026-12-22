@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 )
@@ -42,20 +43,22 @@ func (s *Store) GetInitiativeSource(ctx context.Context, initiativeID int64) (do
 	return src, nil
 }
 
-// CreateInitiativeSource stores the link and sets CreatedAt and UpdatedAt.
+// CreateInitiativeSource stores the link and sets CreatedAt, unless given, and
+// UpdatedAt.
 func (s *Store) CreateInitiativeSource(ctx context.Context, src *domain.InitiativeSource) error {
 	what := fmt.Sprintf("linking source of initiative %d", src.InitiativeID)
 	now := s.now().UTC()
+	created := createdOr(src.CreatedAt, now)
 	_, err := s.q.ExecContext(ctx,
 		`INSERT INTO initiative_sources (initiative_id, provider, namespace, repository, issue_number, url, snapshot_hash, revision,
 		   checked_at, drift_flagged_at, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		src.InitiativeID, src.Provider, src.Namespace, src.Repository, src.IssueNumber, src.URL, src.SnapshotHash, src.Revision,
-		formatOptionalTime(src.CheckedAt), formatOptionalTime(src.DriftFlaggedAt), formatTime(now), formatTime(now))
+		formatOptionalTime(src.CheckedAt), formatOptionalTime(src.DriftFlaggedAt), formatTime(created), formatTime(now))
 	if err != nil {
 		return mapError(err, what, false)
 	}
-	src.CreatedAt, src.UpdatedAt = now, now
+	src.CreatedAt, src.UpdatedAt = created, now
 	return nil
 }
 
@@ -77,6 +80,20 @@ func (s *Store) UpdateInitiativeSource(ctx context.Context, src *domain.Initiati
 	}
 	src.UpdatedAt = now
 	return nil
+}
+
+// SetInitiativeSourceCreatedAt rewrites the link's creation time.
+func (s *Store) SetInitiativeSourceCreatedAt(ctx context.Context, initiativeID int64, at time.Time) error {
+	what := fmt.Sprintf("setting the creation time of the source of initiative %d", initiativeID)
+	if at.IsZero() {
+		return fmt.Errorf("%s: time is required: %w", what, domain.ErrInvalid)
+	}
+	res, err := s.q.ExecContext(ctx, `UPDATE initiative_sources SET created_at = ? WHERE initiative_id = ?`,
+		formatTime(at), initiativeID)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
 }
 
 // ListInitiativeSources returns the links of the project's initiatives,

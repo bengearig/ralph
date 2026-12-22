@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
@@ -178,6 +179,58 @@ var noteCases = []Case{
 			noteGone(t, st, gone.ID)
 			_, err := st.GetTaskNote(t.Context(), survivor.ID)
 			noErr(t, "GetTaskNote of the surviving initiative", err)
+		},
+	},
+	{
+		Name:   "create-keeps-a-given-creation-time-and-stable-id",
+		Covers: []string{"AddTaskNote", "GetTaskNote"},
+		Run: func(t *testing.T, st store.Store) {
+			m := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			n := noteValue(newTask(t, st, m.ID, 1).ID)
+			n.StableID, n.CreatedAt = newStableID(t), givenTime
+			sid := n.StableID
+			noErr(t, "AddTaskNote", st.AddTaskNote(t.Context(), &n))
+			got, err := st.GetTaskNote(t.Context(), n.ID)
+			noErr(t, "GetTaskNote", err)
+			sameValue(t, "note", got, n)
+			checkGiven(t, got.StableID, sid, got.CreatedAt, givenTime.Add(time.Hour))
+		},
+	},
+	{
+		Name:   "update-writes-the-task-kind-and-body",
+		Covers: []string{"UpdateTaskNote", "GetTaskNote"},
+		Run: func(t *testing.T, st store.Store) {
+			m := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			before := newNote(t, st, newTask(t, st, m.ID, 1).ID)
+			edit := before
+			edit.TaskID, edit.Kind, edit.Body = newTask(t, st, m.ID, 2).ID, domain.NoteKickback, "rewritten"
+			edit.StableID, edit.CreatedAt = newStableID(t), givenTime
+			noErr(t, "UpdateTaskNote", st.UpdateTaskNote(t.Context(), &edit))
+			got, err := st.GetTaskNote(t.Context(), before.ID)
+			noErr(t, "GetTaskNote", err)
+			want := before
+			want.TaskID, want.Kind, want.Body = edit.TaskID, edit.Kind, edit.Body
+			sameValue(t, "note", got, want)
+
+			blank, orphan, missing := want, want, want
+			blank.Body, orphan.TaskID, missing.ID = " ", 987654, 987654
+			wantErr(t, "blank body", st.UpdateTaskNote(t.Context(), &blank), domain.ErrInvalid)
+			wantErr(t, "missing task", st.UpdateTaskNote(t.Context(), &orphan), store.ErrNotFound)
+			wantErr(t, "missing note", st.UpdateTaskNote(t.Context(), &missing), store.ErrNotFound)
+		},
+	},
+	{
+		Name:   "set-created-at-changes-only-the-creation-time",
+		Covers: []string{"SetCreatedAt", "GetTaskNote"},
+		Run: func(t *testing.T, st store.Store) {
+			m := newMilestone(t, st, newInitiative(t, st, newProject(t, st).ID).ID, 1)
+			before := newNote(t, st, newTask(t, st, m.ID, 1).ID)
+			noErr(t, "SetCreatedAt", st.SetCreatedAt(t.Context(), domain.KindNote, before.ID, givenTime))
+			got, err := st.GetTaskNote(t.Context(), before.ID)
+			noErr(t, "GetTaskNote", err)
+			want := before
+			want.CreatedAt = givenTime
+			sameValue(t, "note", got, want)
 		},
 	},
 }
