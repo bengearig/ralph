@@ -1,6 +1,6 @@
 ---
 title: Events and processing
-order: 2
+order: 7
 ---
 
 # Events and processing
@@ -32,10 +32,10 @@ and milestone that hold it.
 
 | Destination | Receives | Set up with |
 |---|---|---|
-| Webhooks | A signed HTTP request for each event a subscription asks for. | `ralph webhook add` |
-| Jira cards | Changes to initiatives, milestones and tasks, and recorded pull requests, to keep their cards in step. | `task_manager.provider: jira` |
-| Issue write-back | Changes to work that came from a GitHub issue, to keep a status comment on the issue current and to close it once all that work has merged. | `issue_tracker.provider: github`, with `issue_tracker.write_back` on |
-| Search index | New or changed text, to be embedded. | `embeddings.provider: ollama` |
+| [Webhooks](../integrations/webhooks.md) | A signed HTTP request for each event a subscription asks for. | `ralph webhook add` |
+| [Jira cards](../integrations/task-manager.md) | Changes to initiatives, milestones and tasks, and recorded pull requests, to keep their cards in step. | `task_manager.provider: jira` |
+| [Issue write-back](../integrations/issue-tracker.md#write-back) | Changes to work that came from a GitHub issue, to keep a status comment on the issue current and to close it once all that work has merged. | `issue_tracker.provider: github`, with `issue_tracker.write_back` on |
+| [Search index](search.md#when-text-is-indexed) | New or changed text, to be embedded. | `embeddings.provider: ollama` |
 
 Turning on Jira cards or issue write-back does not replay your history. The first pass that runs with a destination
 configured only notes where the history stands, and delivery starts with what comes after.
@@ -138,5 +138,4 @@ subscription you disable is different: it misses the events delivered while it i
 | `processor.auto` | `true` | `RALPH_PROCESSOR__AUTO` | Make a pass before commands. |
 | `processor.auto_timeout` | `5s` | `RALPH_PROCESSOR__AUTO_TIMEOUT` | Longest an automatic pass may take; must be positive. |
 
-For more detail, see how [search indexing](../../diagrams/search-indexing.md) and
-[issue write-back](../../diagrams/issue-write-back.md) work.
+[Processing and output](../configuration/processing-and-output.md) describes these with the log and progress settings.

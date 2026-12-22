@@ -5,7 +5,9 @@ order: 6
 
 # Receive, import and init
 
-How `/ralph:receive` asks before creating, what `ralph import` accepts, and how ralph keeps its integration files.
+How `/ralph:receive` asks before creating, what `ralph import` accepts, and how ralph keeps its integration files. See
+also [importing your files](../systems/knowledge-base.md#import-your-files) and [the integration
+files](../integrations/claude-code.md#updating-the-files).
 
 ## Receive
 

@@ -82,9 +82,9 @@ issue.
 
 ## Cards are not migrated
 
-A source that holds Jira card records, or an initiative with a parent card or a sprint, is refused, so that nothing is
-dropped silently. The error lists what was found and nothing is written. This applies to a dry run and to
-`ralph migrate verify` as well.
+A source that holds [Jira card](../integrations/task-manager.md) records, or an initiative with a parent card or a
+sprint, is refused, so that nothing is dropped silently. The error lists what was found and nothing is written. This
+applies to a dry run and to `ralph migrate verify` as well.
 
 A source with rows that do not hold together, such as a task whose milestone is missing or a time that cannot be read,
 is refused in the same way, with a list of what is wrong.

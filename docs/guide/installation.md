@@ -48,7 +48,8 @@ ralph version
 ```
 
 Then set up each project you want to use it in: in the project's git repository, run `ralph init`, or ask Claude Code to
-run it for you.
+run it for you. [Claude Code](integrations/claude-code.md#set-up-a-project) lists what that writes, and the
+[quick start](quick-start.md) takes a first piece of work through ralph.
 
 ### Where ralph goes
 

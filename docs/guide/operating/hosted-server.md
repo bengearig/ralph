@@ -1,6 +1,6 @@
 ---
 title: Hosted server
-order: 3
+order: 4
 placeholder: true
 ---
 

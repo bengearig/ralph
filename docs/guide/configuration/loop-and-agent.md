@@ -5,7 +5,7 @@ order: 2
 
 # Loop and agent
 
-How far the loop goes, and how it runs Claude Code.
+How far the loop goes, and how it runs Claude Code. [The loop](../systems/loop.md) covers what a run does.
 
 ## Loop
 

@@ -6,6 +6,7 @@ order: 3
 # Git and pull requests
 
 How ralph names branches and commits, checks your base branch, and opens pull requests.
+[Branches and pull requests](../systems/pull-requests.md) covers how to work with them.
 
 ## Branches and commits
 

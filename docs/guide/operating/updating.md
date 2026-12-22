@@ -140,8 +140,8 @@ After an update they are brought up to date for you: by default, the next time y
 or Claude Code starts ralph's MCP server there, ralph updates the files that need it. Slash commands and a ralph MCP
 server entry that you changed are left alone and reported. ralph's own section of `CLAUDE.md`, between its markers, is
 rewritten, and the rest of that file stays as it is. To keep ralph away from a file altogether, list it in
-`init.ignore`. With `init.update: manual` in the configuration, ralph only warns that files are out of date, and you
-run:
+[`init.ignore`](../integrations/claude-code.md#updating-the-files). With `init.update: manual` in the configuration,
+ralph only warns that files are out of date, and you run:
 
 ```sh
 ralph init
@@ -154,7 +154,8 @@ project's `config.yaml` to the default. Add `--dry-run` to see what it would do 
 
 A new release may change the database schema. The first command to open an existing database then makes the change,
 after saving a copy of the database beside it, named like `ralph.db.pre-<n>-<timestamp>.bak`, where `<n>` is the number
-of the schema change and the time is in UTC. ralph never deletes these copies.
+of the schema change and the time is in UTC. ralph never deletes these copies. They are not regular backups; see
+[back it up](../journeys/look-after-your-data.md#back-it-up).
 
 An older release refuses to open a database whose schema is newer than it supports. Keep that in mind before you
 downgrade: the backup holds your data as it was before the change, without anything you did afterwards.

@@ -1,6 +1,6 @@
 ---
 title: Hosted MCP
-order: 1
+order: 5
 placeholder: true
 ---
 

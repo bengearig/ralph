@@ -6,6 +6,7 @@ order: 7
 # Search and embeddings
 
 How ralph indexes your plan and documents, and how many results a search returns.
+[Search](../systems/search.md) covers using it.
 
 ## Embeddings
 

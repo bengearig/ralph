@@ -27,7 +27,7 @@ const (
 	referencePages   = "cli"
 	referenceRewrite = "go test ./internal/cli -run Reference -update"
 	// referenceOrder is the section's place in the guide's root index.
-	referenceOrder = 8
+	referenceOrder = 9
 )
 
 var (

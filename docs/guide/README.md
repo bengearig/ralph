@@ -15,17 +15,53 @@ time in a fresh agent session, committing each task that gets done.
 This guide is for people using ralph on their own projects, and for those who operate it: installing, configuring and
 updating it. For how ralph is built, see [Architecture](../architecture.md).
 
-## Reading order
+## Contents
 
-Start by installing ralph and taking one small piece of work through the method. Then read about the concepts behind
-it, and after that pick whichever topic you need. Sections are linked here as the guide grows, and a page
-about something still to come says so.
+A page about something still to come says so.
 
 - [Installation](installation.md)
 - [Quick start](quick-start.md)
 - [Concepts](concepts.md)
+- [Journeys](journeys/README.md)
 - [How ralph works](systems/README.md)
 - [Integrations](integrations/README.md)
 - [Operating ralph](operating/README.md)
 - [Configuration](configuration/README.md)
 - [Reference](reference/README.md)
+
+## Reading order
+
+Pick the path that fits you. Each one is in the order to read it.
+
+### New to ralph
+
+Take one small piece of work through the method before you read the rules.
+
+1. [Installation](installation.md)
+2. [Quick start](quick-start.md)
+3. [Concepts](concepts.md)
+4. [Build a feature](journeys/build-a-feature.md) and [make a small fix](journeys/make-a-small-fix.md)
+5. [Review the agent's work](journeys/review-agent-work.md)
+6. [Recover when stuck](journeys/recover-when-stuck.md)
+
+### A team
+
+Read the path above first, then:
+
+1. [Adopt a repository](journeys/adopt-a-repository.md)
+2. [Work as a team](journeys/work-as-a-team.md) and [sharing a plan between clones](systems/plan-sharing.md)
+3. [Build project knowledge](journeys/build-project-knowledge.md)
+4. [Branches and pull requests](systems/pull-requests.md)
+5. [Integrations](integrations/README.md) for the tools your team already uses
+
+### An operator
+
+For whoever installs, configures and looks after ralph.
+
+1. [Installation](installation.md)
+2. [Configuration](configuration/README.md)
+3. [Control cost and permissions](journeys/control-cost-and-permissions.md)
+4. [Look after your data](journeys/look-after-your-data.md)
+5. [Run unattended](journeys/run-unattended.md)
+6. [Events and processing](systems/events-and-processing.md)
+7. [Updating](operating/updating.md) and [troubleshooting](operating/troubleshooting.md)

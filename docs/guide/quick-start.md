@@ -8,8 +8,8 @@ order: 2
 This page takes one tiny piece of work through the whole [method](concepts.md#the-method): a script that greets whoever
 runs it. You plan it in Claude Code, let ralph's loop carry it out, review the result and merge it.
 
-Search here is by keyword, so all you need is git, Claude Code and ralph. For search by meaning, run
-[Ollama](https://ollama.com) with the `nomic-embed-text` model and leave the embeddings setting at its default.
+Search here is by keyword, so all you need is git, Claude Code and ralph. For [search by meaning](systems/search.md),
+run [Ollama](https://ollama.com) with the `nomic-embed-text` model and leave the embeddings setting at its default.
 
 Shell commands are in blocks marked `sh`; the `/ralph:` commands are typed at the prompt inside Claude Code. The shell
 commands are written for Linux and macOS. IDs such as `M-1` are what a new project hands out; if yours differ, use the
@@ -119,7 +119,8 @@ criteria, and the commit ralph makes for it. It ends with a summary that says th
 on `main`.
 
 If it stops because a task needs you, `ralph task show T-1` gives the task's notes, which say why. Sort it out with the
-agent in Claude Code, then run the loop again.
+agent in Claude Code, then run the loop again. [Recover when stuck](journeys/recover-when-stuck.md) covers the usual
+causes.
 
 ## Review the work
 
@@ -183,7 +184,8 @@ ralph pr create --milestone M-1
 ```
 
 ralph pushes the branch with your usual git credentials, opens a draft pull request and prints its link. Review and
-merge it on the hosting service, then bring the merge home:
+merge it on the hosting service, then bring the merge home. [Branches and pull requests](systems/pull-requests.md) has
+the details.
 
 ```sh
 ralph sync
@@ -205,4 +207,5 @@ from that branch, and needs the settings above. See [initiative branches](concep
 
 ## Next
 
-[Concepts](concepts.md) explains the pieces you have just used.
+[Concepts](concepts.md) explains the pieces you have just used, and the [journeys](journeys/README.md) walk through
+particular jobs.
