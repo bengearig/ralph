@@ -30,6 +30,8 @@ type TaskFilter struct {
 	InitiativeID, MilestoneID int64
 	Statuses                  []domain.Status
 	IncludeArchived           bool
+	// WithOriginIDs fills the views' OriginIDs.
+	WithOriginIDs bool
 }
 
 // CreateTask creates a PROPOSED task. It returns ErrArchived when the
@@ -244,6 +246,12 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 	if err != nil {
 		return nil, err
 	}
+	var origins map[int64][]OriginIDView
+	if f.WithOriginIDs {
+		if origins, err = s.taskOriginIDs(ctx); err != nil {
+			return nil, err
+		}
+	}
 	views := make([]TaskView, 0, len(tasks))
 	cards := s.newCardReader(true)
 	for _, t := range tasks {
@@ -254,6 +262,7 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
 			return nil, err
 		}
+		v.OriginIDs = origins[t.ID]
 		views = append(views, v)
 	}
 	return views, nil

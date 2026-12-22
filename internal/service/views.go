@@ -37,7 +37,7 @@ type InitiativeView struct {
 	Source            *SourceView `json:"source,omitempty"`
 	Implicit          bool        `json:"-"`
 	// OriginIDs, here and on the other views, is filled only by the get of one
-	// resource.
+	// resource, and on tasks by a list that asks for it.
 	OriginIDs []OriginIDView `json:"origin_ids,omitempty"`
 }
 
