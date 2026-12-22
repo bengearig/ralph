@@ -18,4 +18,8 @@ If ralph is new to you, do the [quick start](../quick-start.md) first.
 - [Recover when stuck](recover-when-stuck.md): blocked tasks, drift, locks and failed deliveries.
 - [Adopt a repository](adopt-a-repository.md): set up ralph where there is already code, notes and a task list.
 - [Build project knowledge](build-project-knowledge.md): make decisions stick between sessions.
+- [Work as a team](work-as-a-team.md): share one plan between people and machines.
+- [Run unattended](run-unattended.md): the loop from a script, a schedule or CI.
 - [Use several repositories](use-several-repositories.md): what works today, and what does not.
+- [Control cost and permissions](control-cost-and-permissions.md): the model, the spending and what the agent may do.
+- [Look after your data](look-after-your-data.md): where it is, what leaves your machine, backups and removal.

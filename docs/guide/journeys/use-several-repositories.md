@@ -1,6 +1,6 @@
 ---
 title: Use several repositories
-order: 8
+order: 10
 ---
 
 # Use several repositories
