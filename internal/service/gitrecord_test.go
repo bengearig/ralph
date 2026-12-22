@@ -113,6 +113,76 @@ func TestRecordMilestoneGit(t *testing.T) {
 	}
 }
 
+func TestRecordInitiativeGit(t *testing.T) {
+	t.Parallel()
+	e := newGitEnv(t)
+	ctx := t.Context()
+	record := func() domain.Initiative {
+		t.Helper()
+		i, err := e.st.GetInitiative(ctx, e.initiative)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	before := record()
+
+	g := domain.InitiativeGit{Branch: "ralph/initiative/i", BaseCommit: hashOf('a')}
+	if err := e.svc.RecordInitiativeGit(ctx, e.initiative, g); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.svc.GetInitiative(ctx, e.initiative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Branch != g.Branch {
+		t.Errorf("view branch = %q", v.Branch)
+	}
+	if after := record(); !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Errorf("updated_at changed from %v to %v", before.UpdatedAt, after.UpdatedAt)
+	}
+
+	for name, bad := range map[string]domain.InitiativeGit{
+		"short base":      {Branch: "b", BaseCommit: "abc1234"},
+		"upper-case base": {Branch: "b", BaseCommit: strings.Repeat("A", 40)},
+		"branch alone":    {Branch: "b"},
+		"base alone":      {BaseCommit: hashOf('a')},
+		"blank branch":    {Branch: "  ", BaseCommit: hashOf('a')},
+	} {
+		if err := e.svc.RecordInitiativeGit(ctx, e.initiative, bad); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+	if got := record().Git; got != g {
+		t.Errorf("refused records changed the state to %+v", got)
+	}
+
+	long := domain.InitiativeGit{Branch: g.Branch, BaseCommit: strings.Repeat("b", 64)}
+	if err := e.svc.RecordInitiativeGit(ctx, e.initiative, long); err != nil {
+		t.Errorf("64-character base: %v", err)
+	}
+	if err := e.svc.ClearInitiativeGit(ctx, e.initiative); err != nil {
+		t.Fatal(err)
+	}
+	if got := record().Git; got != (domain.InitiativeGit{}) {
+		t.Errorf("clearing left %+v", got)
+	}
+
+	st, a, b := twoWorlds(t)
+	svcA := newService(t, st, a.project.ID)
+	if err := svcA.RecordInitiativeGit(ctx, b.milestone.InitiativeID, g); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("other project: err = %v, want ErrNotFound", err)
+	}
+
+	e.archive(t)
+	if err := e.svc.RecordInitiativeGit(ctx, e.initiative, g); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: err = %v, want ErrArchived", err)
+	}
+	if err := e.svc.ClearInitiativeGit(ctx, e.initiative); !errors.Is(err, ErrArchived) {
+		t.Errorf("clearing an archived one: err = %v, want ErrArchived", err)
+	}
+}
+
 func TestRecordMilestoneHead(t *testing.T) {
 	t.Parallel()
 	e := newGitEnv(t)

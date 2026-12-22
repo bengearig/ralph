@@ -346,6 +346,33 @@ func TestApplyPlanUpdateChangesOnlyNamedFields(t *testing.T) {
 	}
 }
 
+func TestApplyPlanKeepsRecordedBranches(t *testing.T) {
+	t.Parallel()
+	svc, st, p := taskSvc(t, 0)
+	ctx := t.Context()
+	f := newPlanFixture(t)
+	mustApply(t, svc, f.adds()...)
+	s := stateOf(t, st, p.ID)
+	iGit := domain.InitiativeGit{Branch: "ralph/initiative/planned", BaseCommit: hashOf('a')}
+	mGit := domain.MilestoneGit{Branch: "ralph/first", BaseCommit: hashOf('b'), HeadCommit: hashOf('c')}
+	mustCreate(t, svc.RecordInitiativeGit(ctx, s.initiatives[f.initiative.StableID].ID, iGit))
+	mustCreate(t, svc.RecordMilestoneGit(ctx, s.milestones[f.milestone.StableID].ID, mGit))
+
+	i, m := f.initiative, f.milestone
+	i.Slug, i.Title, i.Brief, i.ArchivedAt = "renamed", "Incoming initiative", "incoming brief", planLater
+	m.Title = "Incoming milestone"
+	mustApply(t, svc, allFieldsOf(i), allFieldsOf(m))
+
+	s = stateOf(t, st, p.ID)
+	gi, gm := s.initiatives[i.StableID], s.milestones[m.StableID]
+	if gi.Title != i.Title || gi.Git != iGit {
+		t.Errorf("initiative = %+v, want the title applied and git %+v", gi, iGit)
+	}
+	if gm.Title != m.Title || gm.Git != mGit {
+		t.Errorf("milestone = %+v, want the title applied and git %+v", gm, mGit)
+	}
+}
+
 func TestApplyPlanWritesEveryField(t *testing.T) {
 	t.Parallel()
 	svc, st, p := taskSvc(t, 0)

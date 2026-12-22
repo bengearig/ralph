@@ -366,3 +366,34 @@ func TestInitiativeShowPrintsParentCardAndSprint(t *testing.T) {
 		}
 	}
 }
+
+func TestInitiativeShowPrintsBranch(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.mustRun("initiative", "create", "Plain")
+	e.mustRun("initiative", "create", "Branched")
+	g := domain.InitiativeGit{Branch: "ralph/initiative/branched", BaseCommit: strings.Repeat("a", 40)}
+	if err := e.service().RecordInitiativeGit(t.Context(), 2, g); err != nil {
+		t.Fatal(err)
+	}
+
+	if plain := e.mustRun("initiative", "show", "I-1"); strings.Contains(plain, "Branch") {
+		t.Errorf("show of an initiative without a branch prints %q", plain)
+	}
+	if out := e.mustRun("initiative", "show", "I-2"); !strings.Contains(out, g.Branch) || !strings.Contains(out, "Branch") {
+		t.Errorf("show output %q lacks the branch", out)
+	}
+
+	var d struct {
+		Branch string `json:"branch"`
+	}
+	e.mustJSON(&d, "initiative", "show", "I-2")
+	if d.Branch != g.Branch {
+		t.Errorf("json branch = %q, want %q", d.Branch, g.Branch)
+	}
+	var top map[string]json.RawMessage
+	e.mustJSON(&top, "initiative", "show", "I-1")
+	if _, ok := top["branch"]; ok {
+		t.Error("json of an initiative without a branch has the branch key")
+	}
+}

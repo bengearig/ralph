@@ -308,3 +308,47 @@ func TestOneOffCardKeyFromTask(t *testing.T) {
 		t.Errorf("without a task key = %q, %v", got, err)
 	}
 }
+
+func TestInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	const (
+		byDefault = "ralph/initiative/{{.Initiative.Slug}}"
+		custom    = "i/{{.Initiative.CardKeyPrefix}}{{.Initiative.Slug}}"
+	)
+	tests := []struct {
+		name, tmpl, key, want string
+	}{
+		{"default", byDefault, "ABC-12", "ralph/initiative/sso"},
+		{"card key", custom, "ABC-12", "i/ABC-12-sso"},
+		{"no card key", custom, "", "i/sso"},
+		{"separators of an empty key", "{{.Initiative.CardKey}}_{{.Initiative.Slug}}", "", "sso"},
+		{"key that makes an invalid name", custom, "A B", "i/sso"},
+	}
+	for _, tc := range tests {
+		got, err := InitiativeBranchName(tc.tmpl, keyed(sso, tc.key))
+		if err != nil || got != tc.want {
+			t.Errorf("%s: InitiativeBranchName = %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+		got, err = LookupInitiativeBranch(t.Context(), fakeKeys{"I-1": tc.key}, tc.tmpl, sso, "")
+		if err != nil || got != tc.want {
+			t.Errorf("%s: LookupInitiativeBranch = %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+
+	got, err := LookupInitiativeBranch(t.Context(), nil, "{{.Initiative.Slug", sso, "custom/branch")
+	if err != nil || got != "custom/branch" {
+		t.Errorf("recorded = %q, %v", got, err)
+	}
+
+	for name, tmpl := range map[string]string{
+		"invalid result":   "a b/{{.Initiative.Slug}}",
+		"milestone data":   "{{.Milestone.Slug}}",
+		"unparseable":      "{{.Initiative.Slug",
+		"renders as empty": "{{.Initiative.CardKey}}",
+	} {
+		_, err := InitiativeBranchName(tmpl, sso)
+		if err == nil || !strings.Contains(err.Error(), "git.initiative_branch_template") {
+			t.Errorf("%s: err = %v, want one naming git.initiative_branch_template", name, err)
+		}
+	}
+}

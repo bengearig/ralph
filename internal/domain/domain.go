@@ -47,9 +47,17 @@ type Initiative struct {
 	// one milestone holding one task; a milestone is implicit when its
 	// initiative is.
 	Implicit   bool
+	Git        InitiativeGit
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	ArchivedAt time.Time
+}
+
+// InitiativeGit is the git record of an initiative: its branch and the commit
+// that branch started from.
+type InitiativeGit struct {
+	Branch     string
+	BaseCommit string
 }
 
 // InitiativeSource links an initiative to the issue it was written from.

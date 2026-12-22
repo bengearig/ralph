@@ -383,6 +383,9 @@ func (b *builder) readText(cmd *cobra.Command, name, text, fileName, file string
 
 func initiativePairs(v service.InitiativeView) []keyValue {
 	pairs := []keyValue{{"ID", v.ID}, {"Title", v.Title}, {"Slug", v.Slug}}
+	if v.Branch != "" {
+		pairs = append(pairs, keyValue{"Branch", v.Branch})
+	}
 	if v.ArchivedAt != "" {
 		pairs = append(pairs, keyValue{"Archived", v.ArchivedAt})
 	}

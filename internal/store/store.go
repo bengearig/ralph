@@ -203,8 +203,12 @@ type Store interface {
 	GetInitiative(ctx context.Context, id int64) (domain.Initiative, error)
 	// ListInitiatives returns the filtered initiatives in ascending ID order.
 	ListInitiatives(ctx context.Context, f InitiativeFilter) ([]domain.Initiative, error)
-	// UpdateInitiative writes the slug, title and brief, and sets UpdatedAt.
+	// UpdateInitiative writes the slug, title, brief, parent card and sprint,
+	// and sets UpdatedAt. It never changes the git record.
 	UpdateInitiative(ctx context.Context, i *domain.Initiative) error
+	// SetInitiativeGit records the initiative's git state; a zero record
+	// clears it. UpdatedAt is unchanged.
+	SetInitiativeGit(ctx context.Context, id int64, g domain.InitiativeGit) error
 	// SetInitiativeArchived sets the archive time; a zero time clears it.
 	// UpdatedAt is unchanged.
 	SetInitiativeArchived(ctx context.Context, id int64, at time.Time) error

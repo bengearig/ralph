@@ -38,6 +38,11 @@ git:
   # processor.auto runs one before every command. A milestone keeps the branch
   # it already has.
   branch_template: "ralph/{{.Milestone.Slug}}"
+  # Go text/template for an initiative's branch name, with .Initiative only,
+  # as in branch_template, including the card key and the removal of the
+  # separators an empty key leaves. An initiative keeps the branch it already
+  # has.
+  initiative_branch_template: "ralph/initiative/{{.Initiative.Slug}}"
   # Go text/template for a task's commit message, with .Task (.ID and .Title),
   # plus .Initiative and .Milestone as in branch_template. .Task also has
   # .CardKey, the key of its card or its milestone's (empty without one), and

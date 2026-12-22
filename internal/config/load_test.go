@@ -215,7 +215,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    path: \"\"\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    path: \"\"\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -543,16 +543,16 @@ func TestGitSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", CommitTemplate: "{{.Task.ID}}: {{.Task.Title}}", CommitTrailer: true, Remote: "origin", StaleBase: StaleBaseRefuse}
+	want := GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}: {{.Task.Title}}", CommitTrailer: true, Remote: "origin", StaleBase: StaleBaseRefuse}
 	if l.Config.Git != want {
 		t.Errorf("defaults = %+v, want %+v", l.Config.Git, want)
 	}
 
-	l, err = load("git:\n  branch_template: \"x/{{.Milestone.ID}}\"\n  commit_template: \"{{.Task.Title}}\"\n  commit_trailer: false\n  remote: upstream\n  stale_base: sync\n")
+	l, err = load("git:\n  branch_template: \"x/{{.Milestone.ID}}\"\n  initiative_branch_template: \"i/{{.Initiative.ID}}\"\n  commit_template: \"{{.Task.Title}}\"\n  commit_trailer: false\n  remote: upstream\n  stale_base: sync\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = GitConfig{BranchTemplate: "x/{{.Milestone.ID}}", CommitTemplate: "{{.Task.Title}}", Remote: "upstream", StaleBase: StaleBaseSync}
+	want = GitConfig{BranchTemplate: "x/{{.Milestone.ID}}", InitiativeBranchTemplate: "i/{{.Initiative.ID}}", CommitTemplate: "{{.Task.Title}}", Remote: "upstream", StaleBase: StaleBaseSync}
 	if l.Config.Git != want {
 		t.Errorf("file = %+v, want %+v", l.Config.Git, want)
 	}
@@ -561,7 +561,7 @@ func TestGitSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = GitConfig{BranchTemplate: "env/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}: {{.Task.Title}}", Remote: "fork", StaleBase: StaleBaseSync}
+	want = GitConfig{BranchTemplate: "env/{{.Initiative.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}: {{.Task.Title}}", Remote: "fork", StaleBase: StaleBaseSync}
 	if l.Config.Git != want {
 		t.Errorf("env = %+v, want %+v", l.Config.Git, want)
 	}
@@ -573,6 +573,8 @@ func TestGitSettings(t *testing.T) {
 	bad := []struct{ name, file, key string }{
 		{"blank branch template", "git:\n  branch_template: \"  \"\n", "git.branch_template"},
 		{"unparseable branch template", "git:\n  branch_template: \"{{.Milestone.Slug\"\n", "git.branch_template"},
+		{"blank initiative branch template", "git:\n  initiative_branch_template: \"  \"\n", "git.initiative_branch_template"},
+		{"unparseable initiative branch template", "git:\n  initiative_branch_template: \"{{.Initiative.Slug\"\n", "git.initiative_branch_template"},
 		{"blank commit template", "git:\n  commit_template: \"\"\n", "git.commit_template"},
 		{"unparseable commit template", "git:\n  commit_template: \"{{if}}\"\n", "git.commit_template"},
 		{"remote with a space", "git:\n  remote: \"my remote\"\n", "git.remote"},

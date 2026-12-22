@@ -57,6 +57,32 @@ func (s *Service) RecordMilestoneHead(ctx context.Context, milestoneID int64, he
 	})
 }
 
+// RecordInitiativeGit replaces an initiative's recorded branch and base commit,
+// which are both set or both empty. It neither reindexes nor changes
+// updated_at.
+func (s *Service) RecordInitiativeGit(ctx context.Context, initiativeID int64, g domain.InitiativeGit) error {
+	if err := domain.ValidCommit(g.BaseCommit); err != nil {
+		return err
+	}
+	if (strings.TrimSpace(g.Branch) == "") != (g.BaseCommit == "") {
+		return fmt.Errorf("%w: an initiative's branch and base commit are recorded together", domain.ErrInvalid)
+	}
+	return s.InTx(ctx, func(tx *Service) error {
+		if _, err := tx.ownInitiative(ctx, initiativeID); err != nil {
+			return err
+		}
+		if err := tx.requireWritable(ctx, domain.KindInitiative, initiativeID); err != nil {
+			return err
+		}
+		return tx.store.SetInitiativeGit(ctx, initiativeID, g)
+	})
+}
+
+// ClearInitiativeGit removes an initiative's recorded branch and base commit.
+func (s *Service) ClearInitiativeGit(ctx context.Context, initiativeID int64) error {
+	return s.RecordInitiativeGit(ctx, initiativeID, domain.InitiativeGit{})
+}
+
 // RecordTaskCommit records the commit made for a task; an empty hash clears
 // it. It neither reindexes nor changes updated_at.
 func (s *Service) RecordTaskCommit(ctx context.Context, taskID int64, hash string) error {

@@ -63,6 +63,7 @@ var initiativeCases = []Case{
 				"slug not slug":    func(i *domain.Initiative) { i.Slug = "Not A Slug" },
 				"blank title":      func(i *domain.Initiative) { i.Title = " " },
 				"malformed stable": func(i *domain.Initiative) { i.StableID = "nope" },
+				"bad base commit":  func(i *domain.Initiative) { i.Git.BaseCommit = "abc" },
 			}
 			for name, mutate := range invalid {
 				i := initiativeValue(p.ID)
@@ -180,6 +181,64 @@ var initiativeCases = []Case{
 			wantIDs(t, "any", list(store.ImplicitAny), []int64{hidden.ID, normal.ID})
 			wantIDs(t, "exclude", list(store.ImplicitExclude), []int64{normal.ID})
 			wantIDs(t, "only", list(store.ImplicitOnly), []int64{hidden.ID})
+		},
+	},
+	{
+		Name:   "git-record-round-trips-and-clears",
+		Covers: []string{"SetInitiativeGit", "GetInitiative", "ListInitiatives"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			before := newInitiative(t, st, p.ID)
+			if before.Git != (domain.InitiativeGit{}) {
+				t.Fatalf("default git record = %+v, want empty", before.Git)
+			}
+
+			git := domain.InitiativeGit{Branch: "ralph/initiative/i", BaseCommit: commitHash('a')}
+			noErr(t, "SetInitiativeGit", st.SetInitiativeGit(t.Context(), before.ID, git))
+			got, err := st.GetInitiative(t.Context(), before.ID)
+			noErr(t, "GetInitiative", err)
+			want := before
+			want.Git = git
+			sameValue(t, "initiative", got, want)
+			list := listInitiatives(t, st, store.InitiativeFilter{ProjectID: p.ID})
+			if len(list) != 1 || list[0].Git != git {
+				t.Errorf("listed = %+v", list)
+			}
+
+			noErr(t, "SetInitiativeGit clearing", st.SetInitiativeGit(t.Context(), before.ID, domain.InitiativeGit{}))
+			got, err = st.GetInitiative(t.Context(), before.ID)
+			noErr(t, "GetInitiative cleared", err)
+			sameValue(t, "initiative", got, before)
+		},
+	},
+	{
+		Name:   "create-keeps-the-git-record-and-update-leaves-it",
+		Covers: []string{"CreateInitiative", "GetInitiative", "UpdateInitiative"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			i := initiativeValue(p.ID)
+			i.Git = domain.InitiativeGit{Branch: "ralph/initiative/i", BaseCommit: commitHash('a')}
+			noErr(t, "CreateInitiative", st.CreateInitiative(t.Context(), &i))
+			got, err := st.GetInitiative(t.Context(), i.ID)
+			noErr(t, "GetInitiative", err)
+			sameValue(t, "created initiative", got, i)
+
+			edit := i
+			edit.Title = "Renamed"
+			edit.Git = domain.InitiativeGit{}
+			noErr(t, "UpdateInitiative", st.UpdateInitiative(t.Context(), &edit))
+			got, err = st.GetInitiative(t.Context(), i.ID)
+			noErr(t, "GetInitiative", err)
+			if got.Git != i.Git {
+				t.Errorf("git record after an update = %+v, want %+v", got.Git, i.Git)
+			}
+		},
+	},
+	{
+		Name:   "git-record-on-a-missing-initiative-gives-not-found",
+		Covers: []string{"SetInitiativeGit"},
+		Run: func(t *testing.T, st store.Store) {
+			wantErr(t, "SetInitiativeGit", st.SetInitiativeGit(t.Context(), 987654, domain.InitiativeGit{Branch: "b"}), store.ErrNotFound)
 		},
 	},
 	{

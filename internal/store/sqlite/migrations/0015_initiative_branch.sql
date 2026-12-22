@@ -1,0 +1,2 @@
+ALTER TABLE initiatives ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE initiatives ADD COLUMN base_commit TEXT NOT NULL DEFAULT '';
