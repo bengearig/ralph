@@ -17,6 +17,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/embed/ollama"
+	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
 	"github.com/bengearig/ralph/internal/looplock"
@@ -116,7 +117,11 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
-	st, err := sqlite.Open(ctx, config.StoragePath(projectDir, cfg), rt.StoreOptions...)
+	dbPath := config.StoragePath(projectDir, cfg)
+	if err := fscheck.CheckWith(dbPath, cfg.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
+		return nil, err
+	}
+	st, err := sqlite.Open(ctx, dbPath, rt.StoreOptions...)
 	if err != nil {
 		return nil, err
 	}

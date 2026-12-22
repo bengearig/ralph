@@ -506,7 +506,8 @@ func (c *Config) ProjectName(projectDir string) string {
 
 // StorageConfig locates the database.
 type StorageConfig struct {
-	Path string `koanf:"path" json:"path"`
+	Path            string `koanf:"path" json:"path"`
+	AllowUnsafePath bool   `koanf:"allow_unsafe_path" json:"allow_unsafe_path"`
 }
 
 // StoragePath returns the database file: the default inside the project's
