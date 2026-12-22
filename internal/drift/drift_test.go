@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1358,5 +1359,53 @@ func TestNewInputOneOff(t *testing.T) {
 	}
 	if s := r.Summary(); !strings.Contains(s, v.ID) || regexp.MustCompile(`\b[MI]-\d+\b`).MatchString(s) {
 		t.Errorf("Summary = %q", s)
+	}
+}
+
+// A squash message that lists each commit's message leaves every commit's
+// trailers but the last's outside git's trailer block.
+func TestMergedBySquashListingCommitMessages(t *testing.T) {
+	t.Parallel()
+	for name, format := range map[string]string{
+		"listed":               "Squashed (#1)\n\n* login\n\nRalph-Task: %s\n\n* logout\n\nRalph-Task: %s",
+		"with a closing block": "Squashed (#1)\n\n* login\n\nRalph-Task: %s\nCard: ABC-1\n\n* logout\n\nralph-task: %s\n\n---------\n\nCo-authored-by: X <x@example.com>",
+		"CRLF":                 "Squashed (#1)\r\n\r\n* login\r\n\r\nRalph-Task: %s\r\n\r\n* logout\r\n\r\nRalph-Task: %s",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, "login", "logout")
+			e.do(0, true)
+			e.do(1, true)
+			e.recordHere()
+			gitCmd(t, e.root, "switch", "--quiet", "main")
+			gitCmd(t, e.root, "merge", "--squash", "--quiet", branch)
+			gitCmd(t, e.root, "commit", "--quiet", "--cleanup=verbatim", "-m", fmt.Sprintf(format, taskID(e.tasks[0]), taskID(e.tasks[1])))
+			sq := e.rev("HEAD")
+
+			r := e.check(e.input())
+			wantState(t, r, StateMerged)
+			wantMergedBy(t, r, MergedByTasks)
+			wantTasks(t, r, want{MatchTrailer, sq}, want{MatchTrailer, sq})
+		})
+	}
+}
+
+func TestSquashMentioningTasksNotMerged(t *testing.T) {
+	t.Parallel()
+	for name, format := range map[string]string{
+		"in prose":   "Squashed\n\nThis leaves out\nRalph-Task: %s\n\nand more.",
+		"indented":   "Squashed\n\n    Ralph-Task: %s\n\nand more.",
+		"in subject": "Ralph-Task: %s\n\nSee above.",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, "login")
+			e.do(0, true)
+			e.recordHere()
+			gitCmd(t, e.root, "switch", "--quiet", "main")
+			e.commit("other.txt", "x\n", fmt.Sprintf(format, taskID(e.tasks[0])))
+
+			wantState(t, e.check(e.input()), StateUnchanged)
+		})
 	}
 }

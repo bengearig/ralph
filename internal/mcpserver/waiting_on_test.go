@@ -146,7 +146,7 @@ func TestMilestoneGetWaitingOnAcrossInitiatives(t *testing.T) {
 	}
 	f := raw[0].(map[string]any)
 	if f["id"] != "M-1" || f["reason"] != "is on branch "+branch+" and not yet in main" ||
-		f["fix"] != "open and merge I-1's pull request from "+branch+" into main" {
+		f["fix"] != "ralph pr create --initiative I-1, then merge its pull request into main" {
 		t.Errorf("finding = %v", f)
 	}
 

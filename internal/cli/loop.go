@@ -301,7 +301,7 @@ func (a *app) printComplete(ctx context.Context, id int64, printf func(string, .
 	}
 	msg := fmt.Sprintf("initiative %s is complete: every milestone is merged or cancelled", i.ID)
 	if i.Branch != "" {
-		msg += "; the work is on branch " + i.Branch
+		msg += fmt.Sprintf("; the work is on branch %s; next: %s pr create --initiative %s", i.Branch, names.Binary, i.ID)
 	}
 	return printf("%s\n", msg)
 }

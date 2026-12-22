@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -22,7 +23,7 @@ type SyncOptions struct {
 	// DryRun makes every check, the fetch included, but never moves the branch.
 	DryRun bool
 	// DeleteBranches removes, with git's safe delete, the local branches of the
-	// milestones the sync brought in.
+	// milestones the sync brought in and of the initiatives it retired.
 	DeleteBranches bool
 	// Now is the time recorded for merges; zero means the current time.
 	Now time.Time
@@ -64,6 +65,19 @@ type SyncResult struct {
 	NewlyMerged []MergedMilestone `json:"newly_merged"`
 	// RecordedMerges lists the milestones the sync recorded as merged.
 	RecordedMerges []string `json:"recorded_merges"`
+	// RetiredBranches lists the initiative branches whose record the sync
+	// cleared.
+	RetiredBranches []RetiredBranch `json:"retired_initiative_branches"`
+}
+
+// RetiredBranch is an initiative branch whose work the base branch holds.
+type RetiredBranch struct {
+	Initiative string `json:"initiative"`
+	Branch     string `json:"branch"`
+	// Deleted is set when DeleteBranches removed the local branch; DeleteError
+	// is git's message when it refused.
+	Deleted     bool   `json:"deleted"`
+	DeleteError string `json:"delete_error,omitempty"`
 }
 
 // MergedMilestone is a milestone a sync merged into the base branch.
@@ -104,10 +118,12 @@ func primaryBase(ctx context.Context, svc *service.Service) (string, error) {
 // Sync fetches the base branch from git.remote and fast-forwards the local
 // base branch to it. It never pushes, merges, rewrites, or switches branches,
 // and deletes only when opts.DeleteBranches is set: the local branches of the
-// milestones it brought in, with git's safe delete.
+// milestones it brought in and of the initiatives it retired, with git's safe
+// delete. It clears the record of each initiative branch that is retirable,
+// first recording as merged the commit-less milestones Retirable hands back.
 func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
 	remote := cfg.Git.Remote
-	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}}
+	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}, RetiredBranches: []RetiredBranch{}}
 
 	branch, err := primaryBase(ctx, svc)
 	if err != nil {
@@ -147,7 +163,10 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 	case git.BaseBehind:
 		if opts.DryRun {
 			res.To = st.Remote
-			return res, res.reportMerged(ctx, svc, cfg, projectDir)
+			if err := res.reportMerged(ctx, svc, cfg, projectDir); err != nil {
+				return res, err
+			}
+			break
 		}
 		if err := repo.FastForwardBranch(ctx, remote, branch); err != nil {
 			return res, fmt.Errorf("%w: could not fast-forward %s: %s", errs.ErrNeedsHuman, branch, gitMessage(err))
@@ -167,6 +186,7 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 	if st.State == git.BaseCurrent && !opts.DryRun {
 		res.recordMerges(ctx, svc, cfg, projectDir, st.Local, opts)
 	}
+	res.retireBranches(ctx, svc, cfg, projectDir, repo, opts)
 	return res, nil
 }
 
@@ -197,17 +217,85 @@ func (r *SyncResult) deleteBranches(ctx context.Context, repo git.Repo) {
 		if !m.BranchExists {
 			continue
 		}
-		if m.Branch == r.BaseBranch {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("kept branch %s: it is the base branch", m.Branch))
-			continue
-		}
-		if err := repo.DeleteBranch(ctx, m.Branch); err != nil {
-			m.DeleteError = gitMessage(err)
-			r.Warnings = append(r.Warnings, fmt.Sprintf("kept branch %s: %s", m.Branch, m.DeleteError))
-			continue
-		}
-		m.BranchDeleted = true
+		m.BranchDeleted, m.DeleteError = r.deleteBranch(ctx, repo, m.Branch)
 	}
+}
+
+// deleteBranch removes a local branch with git's safe delete and warns when it
+// is kept; refusal is git's message.
+func (r *SyncResult) deleteBranch(ctx context.Context, repo git.Repo, branch string) (deleted bool, refusal string) {
+	if branch == r.BaseBranch {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("kept branch %s: it is the base branch", branch))
+		return false, ""
+	}
+	if err := repo.DeleteBranch(ctx, branch); err != nil {
+		refusal = gitMessage(err)
+		r.Warnings = append(r.Warnings, fmt.Sprintf("kept branch %s: %s", branch, refusal))
+		return false, refusal
+	}
+	return true, ""
+}
+
+// retireBranches clears the record of every initiative branch retirable
+// against r.To. Like recordMerges it never fails the sync; a branch whose
+// commit-less milestones cannot be recorded is kept for a later one.
+func (r *SyncResult) retireBranches(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, opts SyncOptions) {
+	initiatives, err := svc.ListInitiatives(ctx, service.ListOptions{})
+	if err != nil {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("could not retire initiative branches: %v", err))
+		return
+	}
+	for _, i := range initiatives {
+		if err := r.retireBranch(ctx, svc, cfg, projectDir, repo, i.ID, opts); err != nil {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("could not retire the initiative branch of %s: %v", i.ID, err))
+		}
+	}
+}
+
+func (r *SyncResult) retireBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, initiative string, opts SyncOptions) error {
+	id, err := domain.ParseID(domain.KindInitiative, initiative)
+	if err != nil {
+		return err
+	}
+	record, err := initiativeGit(ctx, svc, id)
+	if err != nil || record.Branch == "" {
+		return err
+	}
+	exists, err := repo.BranchExists(ctx, record.Branch)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("initiative branch %s of %s does not exist locally, so its record is kept; restore it, or run: %s initiative drop-branch %s",
+			record.Branch, initiative, names.Binary, initiative))
+		return nil
+	}
+	ok, commitless, err := Retirable(ctx, svc, cfg, projectDir, id, r.To)
+	if err != nil || !ok {
+		return err
+	}
+	retired := RetiredBranch{Initiative: initiative, Branch: record.Branch}
+	if !opts.DryRun {
+		recordMerged, now := opts.recorder(svc)
+		for _, mid := range commitless {
+			ref := domain.FormatID(domain.KindMilestone, mid)
+			done, err := recordMerged(ctx, mid, now)
+			if err != nil {
+				return fmt.Errorf("could not record %s as merged: %w", ref, err)
+			}
+			if done {
+				r.RecordedMerges = append(r.RecordedMerges, ref)
+			}
+		}
+		if err := svc.ClearInitiativeGit(ctx, id); err != nil {
+			return err
+		}
+		if opts.DeleteBranches {
+			retired.Deleted, retired.DeleteError = r.deleteBranch(ctx, repo, record.Branch)
+		}
+	}
+	r.RetiredBranches = append(r.RetiredBranches, retired)
+	return nil
 }
 
 // NewlyMerged lists the DONE milestones, in initiatives that are not archived,

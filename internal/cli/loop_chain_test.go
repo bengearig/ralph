@@ -122,8 +122,8 @@ func TestLoopMergeCompletes(t *testing.T) {
 	mustContain(t, out, "created initiative branch "+chainBranch+" from main\n",
 		"running M-1\n", "M-1: completed", "merged M-1 into "+chainBranch+": ",
 		"running M-2\n", "M-2: completed", "merged M-2 into "+chainBranch+": ",
-		"initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch "+chainBranch+"\n")
-	if strings.Contains(out, "pr create") || strings.Contains(out, "review it") {
+		"initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch "+chainBranch+"; next: ralph pr create --initiative I-1\n")
+	if strings.Contains(out, "pr create --milestone") || strings.Contains(out, "review it") {
 		t.Errorf("out = %s", out)
 	}
 	e.assertSessions(2)
@@ -149,7 +149,7 @@ func TestLoopMergeCompletes(t *testing.T) {
 	}
 
 	out, err = e.chain()
-	if err != nil || out != "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch "+chainBranch+"\n" {
+	if err != nil || out != "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch "+chainBranch+"; next: ralph pr create --initiative I-1\n" {
 		t.Errorf("rerun: err = %v, out = %q", err, out)
 	}
 	e.assertSessions(2)

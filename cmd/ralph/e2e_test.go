@@ -342,7 +342,7 @@ func TestLoopInitiativeMergeEndToEnd(t *testing.T) {
 		t.Errorf("document = %+v", doc)
 	}
 	done := p.ralph(0, "loop", "--initiative", "I-1", "--merge")
-	want := "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch " + branch + "\n"
+	want := "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch " + branch + "; next: ralph pr create --initiative I-1\n"
 	if done != want {
 		t.Errorf("rerun = %q, want %q", done, want)
 	}

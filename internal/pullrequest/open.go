@@ -23,9 +23,12 @@ const (
 	OutcomeOpened  = "opened"
 	OutcomeAdopted = "adopted"
 	OutcomeExists  = "exists"
+	// OutcomeUpdated is an initiative's recorded pull request that gained
+	// commits or milestones.
+	OutcomeUpdated = "updated"
 )
 
-// Deps is what Open works with.
+// Deps is what Open and OpenInitiative work with.
 type Deps struct {
 	Service    *service.Service
 	Config     *config.Config

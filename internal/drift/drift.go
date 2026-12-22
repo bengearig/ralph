@@ -35,6 +35,9 @@ const (
 const (
 	MergedByAncestry = "ancestry"
 	MergedByTasks    = "tasks"
+	// MergedByRecord is a milestone without commits, merged on the word of its
+	// merged_at.
+	MergedByRecord = "record"
 )
 
 // Match is the matcher that found a DONE task's work on the branch.
@@ -61,7 +64,7 @@ type Input struct {
 	// A milestone merged into it counts as merged, unless BaseRef is set.
 	RepositoryBase string
 	// EmptyDoneMerged counts a DONE milestone with no commits of its own as
-	// merged once the base ref contains its branch.
+	// merged once the base ref contains its branch or it is recorded as merged.
 	EmptyDoneMerged bool
 	// Remote is the git remote whose remote-tracking refs stand in for
 	// missing local branches; it is required.
@@ -124,7 +127,7 @@ type Report struct {
 	// BranchExists reports whether the local branch exists.
 	BranchExists bool  `json:"branch_exists"`
 	State        State `json:"state"`
-	// MergedBy is, for merged, ancestry or tasks.
+	// MergedBy is, for merged, one of the MergedBy constants.
 	MergedBy string `json:"merged_by,omitempty"`
 	// RemoteBranchExists reports, for branch_missing, whether
 	// <remote>/<branch> exists.
@@ -166,6 +169,9 @@ func (r Report) Summary() string {
 		s := fmt.Sprintf("%s branch %s is already merged into %s", r.Milestone, r.Branch, shortRef(r.BaseRef))
 		if r.MergedBy == MergedByTasks {
 			s += " (squash or rebase merge)"
+		}
+		if r.MergedBy == MergedByRecord {
+			s += " (recorded as merged)"
 		}
 		if !r.BranchExists {
 			s += " (branch deleted)"
@@ -279,6 +285,10 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 		return Report{}, err
 	}
 
+	// No commit can show a milestone without any in a base, so its record does.
+	recordedMerge := in.EmptyDoneMerged && m.Status == domain.MilestoneDone && m.MergedAt != "" &&
+		r.Recorded.HeadCommit != "" && r.Recorded.HeadCommit == r.Recorded.BaseCommit
+
 	exists, err := in.Repo.BranchExists(ctx, r.Branch)
 	if err != nil {
 		return Report{}, err
@@ -309,9 +319,10 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 			return r, nil
 		}
 		r.State = StateBranchMissing
-		for _, t := range tasks {
-			r.Tasks = append(r.Tasks, TaskFinding{ID: t.ID, Title: t.Title, RecordedCommit: t.Commit, Match: MatchMissing})
+		if recordedMerge {
+			r.State, r.MergedBy = StateMerged, MergedByRecord
 		}
+		r.listMissing(tasks)
 		return r, nil
 	}
 	if r.Tip, err = in.Repo.RevParse(ctx, "refs/heads/"+r.Branch); err != nil {
@@ -336,6 +347,11 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 			r.State, r.MergedBy, r.Tasks = StateMerged, MergedByTasks, found
 			return r, nil
 		}
+		if recordedMerge && r.Tip == r.Recorded.HeadCommit {
+			r.State, r.MergedBy = StateMerged, MergedByRecord
+			r.listMissing(tasks)
+			return r, nil
+		}
 	}
 	switch r.State {
 	case StateAhead:
@@ -351,6 +367,13 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 		return Report{}, err
 	}
 	return r, nil
+}
+
+// listMissing lists tasks as held by no commit.
+func (r *Report) listMissing(tasks []service.TaskView) {
+	for _, t := range tasks {
+		r.Tasks = append(r.Tasks, TaskFinding{ID: t.ID, Title: t.Title, RecordedCommit: t.Commit, Match: MatchMissing})
+	}
 }
 
 func remoteRef(remote, branch string) string { return "refs/remotes/" + remote + "/" + branch }

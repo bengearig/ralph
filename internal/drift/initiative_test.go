@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 )
@@ -123,6 +124,61 @@ func TestEmptyDoneMilestoneWithCommitsOutsideBaseIsNotMerged(t *testing.T) {
 	in.EmptyDoneMerged = true
 
 	wantState(t, e.check(in), StateAhead)
+}
+
+func TestEmptyDoneMilestoneRecordedMerged(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		unrecorded, flagOff, deleted, moved bool
+
+		state State
+	}{
+		"at the head":           {state: StateMerged},
+		"branch missing":        {deleted: true, state: StateMerged},
+		"moved past the head":   {moved: true, state: StateAhead},
+		"no merged_at":          {unrecorded: true, state: StateUnchanged},
+		"no merged_at, missing": {unrecorded: true, deleted: true, state: StateBranchMissing},
+		"flag off":              {flagOff: true, state: StateUnchanged},
+	} {
+		for _, onInitiative := range []bool{false, true} {
+			t.Run(name+map[bool]string{true: ", initiative"}[onInitiative], func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t, "login")
+				// A head no base holds, as after a squash merge.
+				head := e.commit("earlier.txt", "x\n", "earlier")
+				e.done(0)
+				e.record(domain.MilestoneGit{Branch: branch, BaseCommit: head, HeadCommit: head})
+				if !tc.unrecorded {
+					if _, err := e.svc.RecordMilestoneMerged(context.Background(), e.mID, time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				in := e.input()
+				if onInitiative {
+					in = e.initiativeInput()
+				}
+				in.EmptyDoneMerged = !tc.flagOff
+				if tc.moved {
+					e.commit("later.txt", "y\n", "later")
+				}
+				if tc.deleted {
+					gitCmd(t, e.root, "switch", "--quiet", "main")
+					gitCmd(t, e.root, "branch", "--quiet", "-D", branch)
+				}
+
+				r := e.check(in)
+				wantState(t, r, tc.state)
+				if tc.state != StateMerged {
+					return
+				}
+				wantMergedBy(t, r, MergedByRecord)
+				wantTasks(t, r, want{match: MatchMissing})
+				if !strings.HasSuffix(r.Summary(), map[bool]string{false: "(recorded as merged)", true: "(recorded as merged) (branch deleted)"}[tc.deleted]) {
+					t.Errorf("summary = %q", r.Summary())
+				}
+			})
+		}
+	}
 }
 
 func TestMissingInitiativeBranch(t *testing.T) {

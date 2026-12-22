@@ -20,36 +20,16 @@ const maxDirtyListed = 5
 func Readiness(ctx context.Context, repo git.Repo, lockPath string, cfg *config.Config, m service.MilestoneView, tasks []service.TaskView, branch string) ([]string, error) {
 	reasons := []string{}
 
-	holder, held, err := looplock.Probe(lockPath)
-	if err != nil {
-		return nil, err
-	}
-	if held {
-		who := "a loop"
-		if holder.PID != 0 {
-			who = fmt.Sprintf("a loop (pid %d, milestone %s)", holder.PID, holder.Milestone)
-		}
-		reasons = append(reasons, who+holder.In()+" is running in this project; its last commit may not have landed yet")
-	}
-
-	if branch != "" {
-		current, err := repo.CurrentBranch(ctx)
+	for _, check := range []func() (string, error){
+		func() (string, error) { return lockReason(lockPath) },
+		func() (string, error) { return dirtyReason(ctx, repo, branch) },
+	} {
+		reason, err := check()
 		if err != nil {
 			return nil, err
 		}
-		if current == branch {
-			dirty, err := repo.Dirty(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if len(dirty) > 0 {
-				list, more := dirty, ""
-				if len(list) > maxDirtyListed {
-					more = fmt.Sprintf(" and %d more", len(list)-maxDirtyListed)
-					list = list[:maxDirtyListed]
-				}
-				reasons = append(reasons, fmt.Sprintf("branch %s has uncommitted changes (%s%s)", branch, strings.Join(list, ", "), more))
-			}
+		if reason != "" {
+			reasons = append(reasons, reason)
 		}
 	}
 
@@ -70,6 +50,40 @@ func Readiness(ctx context.Context, repo git.Repo, lockPath string, cfg *config.
 		reasons = append(reasons, fmt.Sprintf("%s is %s, not DONE", m.ID, m.Status))
 	}
 	return reasons, nil
+}
+
+// lockReason is empty when no loop holds the lock.
+func lockReason(lockPath string) (string, error) {
+	holder, held, err := looplock.Probe(lockPath)
+	if err != nil || !held {
+		return "", err
+	}
+	who := "a loop"
+	if holder.PID != 0 {
+		who = fmt.Sprintf("a loop (pid %d, milestone %s)", holder.PID, holder.Milestone)
+	}
+	return who + holder.In() + " is running in this project; its last commit may not have landed yet", nil
+}
+
+// dirtyReason is empty unless branch is checked out with uncommitted changes.
+func dirtyReason(ctx context.Context, repo git.Repo, branch string) (string, error) {
+	if branch == "" {
+		return "", nil
+	}
+	current, err := repo.CurrentBranch(ctx)
+	if err != nil || current != branch {
+		return "", err
+	}
+	dirty, err := repo.Dirty(ctx)
+	if err != nil || len(dirty) == 0 {
+		return "", err
+	}
+	list, more := dirty, ""
+	if len(list) > maxDirtyListed {
+		more = fmt.Sprintf(" and %d more", len(list)-maxDirtyListed)
+		list = list[:maxDirtyListed]
+	}
+	return fmt.Sprintf("branch %s has uncommitted changes (%s%s)", branch, strings.Join(list, ", "), more), nil
 }
 
 func pluralTasks(n int) string {

@@ -357,9 +357,16 @@ repository's base branch again. The git branch is kept.
 
 Without --force, the branch is dropped only when it holds no work that the local
 base branch lacks: it has not moved from where it started, the base branch
-contains it, or every finished milestone that added to it is merged into the
-base branch, squash and rebase merges included. It takes no action while a loop
-is running.
+contains it, or every finished milestone that added commits to it is merged into
+the base branch, squash and rebase merges included. It is also refused while a
+milestone not recorded as merged has a pull request (%[1]s pr unlink
+--initiative clears it). It takes no action while a loop is running.
+
+A finished milestone without commits of its own (with loop.commit_per_task on)
+leaves nothing a squash or rebase merge could show. When the branch holds such
+milestones and the base branch has the work of the others, they are recorded as
+merged before the branch is dropped, with --force too. A failure to do so keeps
+the branch, or with --force is only a warning.
 
 The milestones left unmerged are listed. Their branches build on one another, so
 a pull request for one of them includes earlier commits.
@@ -405,6 +412,11 @@ func (a *app) dropInitiativeBranch(ctx context.Context, id int64, force bool) er
 	}
 	if _, err := fmt.Fprintf(a.rt.Out, "dropped initiative branch %s of %s; %s\n", res.Branch, res.Initiative, kept); err != nil {
 		return err
+	}
+	if len(res.RecordedMerged) > 0 {
+		if _, err := fmt.Fprintf(a.rt.Out, "recorded merged: %s\n", strings.Join(res.RecordedMerged, ", ")); err != nil {
+			return err
+		}
 	}
 	if len(res.Unmerged) == 0 {
 		return nil

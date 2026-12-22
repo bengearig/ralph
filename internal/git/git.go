@@ -286,6 +286,30 @@ func (r Repo) Log(ctx context.Context, rangeSpec string, trailerKeys ...string) 
 	return commits, nil
 }
 
+// CommitMessage is a commit's full message.
+type CommitMessage struct {
+	Hash string
+	Text string
+}
+
+// Messages lists the messages of the commits in rangeSpec, newest first.
+func (r Repo) Messages(ctx context.Context, rangeSpec string) ([]CommitMessage, error) {
+	out, err := r.runRaw(ctx, "log", "-z", "--no-show-signature", "--no-color", "--format=%H%x00%B", rangeSpec, "--")
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Split(out, "\x00")
+	fields = fields[:len(fields)-1]
+	if len(fields)%2 != 0 {
+		return nil, fmt.Errorf("git log %s: unexpected output: %d fields for 2 per commit", rangeSpec, len(fields))
+	}
+	messages := make([]CommitMessage, 0, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		messages = append(messages, CommitMessage{Hash: fields[i], Text: fields[i+1]})
+	}
+	return messages, nil
+}
+
 // PatchID returns the stable patch-id of the commit hash's change, or "" when
 // its diff is empty, as for merges and empty commits.
 func (r Repo) PatchID(ctx context.Context, hash string) (string, error) {

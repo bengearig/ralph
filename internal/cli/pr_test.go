@@ -106,11 +106,17 @@ func newPREnv(t *testing.T) *prEnv {
 	if out, err := e.loop("--milestone", "M-1"); err != nil {
 		t.Fatalf("loop: %v\n%s", err, out)
 	}
-	e.fake = &fakePRProvider{created: pr.PullRequest{Namespace: "acme", Repository: "widgets", Number: 7, URL: "provider-url"}}
-	name := strings.TrimPrefix(e.rt.Environ[0], "RALPH_PROJECT__NAME=")
-	prFakes.Store(name, e.fake)
-	t.Cleanup(func() { prFakes.Delete(name) })
+	e.fake = e.fakeProvider()
 	return e
+}
+
+// fakeProvider gives the environment's commands a fake pull request provider.
+func (e *loopEnv) fakeProvider() *fakePRProvider {
+	f := &fakePRProvider{created: pr.PullRequest{Namespace: "acme", Repository: "widgets", Number: 7, URL: "provider-url"}}
+	name := strings.TrimPrefix(e.rt.Environ[0], "RALPH_PROJECT__NAME=")
+	prFakes.Store(name, f)
+	e.t.Cleanup(func() { prFakes.Delete(name) })
+	return f
 }
 
 func (e *prEnv) create(args ...string) (string, error) {

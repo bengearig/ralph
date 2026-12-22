@@ -37,7 +37,7 @@ Statuses follow the decision 'Parity audit conventions' (D-54): planned (a miles
 | `cli:initiative update --parent-card` | only-poc | --parent-card string |  | planned | M-24 |
 | `cli:initiative update --sprint` | only-poc | --sprint string |  | planned | M-24 |
 | `cli:initiative watch` | only-poc | Watch an initiative and its progress live. |  | renamed | D-55 |
-| `cli:loop --merge` | only-poc | --merge bool |  | renamed | D-51 |
+| `cli:loop --merge` | changed | --merge bool | --merge bool | renamed | D-106 |
 | `cli:loop exit-codes` | changed | Exit codes: 0 when the milestone is done, 3 when tasks need a person (BLOCKED, PROPOSED, or the iteration limit), 1 on errors. An interrupted run leaves its task IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts to .ralph/runs/. | Exit codes: 0 when the milestone is done, 3 when a person is needed (BLOCKED or PROPOSED tasks, the iteration limit, an unmerged dependency or a stale base), 1 on errors, 130 when interrupted. An interrupted run leaves its task IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts to .ralph-next/runs/. | added | |
 | `cli:migrate` | only-new |  | Migrate a plan from another version | added | |
 | `cli:migrate poc` | only-new |  | Copy the proof of concept's plan into this project, keeping its display IDs, statuses, times, notes, | added | |
@@ -76,7 +76,7 @@ Statuses follow the decision 'Parity audit conventions' (D-54): planned (a miles
 
 - `cards`: the events initiative moved Jira card sync to its milestones (D-35, D-39); `cards` itself is covered by M-23 and card sync, reconcile, store identifier, parent card and sprint by M-24.
 - `watch` commands became `--watch` flags on the show, list and status commands (D-55); the new `show` commands also take `--interval` and `--until-done`, with their own exit codes, which the proof of concept lacks.
-- `loop --merge`: the new loop stops and asks for `milestone merge` instead (D-51).
+- `loop --merge`: the new build has it, but merges into an initiative branch rather than the base branch (D-106).
 - `loop exit-codes`: the new build states a superset of the proof of concept's codes (an unmerged dependency or a stale base also exit 3, and 130 on interrupt).
 - `create` and `next` arguments: the new build takes the title, milestone and initiative positionally where the proof of concept took `--title`, `--milestone` and `--initiative` flags, and `doc create`/`doc update` take `--body-file` where the proof of concept took `--file`. These are deliberate (D-59).
 - `pr create args`, `pr unlink args` and `init --ralph-command type` differ only in usage or help text; the flags themselves match.

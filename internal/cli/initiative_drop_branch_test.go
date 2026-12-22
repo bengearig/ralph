@@ -11,6 +11,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/looplock"
+	"github.com/bengearig/ralph/internal/service"
 )
 
 const (
@@ -63,8 +64,10 @@ func TestInitiativeDropBranchWithoutBranch(t *testing.T) {
 	if res["initiative"] != "I-1" || res["branch"] != "" || res["dropped"] != false {
 		t.Errorf("JSON = %s", out)
 	}
-	if u, ok := res["unmerged"].([]any); !ok || len(u) != 0 {
-		t.Errorf("unmerged = %v, want an empty array", res["unmerged"])
+	for _, key := range []string{"unmerged", "recorded_merged"} {
+		if u, ok := res[key].([]any); !ok || len(u) != 0 {
+			t.Errorf("%s = %v, want an empty array", key, res[key])
+		}
 	}
 }
 
@@ -99,6 +102,7 @@ func TestInitiativeDropBranchRefusesThenForces(t *testing.T) {
 		Branch     string   `json:"branch"`
 		Dropped    bool     `json:"dropped"`
 		Unmerged   []string `json:"unmerged"`
+		Recorded   []string `json:"recorded_merged"`
 	}
 	dec := json.NewDecoder(strings.NewReader(out))
 	dec.DisallowUnknownFields()
@@ -141,6 +145,51 @@ func TestInitiativeDropBranchAfterBaseHasTheWork(t *testing.T) {
 			e.assertDropped(true)
 		})
 	}
+}
+
+// addCommitless adds M-2, DONE with no commits of its own on a branch at the
+// initiative branch's tip.
+func (e *loopEnv) addCommitless() {
+	e.t.Helper()
+	ctx, svc := e.t.Context(), e.service()
+	m, err := svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: 1, Title: "Empty"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	mid, err := domain.ParseID(domain.KindMilestone, m.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	tv, err := svc.CreateTask(ctx, service.TaskInput{MilestoneID: mid, Title: "Nothing", Description: "d", AcceptanceCriteria: "c"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	tid, err := domain.ParseID(domain.KindTask, tv.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, s := range []domain.Status{domain.StatusTodo, domain.StatusInProgress, domain.StatusDone} {
+		if _, err := svc.SetTaskStatus(ctx, tid, s, "r"); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	tip := e.git("rev-parse", dropBranch)
+	e.git("branch", "ralph/empty", tip)
+	if err := svc.RecordMilestoneGit(ctx, mid, domain.MilestoneGit{Branch: "ralph/empty", BaseCommit: tip, HeadCommit: tip}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestInitiativeDropBranchRecordsCommitless(t *testing.T) {
+	t.Parallel()
+	e := newDropEnv(t)
+	e.addCommitless()
+	e.git("merge", "--quiet", "--squash", dropBranch)
+	e.git("commit", "--quiet", "-m", "squash\n\nRalph-Task: T-1")
+	if out := e.mustRun("initiative", "drop-branch", "I-1"); out != droppedLine+"recorded merged: M-2\n" {
+		t.Errorf("output = %q", out)
+	}
+	e.assertDropped(true)
 }
 
 func TestInitiativeDropBranchMissingBranch(t *testing.T) {

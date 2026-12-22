@@ -35,8 +35,8 @@ Do the following, using the `ralph` MCP tools:
    the instructions, `decision` for choices made. Write an `architecture` document (project-wide or for the
    initiative) only for the high-level structure that the milestone split depends on.
 7. Draw up an outline:
-   - ordered milestones, each with a one-line description. Each milestone becomes one branch and one pull request, so
-     each must be independently reviewable and leave the codebase working;
+   - ordered milestones, each with a one-line description. Each milestone becomes one branch and, by default,
+     one pull request, so each must be independently reviewable and leave the codebase working;
    - under each milestone, its **unplanned tasks**: an imperative title and, optionally, a one-sentence summary;
    - for each milestone, the milestones it **depends on**: those whose code must be merged into the base branch before
      it can start, in this initiative or another. Record them with `depends_on` (on `milestone_create`, or later on
