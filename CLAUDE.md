@@ -7,7 +7,7 @@ request → **H**uman review. The plan lives in ralph's store, reached through t
 
 - **Initiatives** (`I-n`) hold received instructions verbatim as their brief.
 - **Documents** (`D-n`) hold architecture, design, decisions, and references, project-wide or per initiative.
-- **Milestones** (`M-n`) are ordered groups of tasks; each becomes one branch and one pull request.
+- **Milestones** (`M-n`) are ordered groups of tasks; each becomes one branch and, by default, one pull request.
 - `/ralph:receive` plans at a high level: the initiative, its milestones, and their unplanned tasks (`PROPOSED`, a
   title and maybe a summary). `/ralph:articulate` works out each task's details with the user and promotes it.
 - When a milestone needs another milestone's code merged first, in this initiative or another, record it with
@@ -27,5 +27,7 @@ request → **H**uman review. The plan lives in ralph's store, reached through t
 
 Slash commands: `/ralph:receive`, `/ralph:articulate`, `/ralph:status`, `/ralph:search`, `/ralph:import`, `/ralph:reconcile`. The loop
 runs outside this session via `ralph loop --milestone <ID>` or `ralph loop --initiative <ID>`; a person merges a
-finished milestone with `ralph milestone merge`.
+finished milestone with `ralph milestone merge`. For one pull request for a whole initiative instead,
+`ralph loop --initiative <ID> --merge` runs and merges its milestones into an initiative branch, and
+`ralph pr create --initiative <ID>` opens it.
 <!-- ralph:end -->

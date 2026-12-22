@@ -13,9 +13,11 @@ Milestone: {{args}}
 
 1. If no milestone ID was given above, call `status` and ask the user which milestone to reconcile, and wait.
 2. Gather the facts with read-only tools, which work inside or outside plan mode: `milestone_get` for the milestone
-   and its tasks, `milestone_drift` for the drift report, and `task_get` for any task whose details you need to judge its findings.
+   and its tasks, `initiative_get` for its initiative (a `branch` there is the initiative's own branch, which its
+   milestones build on and merge into), `milestone_drift` for the drift report, and `task_get` for any task whose details
+   you need to judge its findings.
 3. If the report's `state` is `unchanged`, say that the branch is exactly as recorded and nothing needs reconciling,
-   suggest `{{binary}} pr create --milestone <ID>`, and stop. Change nothing.
+   suggest the next step as in step 8, and stop. Change nothing.
 4. Otherwise explain the drift in plain language, starting with the `state`:
    - `ahead`: commits were added on top of the recorded head (`extra_commits`). Recorded work is intact, but nothing
      accounts for the extra commits yet.
@@ -26,10 +28,11 @@ Milestone: {{args}}
      report rebuilds what it can, and `proposed_base` is the base that accepting would record.
    - `branch_missing`: the recorded branch does not exist locally. Say whether `origin/<branch>` exists
      (`remote_branch_exists`). Ask whether the branch was renamed, and if so, ask the user for its new name.
-   - `merged`: the branch is already merged into the base branch, so there is nothing to open a pull request for. The
+   - `merged`: the branch is already merged into the ref it was compared with (`base_ref`: the initiative's branch or
+     the repository's base branch), so the milestone needs no merge or pull request of its own. The
      branch may already be deleted (`branch_exists` is false), which is fine. `merged_by` says how it was found:
-     `ancestry` means the milestone's head is in the base branch's history; `tasks` means each task's work was found
-     in the base branch (a squash or rebase merge), and the task findings point at those base-branch commits;
+     `ancestry` means the milestone's head is in that ref's history; `tasks` means each task's work was found
+     there (a squash or rebase merge), and the task findings point at those commits;
      `record` means the milestone has no commits of its own and is recorded as merged.
 
    Then go through each entry in `tasks` and say where that `DONE` task's work is now, by its `match`:
@@ -68,8 +71,16 @@ Milestone: {{args}}
    `reason`, `accept`), and nothing else. If it returns an error, nothing was changed: explain the error, revise the
    proposal, and get approval again as in step 6. Otherwise summarize the `after` report: its state and each task's
    finding.
-8. Suggest the next step: `{{binary}} pr create --milestone <ID>` if the `after` state is `unchanged`, or
-   `{{binary}} loop --milestone <ID>` if tasks were reopened. If the milestone is still not clean, explain what remains.
+8. Suggest the next step, going by the drift report (the `after` one if you reconciled):
+   - tasks were reopened: `{{binary}} loop --milestone <ID>`;
+   - `unchanged`, and the initiative has no branch: `{{binary}} pr create --milestone <ID>`;
+   - `unchanged`, and the initiative has a branch: `{{binary}} milestone merge <ID>` (`pr create --milestone` is refused
+     there);
+   - `merged` into the initiative's branch: once every milestone is merged,
+     `{{binary}} pr create --initiative <initiative ID>`;
+   - `merged` into the repository's base branch: nothing is left to do for this milestone.
+
+   If the milestone is still not clean, explain what remains.
 
 Nothing is applied without the user's approval. Never change anything without it, never edit tasks beyond reopening them through
 `milestone_reconcile`, and never run git commands to "fix" the branch.

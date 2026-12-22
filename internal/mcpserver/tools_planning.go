@@ -346,7 +346,7 @@ func (t *tools) registerPlanning(s *mcp.Server) error {
 			"Refused while a loop is running on one of its milestones."}, t.initiativeUnarchive)
 
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_create", Annotations: write("Create milestone"),
-		Description: "Add a milestone to an initiative. Each milestone becomes one branch and one pull request, so keep it independently reviewable. depends_on lists milestones (M-n, possibly in other initiatives) that must finish first; cycles are refused."}, t.milestoneCreate)
+		Description: "Add a milestone to an initiative. Each milestone becomes one branch and, by default, one pull request, so keep it independently reviewable. depends_on lists milestones (M-n, possibly in other initiatives) that must finish first; cycles are refused."}, t.milestoneCreate)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_list", Annotations: readOnly("List milestones"),
 		Description: "List milestones with derived status and task counts, optionally for one initiative. Milestones of archived initiatives are hidden unless include_archived is set."}, t.milestoneList)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_get", Annotations: readOnly("Get milestone"),

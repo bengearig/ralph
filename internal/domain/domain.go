@@ -106,7 +106,7 @@ func (p PullRequestRecord) IsZero() bool {
 	return p == PullRequestRecord{}
 }
 
-// Milestone is an ordered group of tasks that becomes one branch and one pull request.
+// Milestone is an ordered group of tasks that becomes one branch and, by default, one pull request.
 type Milestone struct {
 	ID           int64
 	StableID     string

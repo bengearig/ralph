@@ -191,6 +191,18 @@ ralph sync
 
 `ralph sync` fast-forwards your local `main` and records the milestones it finds merged.
 
+### Review a whole initiative at once
+
+An initiative with several milestones can be run and reviewed as one change:
+
+```sh
+ralph loop --initiative I-1 --merge
+ralph pr create --initiative I-1
+```
+
+The first command runs the milestones and merges each into a branch for the initiative. The second opens one pull request
+from that branch, and needs the settings above. See [initiative branches](concepts.md#initiative-branches).
+
 ## Next
 
 [Concepts](concepts.md) explains the pieces you have just used.

@@ -38,8 +38,9 @@ written down once carries into later work.
 
 ## Milestones
 
-A milestone is an ordered group of tasks that becomes one branch and one pull request. Make each one something you can
-review on its own and that leaves the project working.
+A milestone is an ordered group of tasks that becomes one branch and, by default, one pull request. Make each one
+something you can review on its own and that leaves the project working. To review a whole initiative as one pull
+request instead, use an [initiative branch](#initiative-branches).
 
 You do not set a milestone's status: it follows from its tasks.
 
@@ -123,9 +124,73 @@ different number in another clone.
 
 A milestone can depend on others, in the same initiative or another, when it needs their code. Until those are merged
 into the base branch, the loop and `ralph pr create` refuse to run it. The order of milestones alone does not make one
-depend on another.
+depend on another. Within an initiative that has a [branch](#initiative-branches), being merged into that branch is
+enough; milestones of other initiatives still wait for the base branch.
 
 Record a dependency when you plan, by telling the agent, or later with `ralph milestone update` and `--depends-on`.
+
+## Initiative branches
+
+An initiative branch collects the milestones of one initiative, so they are reviewed as a single pull request. Create it
+by running the loop with `--merge`, in a shell:
+
+```sh
+ralph loop --initiative <ID> --merge
+```
+
+ralph creates the branch from your local base branch (usually `main`), then runs each ready milestone, merges it into the
+branch and goes on to the next, until the initiative is complete or something needs you. Deal with what it reports and run
+it again. Add `--dry-run` to see the next step first. Your checkout stays on the branch you started on, and nothing is
+pushed. ralph names the branch from the `git.initiative_branch_template` setting.
+
+It will not create the branch while a milestone belongs to a repository other than the primary one, or records a pull
+request that is not merged into the base branch. `ralph pr unlink --milestone <ID>` forgets such a record.
+
+While the initiative has its branch:
+
+- its milestone branches start from it, and `ralph milestone merge` merges into it;
+- `ralph pr create --milestone` is refused for its milestones;
+- a milestone merged into it is not yet merged as far as the rest of the plan is concerned. That waits until the work
+  reaches the base branch, and so does anything that follows from a merge, such as closing an issue;
+- the record of the branch stays in your clone, and is not shared with [the plan files](#where-the-plan-is-stored).
+
+### Open the pull request
+
+```sh
+ralph pr create --initiative <ID>
+```
+
+ralph pushes the initiative branch and opens one pull request into the base branch, using the same
+[settings](quick-start.md#open-a-pull-request) as a milestone's. It refuses while a milestone is unfinished; `--force`
+opens a draft without it. After merging further milestones, run the command again to push them to the same pull request.
+`ralph pr unlink --initiative <ID>` forgets the pull request, so that a new one can be opened.
+
+After the pull request is merged, run `ralph sync`. It records the milestones as merged and retires the initiative
+branch, keeping the git branch unless you pass `--delete-branches`. Without a hosting service, merge the initiative
+branch into the base branch with git, then run `ralph sync`.
+
+### When the base branch moves
+
+Before starting a milestone, the loop brings the initiative branch up to date. If the branch has no commits of its own,
+ralph fast-forwards it. If both have new commits, the loop stops, and `--force` does not skip this: ralph never creates a
+merge commit, so merge the base branch in yourself, then run the loop again:
+
+```sh
+git switch <initiative branch>
+git merge <base branch>
+```
+
+### Drop the branch
+
+```sh
+ralph initiative drop-branch <ID>
+```
+
+The initiative works from the base branch again, and the git branch is kept. ralph refuses while the branch holds work
+the local base branch lacks, or a pull request is still recorded; `--force` drops it anyway. It also refuses while a loop
+is running, which `--force` does not change. The milestones it lists as
+unmerged build on one another, so a pull request for one of them includes earlier commits. To start an initiative branch
+again, first delete or rename a kept git branch that has commits the base branch lacks.
 
 ## Where the plan is stored
 
