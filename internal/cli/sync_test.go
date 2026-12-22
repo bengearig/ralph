@@ -84,7 +84,7 @@ func TestSyncCommandAheadAndJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
-	if len(raw) != 12 {
+	if len(raw) != 13 {
 		t.Errorf("keys = %v", raw)
 	}
 	for k, want := range map[string]any{"remote": "origin", "base_branch": "main", "state": "ahead", "behind": 0.0, "ahead": 1.0, "from": tip, "to": tip, "dry_run": false, "synced": false} {
@@ -94,6 +94,9 @@ func TestSyncCommandAheadAndJSON(t *testing.T) {
 	}
 	if nm, ok := raw["newly_merged"].([]any); !ok || len(nm) != 0 {
 		t.Errorf("newly_merged = %#v, want []", raw["newly_merged"])
+	}
+	if r, ok := raw["retired_initiative_branches"].([]any); !ok || len(r) != 0 {
+		t.Errorf("retired_initiative_branches = %#v, want []", raw["retired_initiative_branches"])
 	}
 	if w, ok := raw["warnings"].([]any); !ok || len(w) != 1 {
 		t.Errorf("warnings = %v", raw["warnings"])
@@ -130,7 +133,7 @@ func TestSyncCommandHelp(t *testing.T) {
 	t.Parallel()
 	e := newPlanEnv(t)
 	help := e.mustRun("sync", "--help")
-	for _, want := range []string{"--dry-run", "--delete-branches", "Exit codes: 0 when synced or already current, 3 when it needs a person"} {
+	for _, want := range []string{"--dry-run", "--delete-branches", "Sync also retires initiative branches", "Exit codes: 0 when synced or already current, 3 when it needs a person"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}
@@ -297,4 +300,46 @@ func TestSyncRecordsOneOffMerge(t *testing.T) {
 		e.noHiddenIDs("JSON output", e.out.String())
 		e.noHiddenIDs("error stream", e.errOut.String())
 	})
+}
+
+func TestSyncRetiresInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	const branch = "ralph/initiative/sso"
+	e.git("branch", branch, e.branch)
+	g := domain.InitiativeGit{Branch: branch, BaseCommit: e.git("rev-parse", "main")}
+	if err := e.service().RecordInitiativeGit(context.Background(), 1, g); err != nil {
+		t.Fatal(err)
+	}
+	e.git("merge", "--quiet", "--ff-only", branch)
+	e.git("push", "--quiet", "origin", "main")
+	upToDate := "main is already up to date with origin/main\n"
+
+	out := e.mustRun("sync", "--dry-run", "--delete-branches")
+	if want := upToDate + "would retire initiative branch " + branch + " of I-1\n  would delete branch " + branch + "\n"; out != want {
+		t.Errorf("dry run = %q, want %q", out, want)
+	}
+	out = e.mustRun("sync", "--dry-run")
+	if want := upToDate + "would retire initiative branch " + branch + " of I-1\n"; out != want {
+		t.Errorf("dry run = %q, want %q", out, want)
+	}
+	out = e.mustRun("sync", "--delete-branches")
+	if want := upToDate + "recorded merged: M-1\nretired initiative branch " + branch + " of I-1\n  deleted branch " + branch + "\n"; out != want {
+		t.Errorf("sync = %q, want %q", out, want)
+	}
+
+	e.git("branch", branch, "main~0")
+	g.BaseCommit = e.git("rev-parse", "main~1")
+	if err := e.service().RecordInitiativeGit(context.Background(), 1, g); err != nil {
+		t.Fatal(err)
+	}
+	out = e.mustRun("sync", "--json")
+	for _, want := range []string{`"initiative": "I-1"`, `"branch": "` + branch + `"`, `"deleted": false`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("json lacks %s: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "delete_error") {
+		t.Errorf("json: %s", out)
+	}
 }
