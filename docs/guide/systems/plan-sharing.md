@@ -1,6 +1,6 @@
 ---
 title: Sharing a plan between clones
-order: 4
+order: 6
 ---
 
 # Sharing a plan between clones
