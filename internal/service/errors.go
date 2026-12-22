@@ -10,6 +10,10 @@ var (
 	// ErrNeedsForce marks a delete refused because it would remove more than
 	// the target alone; the message says what force would remove.
 	ErrNeedsForce = errors.New("needs force")
+
+	// ErrOutsideLoop marks a create refused because a loop session asked for
+	// work outside what it is looping; the message says what to do instead.
+	ErrOutsideLoop = errors.New("not allowed in a loop session")
 )
 
 type archivedError struct{ msg string }

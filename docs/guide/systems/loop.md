@@ -77,6 +77,26 @@ cause, commit the changes on the milestone's branch yourself, then
 When the run ends, ralph switches back to the branch you started on. If there are uncommitted changes, it leaves you
 where they are and says so.
 
+## What a session may create
+
+Work that a session discovers stays with what you asked it to run:
+
+| Run | The agent may |
+|---|---|
+| A milestone | Add a `PROPOSED` task to that milestone, or block its task when it cannot finish without the work. |
+| A [one-off task](planning.md#one-off-tasks) | Block the task when it cannot finish without the work, or else add a note to it. |
+
+ralph enforces this for its MCP tools and its commands alike. In a session it refuses to create initiatives,
+milestones and one-off tasks, to [convert a one-off](planning.md#convert-a-one-off), to receive an issue, and to create
+or import a task anywhere but the milestone being run. Documents, notes, task edits and status changes are allowed.
+
+The loop marks each session with the `RALPH_LOOP_SESSION` environment variable, which limits only the database the loop
+is running on. So a session can still try ralph out in a temporary repository, and your own shell and Claude Code
+sessions are not limited.
+
+A `PROPOSED` task added this way keeps the milestone from being `DONE`. The run then ends needing you:
+[articulate](planning.md#make-a-plan) the task, or cancel it.
+
 ## Stalls and blocked tasks
 
 A session counts as a failure when the agent hands the task back as `TODO`, or when it ends without setting a status,

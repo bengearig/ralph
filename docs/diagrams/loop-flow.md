@@ -69,6 +69,24 @@ flowchart TD
     finish["Return to the starting branch, release the lock, and report"]
 ```
 
+## What a session may create
+
+The loop sets `RALPH_LOOP_SESSION` on each session's harness process, naming the store, the looped milestone and whether it is a one-off. The `ralph mcp` server and CLI commands that the session starts inherit it, and the service limits what they create in that store only. Other stores, such as one in a temporary repository, and processes outside a session are not limited.
+
+```mermaid
+flowchart TD
+    create(["A session asks ralph to create something"]) --> same{"Session marker names this store?"}
+    same -- no --> allow["Create it"]
+    same -- yes --> what{"What is it?"}
+    what -- "document or note" --> allow
+    what -- "task in the looped milestone" --> oneoff{"One-off loop?"}
+    oneoff -- no --> allow
+    oneoff -- yes --> deny
+    what -- "one-off task, task in another milestone, milestone or initiative" --> deny["Refuse, storing nothing, and say what to do instead"]
+```
+
+Converting a one-off into an initiative is refused too. Task updates and status changes are not limited.
+
 ## An initiative
 
 `ralph loop --initiative` runs one milestone per invocation. With `--merge` it carries on until the initiative is complete or something stops it. Nothing is pushed.

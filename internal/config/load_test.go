@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/spf13/pflag"
+
+	"github.com/bengearig/ralph/internal/names"
 )
 
 func writeFile(t *testing.T, dir, name, body string) string {
@@ -85,6 +87,24 @@ func TestLoadPrecedence(t *testing.T) {
 		if got := layerNames(l); strings.Join(got, ",") != strings.Join(s.want, ",") {
 			t.Errorf("%s: layers = %v, want %v", s.name, got, s.want)
 		}
+	}
+}
+
+func TestLoadIgnoresLoopSessionMarker(t *testing.T) {
+	t.Parallel()
+	l, err := Load(Sources{Environ: []string{names.LoopSessionEnv + "=milestone:M-1@/tmp/ralph.db"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := Load(Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(l.Config, plain.Config) {
+		t.Errorf("config = %+v, want the defaults", l.Config)
+	}
+	if env := l.Layers[len(l.Layers)-1]; env.Name != "environment" || env.Present {
+		t.Errorf("layer = %+v, want an environment layer that contributed nothing", env)
 	}
 }
 

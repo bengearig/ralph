@@ -89,6 +89,9 @@ func (s *Service) recordSource(ctx context.Context, typ event.Type, src domain.I
 // that already sources another initiative is accepted. A blank title is an
 // error wrapping domain.ErrInvalid.
 func (s *Service) CreateInitiativeFromIssue(ctx context.Context, issue issuetracker.Issue) (InitiativeView, error) {
+	if err := s.refuseInLoop("an initiative"); err != nil {
+		return InitiativeView{}, err
+	}
 	if err := domain.RequireText("title", issue.Title); err != nil {
 		return InitiativeView{}, err
 	}
@@ -125,6 +128,9 @@ func (s *Service) CreateInitiativeFromIssue(ctx context.Context, issue issuetrac
 // source. An issue that already sources another one-off or initiative is
 // accepted. A blank title is an error wrapping domain.ErrInvalid.
 func (s *Service) CreateOneOffFromIssue(ctx context.Context, issue issuetracker.Issue) (TaskView, error) {
+	if err := s.refuseInLoop("a one-off task"); err != nil {
+		return TaskView{}, err
+	}
 	if err := domain.RequireText("title", issue.Title); err != nil {
 		return TaskView{}, err
 	}

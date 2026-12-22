@@ -48,4 +48,12 @@ Iteration {{.Iteration}} of at most {{.MaxIterations}}.
 5. Do not commit; ralph commits the work after you mark the task DONE.
 {{- end}}
 
-If you discover additional work, create it with `task_create` (it starts PROPOSED) instead of doing it now.
+{{if .OneOff -}}
+If you discover additional work, do not do it now. There is no milestone to add it to: if this task cannot be finished
+without it, mark this task BLOCKED with that reason; otherwise record it with `task_add_note` on {{.Task.ID}} and mention
+it in your final reply. Create no tasks, milestones or initiatives.
+{{- else -}}
+If you discover additional work, create it with `task_create` in {{.Milestone.ID}} (it starts PROPOSED), whether or not it
+is related to this task, and do not do it now. If this task cannot be finished without it, mark this task BLOCKED with
+that reason. Never create one-off tasks, milestones or initiatives, or tasks in another milestone.
+{{- end}}

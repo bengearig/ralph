@@ -53,6 +53,9 @@ func cleanSprint(v string) (string, error) {
 // CreateInitiative creates an initiative in the service's project. It returns
 // an error wrapping domain.ErrInvalid when the title is blank.
 func (s *Service) CreateInitiative(ctx context.Context, in InitiativeInput) (InitiativeView, error) {
+	if err := s.refuseInLoop("an initiative"); err != nil {
+		return InitiativeView{}, err
+	}
 	if err := domain.RequireText("title", in.Title); err != nil {
 		return InitiativeView{}, err
 	}

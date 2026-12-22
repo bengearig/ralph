@@ -320,10 +320,12 @@ func (r Runner) runSession(ctx context.Context, ws executor.Workspace, plan Plan
 		}
 	}
 
+	marker := SessionMarker(config.StoreIdentity(r.ProjectDir, r.Config), plan.MilestoneID, plan.OneOff)
 	res, err := ws.RunSession(ctx, executor.Session{
 		Step:       config.StepLoop,
 		Model:      plan.Model,
 		Prompt:     prompt,
+		Env:        []string{names.LoopSessionEnv + "=" + marker},
 		Transcript: transcript,
 		OnEvent:    f.event,
 	})

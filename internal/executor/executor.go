@@ -16,6 +16,8 @@ type Session struct {
 	Step   config.Step
 	Model  string
 	Prompt string
+	// Env holds "NAME=value" entries added to the harness's environment.
+	Env []string
 	// Transcript receives the harness's raw output; nil discards it.
 	Transcript io.Writer
 	// OnEvent receives progress as it happens; nil ignores it.

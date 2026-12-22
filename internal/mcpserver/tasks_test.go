@@ -82,6 +82,51 @@ func taskIDs(ts []service.TaskView) []string {
 	return ids(ts, func(v service.TaskView) string { return v.ID })
 }
 
+func TestTaskToolsInALoopSession(t *testing.T) {
+	t.Parallel()
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "ralph.db"), sqlite.WithoutSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	p, err := store.EnsureImplicitProject(t.Context(), st, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := service.New(st, service.Options{ProjectID: p.Project.ID, LoopScope: &service.LoopScope{MilestoneID: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := service.New(st, service.Options{ProjectID: p.Project.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedMilestone(t, plain)
+	if _, err := plain.CreateMilestone(t.Context(), service.MilestoneInput{InitiativeID: 1, Title: "Looped"}); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, svc, "dev", Options{})
+
+	for name, args := range map[string]map[string]any{
+		"task_quick":        {"title": "New"},
+		"task_create":       {"milestone_id": "M-1", "title": "New"},
+		"task_import":       {"milestone_id": "M-1", "title": "New", "status": "PROPOSED", "reason": "found"},
+		"milestone_create":  {"initiative_id": "I-1", "title": "New"},
+		"initiative_create": {"title": "New"},
+		"task_convert":      {"id": "T-1"},
+	} {
+		res := callTool(t, cs, name, args)
+		if !res.IsError {
+			t.Errorf("%s succeeded, want a refusal", name)
+			continue
+		}
+		if text := errText(res); !strings.Contains(text, "task_create") || !strings.Contains(text, "M-2") {
+			t.Errorf("%s: %q does not say to use task_create in M-2", name, text)
+		}
+	}
+	decodeTool[service.TaskView](t, callTool(t, cs, "task_create", map[string]any{"milestone_id": "M-2", "title": "Found"}))
+}
+
 func TestTaskToolsListed(t *testing.T) {
 	t.Parallel()
 	cs := connect(t, newTestService(t), "dev", Options{})

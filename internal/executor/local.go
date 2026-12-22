@@ -44,6 +44,7 @@ func (w *localWorkspace) RunSession(ctx context.Context, s Session) (harness.Res
 		Model:      s.Model,
 		Prompt:     s.Prompt,
 		WorkDir:    w.projectDir,
+		Env:        s.Env,
 		Transcript: s.Transcript,
 		OnEvent:    s.OnEvent,
 	})

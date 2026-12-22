@@ -28,6 +28,7 @@ type Service struct {
 	storeID        string
 	takenStoreIDs  func() (map[string]bool, error)
 	newStoreID     func() (string, error)
+	loopScope      *LoopScope
 	// implicitOK lets the own* checks see implicit initiatives and their
 	// milestones; see WithImplicit.
 	implicitOK bool
@@ -70,6 +71,9 @@ type Options struct {
 	TakenStoreIDs func() (map[string]bool, error)
 	// GenerateStoreID replaces store.GenerateStoreID when set.
 	GenerateStoreID func() (string, error)
+	// LoopScope limits what may be created; nil, outside a loop's agent
+	// session, limits nothing.
+	LoopScope *LoopScope
 }
 
 // New returns a Service for opts.ProjectID. It returns an error wrapping
@@ -104,6 +108,7 @@ func New(st store.Store, opts Options) (*Service, error) {
 		storeID:        opts.StoreID,
 		takenStoreIDs:  opts.TakenStoreIDs,
 		newStoreID:     opts.GenerateStoreID,
+		loopScope:      opts.LoopScope,
 	}, nil
 }
 

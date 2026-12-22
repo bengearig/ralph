@@ -21,6 +21,9 @@ type ConvertedOneOff struct {
 // task, an error wrapping domain.ErrInvalid when the task is not a one-off,
 // and ErrArchived when its initiative is archived. Nothing else changes.
 func (s *Service) ConvertOneOff(ctx context.Context, taskID int64) (ConvertedOneOff, error) {
+	if err := s.refuseInLoop("an initiative from a one-off task"); err != nil {
+		return ConvertedOneOff{}, err
+	}
 	var out ConvertedOneOff
 	err := s.WithImplicit().InTx(ctx, func(tx *Service) error {
 		t, m, i, err := tx.ownTask(ctx, taskID)

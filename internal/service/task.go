@@ -38,6 +38,9 @@ type TaskFilter struct {
 // milestone's initiative is archived and an error wrapping domain.ErrInvalid
 // for a blank title or a negative position.
 func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error) {
+	if err := s.refuseTaskInLoop(in.MilestoneID); err != nil {
+		return TaskView{}, err
+	}
 	if err := domain.RequireText("title", in.Title); err != nil {
 		return TaskView{}, err
 	}
@@ -128,6 +131,9 @@ type OneOffInput struct {
 // hold it, in one transaction. It returns an error wrapping domain.ErrInvalid
 // for a blank title or for exactly one of description and acceptance criteria.
 func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, error) {
+	if err := s.refuseInLoop("a one-off task"); err != nil {
+		return TaskView{}, err
+	}
 	if err := domain.RequireText("title", in.Title); err != nil {
 		return TaskView{}, err
 	}

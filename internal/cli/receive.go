@@ -59,6 +59,9 @@ func (a *app) issueTracker() (issuetracker.Tracker, error) {
 }
 
 func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bool) error {
+	if err := a.svc.CheckReceive(asTask); err != nil {
+		return err
+	}
 	tracker, err := a.issueTracker()
 	if err != nil {
 		return err

@@ -112,6 +112,29 @@ printf '%s' '{"type":"result","subtype":"success","is_error":false,"result":"all
 	}
 }
 
+func TestRunEnvironment(t *testing.T) { // allow-serial: sets a process environment variable
+	t.Setenv(names.LoopSessionEnv, "outer")
+	for _, c := range []struct {
+		name string
+		env  []string
+		want string
+	}{
+		{"inherited", nil, "outer"},
+		{"replaced", []string{names.LoopSessionEnv + "=inner"}, "inner"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bin, dir := fakeClaude(t, `printf '%s\n%s' "$`+names.LoopSessionEnv+`" "$PATH" > "$(dirname "$0")/env.txt"`)
+			if _, err := New(config.ClaudeCodeConfig{Binary: bin}).Run(context.Background(), harness.Request{WorkDir: t.TempDir(), Env: c.env}); err != nil {
+				t.Fatal(err)
+			}
+			got, path, _ := strings.Cut(readFile(t, filepath.Join(dir, "env.txt")), "\n")
+			if got != c.want || path != os.Getenv("PATH") {
+				t.Errorf("marker = %q, PATH = %q; want %q and the process's PATH", got, path, c.want)
+			}
+		})
+	}
+}
+
 func TestRunErrorResultAndExitCode(t *testing.T) {
 	t.Parallel()
 

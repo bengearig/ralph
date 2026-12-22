@@ -8,6 +8,9 @@ const (
 	GlobalDir  = "ralph"
 	// StoreIDFile is in ProjectDir, named so the database's ignore rule covers it.
 	StoreIDFile = "ralph.db.store_id"
+	// LoopSessionEnv marks a loop's harness session and everything it starts.
+	// It has no double underscore, so it cannot override a nested setting.
+	LoopSessionEnv = "RALPH_LOOP_SESSION"
 )
 
 const (
