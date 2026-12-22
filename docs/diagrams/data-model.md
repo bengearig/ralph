@@ -9,13 +9,14 @@ erDiagram
     %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
     %% An implicit initiative holds exactly one milestone, which holds exactly one task, and a milestone is implicit when its initiative is.
     %% A one-off task's source link belongs to its implicit initiative.
-    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links, and the branch and commit records of initiatives, milestones and tasks.
+    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables outside the hosted identity ones, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links, and the branch and commit records of initiatives, milestones and tasks.
     PROJECT {
         int id PK
         string stable_id UK
         string slug UK
         string name
         int organization_id FK "future: null until organizations exist"
+        datetime archived_at
         datetime created_at
         datetime updated_at
     }
@@ -196,6 +197,7 @@ erDiagram
         string resource_kind
         string resource_id
         string payload "json"
+        int actor_id FK "principal who made the change; null for local changes"
         datetime created_at
     }
     WEBHOOK_SUBSCRIPTION {
@@ -221,28 +223,32 @@ erDiagram
     %% Hosted
     PRINCIPAL {
         int id PK
-        string name
+        string name UK
         string kind "api_key first, user later"
+        boolean is_admin "server administrator"
         int user_account_id FK "future: null for API-key principals"
         datetime created_at
-        datetime disabled_at
+        datetime disabled_at "null while enabled"
     }
     API_KEY {
         int id PK
         int principal_id FK
         string name
-        string key_prefix "shown to identify the key"
+        string key_prefix UK "shown to identify the key"
         string key_hash "the key itself is never stored"
         datetime created_at
-        datetime last_used_at
-        datetime expires_at
+        int created_by FK "principal; null when made by the server CLI"
+        datetime expires_at "null for none"
         datetime revoked_at
+        int revoked_by FK "principal"
+        datetime last_used_at
     }
     PROJECT_ACCESS {
         int principal_id PK, FK
         int project_id PK, FK
-        string role
+        string role "read or write"
         datetime created_at
+        int created_by FK "principal"
     }
 
     %% Future: users and organizations
@@ -295,6 +301,7 @@ erDiagram
     WEBHOOK_SUBSCRIPTION ||--o{ WEBHOOK_DELIVERY : "receives"
     PRINCIPAL ||--o{ API_KEY : "authenticates with"
     PRINCIPAL ||--o{ PROJECT_ACCESS : "holds"
+    PRINCIPAL |o--o{ EVENT : "is the actor of"
     ORGANIZATION |o--o{ PROJECT : "future: owns"
     USER_ACCOUNT |o--o{ PRINCIPAL : "future: acts as"
     ORGANIZATION ||--o{ ORGANIZATION_MEMBER : "future: has"
@@ -306,7 +313,7 @@ erDiagram
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
 - Search: CHUNK.
 - Integrations: CARD, INITIATIVE_SOURCE, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
-- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS.
+- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
