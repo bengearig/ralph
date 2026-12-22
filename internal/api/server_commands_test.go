@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -21,19 +22,7 @@ func TestServerCommandsApplyToTheNextRequest(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	db := filepath.Join(dir, "server.db")
-	run := func(args ...string) string {
-		t.Helper()
-		var out, errOut bytes.Buffer
-		rt := cli.Runtime{
-			In: strings.NewReader(""), Out: &out, Err: &errOut, WorkDir: dir,
-			ConfigDir:    func() (string, error) { return dir, nil },
-			StoreOptions: []sqlite.Option{sqlite.WithoutSync()},
-		}
-		if err := cli.Execute(t.Context(), rt, append([]string{"server", "--db", db}, args...)); err != nil {
-			t.Fatalf("server %v: %v\n%s", args, err, &errOut)
-		}
-		return out.String()
-	}
+	run := serverCommands(t, dir, db)
 	createKey := func() identity.NewKey {
 		t.Helper()
 		var k identity.NewKey
@@ -89,4 +78,26 @@ func TestServerCommandsApplyToTheNextRequest(t *testing.T) {
 
 	run("grant", "remove", "alice", "alpha", "--yes")
 	want("grant removed", http.MethodGet, other, http.StatusNotFound)
+}
+
+// testRuntime is a runtime that reads nothing outside dir.
+func testRuntime(dir string, out, errOut io.Writer) cli.Runtime {
+	return cli.Runtime{
+		In: strings.NewReader(""), Out: out, Err: errOut, WorkDir: dir,
+		ConfigDir:    func() (string, error) { return dir, nil },
+		StoreOptions: []sqlite.Option{sqlite.WithoutSync()},
+	}
+}
+
+// serverCommands runs "ralph server" commands on db and returns their output.
+func serverCommands(t *testing.T, dir, db string) func(args ...string) string {
+	return func(args ...string) string {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		rt := testRuntime(dir, &out, &errOut)
+		if err := cli.Execute(t.Context(), rt, append([]string{"server", "--db", db}, args...)); err != nil {
+			t.Fatalf("server %v: %v\n%s", args, err, &errOut)
+		}
+		return out.String()
+	}
 }

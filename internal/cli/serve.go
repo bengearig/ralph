@@ -83,7 +83,11 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 	log := newLogger(b.rt.Err, cfg.Log)
 	announce(log, ln.Addr().String(), dbPath, exposed)
 
-	handler := api.New(api.Options{
+	newHandler := b.rt.NewAPIHandler
+	if newHandler == nil {
+		newHandler = api.New
+	}
+	handler := newHandler(api.Options{
 		Logger:       log,
 		MaxBodyBytes: cfg.Server.MaxBodyBytes,
 		Healthy:      storeHealth(st),

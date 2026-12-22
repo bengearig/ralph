@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/fscheck"
@@ -47,6 +48,8 @@ type Runtime struct {
 	StoreOptions []sqlite.Option
 	// DetectFileSystem replaces the detection of the database's file system; production leaves it nil.
 	DetectFileSystem fscheck.Detector
+	// NewAPIHandler builds the handler serve runs; nil means api.New, as in production.
+	NewAPIHandler func(api.Options) http.Handler
 }
 
 type builder struct {

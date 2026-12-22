@@ -43,7 +43,6 @@ func newAccessFixture(t *testing.T, wrap func(store.IdentityStore) store.Identit
 		}
 		_, _ = fmt.Fprintf(w, "%d %s %s", project.ID, project.Slug, role)
 	}
-	f.server.handleProject(http.MethodGet, "", domain.RoleRead, nil, false, h)
 	f.server.handleProject(http.MethodGet, "/things/{id}", domain.RoleRead, queryParams{"one": single}, false, h)
 	f.server.handleProject(http.MethodPost, "/things", domain.RoleWrite, nil, false, h)
 	return f
@@ -122,7 +121,9 @@ func TestProjectAccess(t *testing.T) {
 	f.grant(reader, beta, domain.RoleWrite)
 
 	f.wantAccess(f.read("alpha", asReader), alpha, domain.RoleRead)
-	f.wantAccess(f.request(http.MethodGet, "/v1/projects/alpha", asReader), alpha, domain.RoleRead)
+	if w := f.request(http.MethodGet, "/v1/projects/alpha", asReader); w.Code != http.StatusOK || w.Body.String() != `{"slug":"alpha","name":"alpha"}` {
+		t.Errorf("project: %d %s", w.Code, w.Body)
+	}
 	f.wantAccess(f.read("alpha", asWriter), alpha, domain.RoleWrite)
 	f.wantAccess(f.write("alpha", asWriter), alpha, domain.RoleWrite)
 	f.wantAccess(f.write("beta", asReader), beta, domain.RoleWrite)
@@ -288,11 +289,7 @@ func TestStoreFailureWhileAuthorizing(t *testing.T) {
 
 func TestNoProjectStore(t *testing.T) {
 	t.Parallel()
-	s := newServer(testOptions(io.Discard))
-	s.handleProject(http.MethodGet, "", domain.RoleRead, nil, false, func(http.ResponseWriter, *http.Request) {
-		t.Error("the handler ran")
-	})
-	w := serve(t, s.handler(), http.MethodGet, "/v1/projects/alpha", "", "")
+	w := serve(t, New(testOptions(io.Discard)), http.MethodGet, "/v1/projects/alpha", "", "")
 	wantError(t, w, http.StatusInternalServerError, codeInternal)
 }
 
@@ -306,7 +303,7 @@ func TestProjectRouteNeedsAnAccess(t *testing.T) {
 					t.Errorf("registered a route requiring %q", access)
 				}
 			}()
-			newServer(testOptions(io.Discard)).handleProject(http.MethodGet, "", access, nil, false, nil)
+			newServer(testOptions(io.Discard)).handleProject(http.MethodGet, "/things", access, nil, false, nil)
 		})
 	}
 }

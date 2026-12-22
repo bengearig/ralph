@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -73,6 +74,7 @@ func newServer(opts Options) *server {
 		s.now = time.Now
 	}
 	s.mux.HandleFunc(healthRoute, s.health)
+	s.handleProject(http.MethodGet, "", domain.RoleRead, nil, false, s.getProject)
 	return s
 }
 
