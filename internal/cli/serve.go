@@ -1,0 +1,157 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/bengearig/ralph/internal/api"
+	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/fscheck"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlite"
+)
+
+func (b *builder) serveCommand() *cobra.Command {
+	var allowNonLoopback bool
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Serve the HTTP API",
+		Long: `Serves the HTTP API from a database until interrupted.
+
+It needs no project: it reads no project config file, and --project-dir has no
+effect. Settings come from the user config file, --config, ` + config.EnvPrefix + `* environment
+variables and flags.
+
+The database is set by --db or storage.path and has no default. A relative path
+is taken from the working directory. It is created or migrated as needed.
+
+The server listens on server.listen. An address that is not loopback is refused
+without --allow-non-loopback; TLS must then be provided by a reverse proxy.
+
+On SIGINT or SIGTERM it stops accepting requests, gives those in flight up to
+server.shutdown_timeout to finish and exits 0. If any had to be cut off, it
+exits 1.`,
+		Example:     "  " + names.Binary + " serve --db /var/lib/" + names.Binary + "/server.db",
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{annotationSkipAuto: "true"},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return b.serve(cmd.Context(), cmd.Flags(), allowNonLoopback)
+		},
+	}
+	f := cmd.Flags()
+	f.String("db", "", "database file (overrides storage.path)")
+	f.String("listen", "", "host:port to listen on (overrides server.listen)")
+	f.BoolVar(&allowNonLoopback, "allow-non-loopback", false, "allow listening on an address that is not loopback")
+	return cmd
+}
+
+// serve runs the API server until ctx is cancelled.
+func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopback bool) (err error) {
+	loaded, err := loadLayers(b.rt, "", flags)
+	if err != nil {
+		return err
+	}
+	cfg := loaded.Config
+	exposed, err := checkListenAddress(cfg.Server.Listen, allowNonLoopback)
+	if err != nil {
+		return err
+	}
+	if cfg.Storage.Path == "" {
+		return errors.New("no database path: set --db or storage.path")
+	}
+	dbPath, err := filepath.Abs(config.StoragePath(b.rt.WorkDir, cfg))
+	if err != nil {
+		return err
+	}
+	if err := fscheck.CheckWith(dbPath, cfg.Storage.AllowUnsafePath, b.rt.DetectFileSystem); err != nil {
+		return err
+	}
+	st, err := sqlite.Open(ctx, dbPath, b.rt.StoreOptions...)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, st.Close()) }()
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Server.Listen)
+	if err != nil {
+		return err
+	}
+	log := newLogger(b.rt.Err, cfg.Log)
+	announce(log, ln.Addr().String(), dbPath, exposed)
+
+	handler := api.New(api.Options{Logger: log, MaxBodyBytes: cfg.Server.MaxBodyBytes, Healthy: storeHealth(st)})
+	if b.wrapHandler != nil {
+		handler = b.wrapHandler(handler)
+	}
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: cfg.Server.ReadHeaderTimeout,
+		ReadTimeout:       cfg.Server.ReadTimeout,
+		WriteTimeout:      cfg.Server.WriteTimeout,
+		IdleTimeout:       cfg.Server.IdleTimeout,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	return serveUntilDone(ctx, srv, ln, cfg.Server.ShutdownTimeout)
+}
+
+// checkListenAddress applies the address rule; exposed reports an allowed address that is not loopback.
+func checkListenAddress(listen string, allowNonLoopback bool) (exposed bool, err error) {
+	switch err := api.CheckLoopback(listen); {
+	case err == nil:
+		return false, nil
+	case allowNonLoopback:
+		return true, nil
+	default:
+		return false, err
+	}
+}
+
+func announce(log *slog.Logger, address, dbPath string, exposed bool) {
+	log.Info("listening", "address", address, "database", dbPath)
+	if exposed {
+		log.Warn("listening on a non-loopback address; TLS must be provided by a reverse proxy", "address", address)
+	}
+}
+
+// storeHealth reads one metadata value, whose absence still proves the store answers.
+func storeHealth(st store.Store) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if _, err := st.GetMeta(ctx, store.StoreIDMetaKey); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return nil
+	}
+}
+
+// serveUntilDone serves ln until ctx is cancelled, then gives requests in flight up to grace to finish.
+func serveUntilDone(ctx context.Context, srv *http.Server, ln net.Listener, grace time.Duration) error {
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	select {
+	case err := <-served:
+		return errors.Join(err, srv.Close())
+	case <-ctx.Done():
+	}
+	graceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
+	defer cancel()
+	err := srv.Shutdown(graceCtx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("requests still running after server.shutdown_timeout (%s) were cut off: %w", grace, err)
+	}
+	if err != nil {
+		err = errors.Join(err, srv.Close())
+	}
+	if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+		err = errors.Join(err, serveErr)
+	}
+	return err
+}

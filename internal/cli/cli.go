@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -71,6 +72,8 @@ type builder struct {
 	lookupHarness harnessLookup
 	// chainOverview replaces loop.Overview in loop --merge; nil means the default.
 	chainOverview chainOverviewFunc
+	// wrapHandler wraps the handler serve runs; nil leaves it as it is.
+	wrapHandler func(http.Handler) http.Handler
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
@@ -101,7 +104,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(),
 	)
 	a.root = root
 	return a
@@ -140,12 +143,17 @@ func (a *builder) load() (*config.Loaded, error) {
 
 // loadConfig merges every configuration layer for projectDir.
 func loadConfig(rt Runtime, projectDir string, flags *pflag.FlagSet) (*config.Loaded, error) {
+	return loadLayers(rt, config.ProjectPath(projectDir), flags)
+}
+
+// loadLayers merges the configuration layers; an empty projectFile leaves the project's out.
+func loadLayers(rt Runtime, projectFile string, flags *pflag.FlagSet) (*config.Loaded, error) {
 	extra, err := flags.GetString("config")
 	if err != nil {
 		return nil, err
 	}
 	src := config.Sources{
-		ProjectFile: config.ProjectPath(projectDir),
+		ProjectFile: projectFile,
 		ExtraFile:   extra,
 		Environ:     rt.Environ,
 		Flags:       flags,

@@ -1,0 +1,44 @@
+---
+title: ralph serve
+order: 19
+---
+
+<!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
+
+# ralph serve
+
+The [global flags](README.md#global-flags) apply here too.
+
+Serve the HTTP API
+
+```text
+ralph serve [flags]
+```
+
+Serves the HTTP API from a database until interrupted.
+
+It needs no project: it reads no project config file, and --project-dir has no
+effect. Settings come from the user config file, --config, RALPH\_\* environment
+variables and flags.
+
+The database is set by --db or storage.path and has no default. A relative path
+is taken from the working directory. It is created or migrated as needed.
+
+The server listens on server.listen. An address that is not loopback is refused
+without --allow-non-loopback; TLS must then be provided by a reverse proxy.
+
+On SIGINT or SIGTERM it stops accepting requests, gives those in flight up to
+server.shutdown_timeout to finish and exits 0. If any had to be cut off, it
+exits 1.
+
+Examples:
+
+```sh
+ralph serve --db /var/lib/ralph/server.db
+```
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--allow-non-loopback` |  | bool | `false` | allow listening on an address that is not loopback |
+| `--db` |  | string |  | database file (overrides storage.path) |
+| `--listen` |  | string |  | host:port to listen on (overrides server.listen) |
