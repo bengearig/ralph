@@ -19,3 +19,6 @@ updating it. For how ralph is built, see [Architecture](../architecture.md).
 
 Start by installing ralph and taking one small piece of work through the method. Then read about the concepts behind
 it, and after that pick whichever topic you need. Sections are linked here as they are written.
+
+- [Installation](installation.md)
+- [Operating ralph](operating/README.md)

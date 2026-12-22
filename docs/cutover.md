@@ -66,7 +66,7 @@ go build -o /tmp/ralph-new ./cmd/ralph
 ```
 
 or install a release, made by pushing a tag as [Releasing](releasing.md) describes and installed as
-[Installing and updating](installing.md) describes. With the install script, choose a directory that is not on your
+[Installation](guide/installation.md) describes. With the install script, choose a directory that is not on your
 `PATH` (`--dir`), so that the new binary does not shadow the PoC yet.
 
 Do not put the new binary on the `PATH` as `ralph` yet. The scripts take its path, and until the cutover has succeeded
