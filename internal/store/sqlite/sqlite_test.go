@@ -30,6 +30,7 @@ func TestConformance(t *testing.T) {
 		return openStore(t, filepath.Join(t.TempDir(), "ralph.db"))
 	}
 	storetest.Run(t, factory)
+	storetest.RunIdentity(t, factory)
 }
 
 func TestMigrations(t *testing.T) {
@@ -37,6 +38,7 @@ func TestMigrations(t *testing.T) {
 	tables := []string{
 		"projects", "repositories", "initiatives", "milestones", "milestone_dependencies",
 		"tasks", "task_notes", "documents", "store_meta", "schema_migrations",
+		"principals", "api_keys", "project_access",
 	}
 
 	t.Run("fresh database reaches the highest version", func(t *testing.T) {
