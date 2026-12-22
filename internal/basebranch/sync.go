@@ -14,8 +14,6 @@ import (
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
-	"github.com/bengearig/ralph/internal/looplock"
-	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -89,6 +87,20 @@ func gitMessage(err error) string {
 	return err.Error()
 }
 
+// primaryBase is the base branch of the project's primary repository.
+func primaryBase(ctx context.Context, svc *service.Service) (string, error) {
+	proj, err := svc.GetProject(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range proj.Repositories {
+		if b := strings.TrimSpace(r.BaseBranch); r.Primary && b != "" {
+			return b, nil
+		}
+	}
+	return "", fmt.Errorf("%w: the project has no primary repository with a base branch", domain.ErrInvalid)
+}
+
 // Sync fetches the base branch from git.remote and fast-forwards the local
 // base branch to it. It never pushes, merges, rewrites, or switches branches,
 // and deletes only when opts.DeleteBranches is set: the local branches of the
@@ -97,34 +109,14 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 	remote := cfg.Git.Remote
 	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}}
 
-	proj, err := svc.GetProject(ctx)
+	branch, err := primaryBase(ctx, svc)
 	if err != nil {
 		return res, err
-	}
-	var branch string
-	for _, r := range proj.Repositories {
-		if r.Primary {
-			branch = strings.TrimSpace(r.BaseBranch)
-			break
-		}
-	}
-	if branch == "" {
-		return res, fmt.Errorf("%w: the project has no primary repository with a base branch", domain.ErrInvalid)
 	}
 	res.BaseBranch = branch
 
-	lockPath := config.LoopLockPath(projectDir, cfg)
-	holder, held, err := looplock.Probe(lockPath)
-	if err != nil {
+	if err := checkLoopLock(cfg, projectDir, "syncing can move the checked-out branch"); err != nil {
 		return res, err
-	}
-	if held {
-		who := "another process"
-		if holder.PID != 0 {
-			who = fmt.Sprintf("pid %d (%s)", holder.PID, holder.Milestone)
-		}
-		who += holder.In()
-		return res, fmt.Errorf("a %s loop holds %s: %s; syncing can move the checked-out branch, so wait for it to finish", names.Binary, lockPath, who)
 	}
 
 	repo, err := git.Open(ctx, projectDir)

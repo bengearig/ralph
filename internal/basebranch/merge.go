@@ -81,18 +81,8 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, fmt.Errorf("%w: %s is %s, not DONE; only a finished %s can be merged", errs.ErrNeedsHuman, work.DisplayID, m.Status, kind)
 	}
 
-	lockPath := config.LoopLockPath(projectDir, cfg)
-	holder, held, err := looplock.Probe(lockPath)
-	if err != nil {
+	if err := checkLoopLock(cfg, projectDir, "merging moves branches"); err != nil {
 		return res, err
-	}
-	if held {
-		who := "another process"
-		if holder.PID != 0 {
-			who = fmt.Sprintf("pid %d (%s)", holder.PID, holder.Milestone)
-		}
-		who += holder.In()
-		return res, fmt.Errorf("a %s loop holds %s: %s; merging moves branches, so wait for it to finish", names.Binary, lockPath, who)
 	}
 
 	in, err := drift.NewInput(ctx, svc, cfg, projectDir, milestoneID)
@@ -194,6 +184,21 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		}
 	}
 	return res, nil
+}
+
+// checkLoopLock refuses while a loop holds the lock; why says what waiting protects.
+func checkLoopLock(cfg *config.Config, projectDir, why string) error {
+	lockPath := config.LoopLockPath(projectDir, cfg)
+	holder, held, err := looplock.Probe(lockPath)
+	if err != nil || !held {
+		return err
+	}
+	who := "another process"
+	if holder.PID != 0 {
+		who = fmt.Sprintf("pid %d (%s)", holder.PID, holder.Milestone)
+	}
+	who += holder.In()
+	return fmt.Errorf("a %s loop holds %s: %s; %s, so wait for it to finish", names.Binary, lockPath, who, why)
 }
 
 // inRepositoryBase reports whether an already merged milestone of an initiative
