@@ -16,9 +16,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
+        id: go
         with:
           go-version-file: go.mod
-      - run: go build ./...
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: tests-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            tests-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            tests-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-
       - run: go vet ./...
       - run: scripts/check-test-conventions.sh
       - name: Test
@@ -26,8 +36,40 @@ jobs:
           CI_NATIVE_ONLY: '1'
         shell: bash
         run: |
+          packages=$(go list ./... | grep -v '/internal/cli$')
           status=0
-          go test -race -count=1 -json ./... > "$RUNNER_TEMP/test.json" || status=$?
+          go test -race -gcflags='modernc.org/sqlite/lib=-race=false' -count=1 -json $packages > "$RUNNER_TEMP/test.json" || status=$?
+          scripts/filter-test-output.sh "$RUNNER_TEMP/test.json"
+          exit "$status"
+      - name: Check test times
+        if: success()
+        run: scripts/check-test-times.sh "$RUNNER_TEMP/test.json"
+
+  test-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        id: go
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: tests-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            tests-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            tests-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-
+      - name: Test
+        env:
+          CI_NATIVE_ONLY: '1'
+        shell: bash
+        run: |
+          status=0
+          go test -race -gcflags='modernc.org/sqlite/lib=-race=false' -count=1 -json ./internal/cli > "$RUNNER_TEMP/test.json" || status=$?
           scripts/filter-test-output.sh "$RUNNER_TEMP/test.json"
           exit "$status"
       - name: Check test times
@@ -39,8 +81,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
+        id: go
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: lint-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            lint-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            lint-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-
       - run: scripts/lint.sh
       - run: scripts/lint.sh fmt
 
@@ -53,8 +107,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
+        id: go
         with:
           go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: cross-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            cross-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            cross-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-
       - run: go build -o /dev/null ./cmd/ralph
         env:
           CGO_ENABLED: "0"
