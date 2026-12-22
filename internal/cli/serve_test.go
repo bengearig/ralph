@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengearig/ralph/internal/apikey"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
@@ -95,11 +97,19 @@ type response struct {
 }
 
 func getHealth(address string) response {
+	return get(address, "/v1/health", "")
+}
+
+// get sends key as a bearer token unless it is empty.
+func get(address, path, key string) response {
 	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/v1/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+path, nil)
 	if err != nil {
 		return response{err: err}
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	res, err := client.Do(req)
@@ -183,6 +193,51 @@ func TestServeWithoutAProject(t *testing.T) {
 		t.Error(err)
 	}
 	assertEmptyDir(t, rt.WorkDir)
+}
+
+// createKey adds a principal with a key to the database at path and returns the key.
+func createKey(t *testing.T, path string) string {
+	t.Helper()
+	st, err := sqlite.Open(context.Background(), path, sqlite.WithoutSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	p := domain.Principal{Name: "alice", Kind: domain.PrincipalAPIKey}
+	if err := st.CreatePrincipal(context.Background(), &p); err != nil {
+		t.Fatal(err)
+	}
+	key, prefix, hash, err := apikey.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := domain.APIKey{PrincipalID: p.ID, Name: "test", Prefix: prefix, Hash: hash}
+	if err := st.CreateAPIKey(context.Background(), &k); err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func TestServeAuthenticatesAgainstItsDatabase(t *testing.T) {
+	t.Parallel()
+	rt, _, _ := testRuntime(t)
+	db := filepath.Join(t.TempDir(), "server.db")
+	key := createKey(t, db)
+	s := startServe(t, rt, nil, "--db", db)
+	if got := get(s.address, "/nope", ""); got.err != nil || got.status != http.StatusUnauthorized {
+		t.Errorf("without a key = %+v, want 401", got)
+	}
+	// No route is found, which only an authenticated request learns.
+	if got := get(s.address, "/nope", key); got.err != nil || got.status != http.StatusNotFound {
+		t.Errorf("with a key = %+v, want 404", got)
+	}
+	if err := s.stop(); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestServeNeedsADatabasePath(t *testing.T) {

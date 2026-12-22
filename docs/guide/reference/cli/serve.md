@@ -24,6 +24,9 @@ variables and flags.
 The database is set by --db or storage.path and has no default. A relative path
 is taken from the working directory. It is created or migrated as needed.
 
+Every request but GET /v1/health needs an API key, sent as
+"Authorization: Bearer \<key>".
+
 The server listens on server.listen. An address that is not loopback is refused
 without --allow-non-loopback; TLS must then be provided by a reverse proxy.
 

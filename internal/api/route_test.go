@@ -101,6 +101,7 @@ func TestRouteWithoutBody(t *testing.T) {
 			t.Parallel()
 			var ran int
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/test/none", tt.body)
+			authorize(req)
 			req.ContentLength = tt.length
 			w := httptest.NewRecorder()
 			checkedHandler(&ran).ServeHTTP(w, req)
@@ -126,6 +127,7 @@ func TestRouteWithoutBodyReadsOneByte(t *testing.T) {
 	var ran int
 	body := strings.NewReader("abc")
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/test/none", body)
+	authorize(req)
 	checkedHandler(&ran).ServeHTTP(httptest.NewRecorder(), req)
 	if body.Len() != 2 {
 		t.Errorf("%d bytes left unread, want 2", body.Len())

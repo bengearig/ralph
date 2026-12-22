@@ -31,6 +31,7 @@ func testOptions(log io.Writer) Options {
 		Logger:       slog.New(slog.NewJSONHandler(log, nil)),
 		MaxBodyBytes: testMaxBody,
 		Healthy:      healthy,
+		Identity:     stubIdentity{},
 	}
 }
 
@@ -68,6 +69,7 @@ func serve(t *testing.T, h http.Handler, method, target, contentType, body strin
 		reader = strings.NewReader(body)
 	}
 	req := httptest.NewRequestWithContext(t.Context(), method, target, reader)
+	authorize(req)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -185,6 +187,7 @@ func TestRequestID(t *testing.T) {
 	for _, target := range []string{"/v1/health", "/v1/health", "/nope", "/nope", "/test/panic"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		req.Header.Set(requestIDHeader, "from-client")
+		authorize(req)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		id := w.Header().Get(requestIDHeader)
@@ -343,6 +346,7 @@ func TestOversizedBodyClosesTheConnection(t *testing.T) {
 	// The pipe is unbuffered and the server may answer before it has read everything.
 	go func() {
 		_, _ = io.WriteString(client, "POST /test/decode HTTP/1.1\r\nHost: ralph\r\n"+
+			"Authorization: Bearer "+testKey+"\r\n"+
 			"Content-Type: application/json\r\nContent-Length: 128\r\n\r\n"+strings.Repeat("x", 128))
 	}()
 	resp, err := http.ReadResponse(bufio.NewReader(client), nil)
@@ -437,14 +441,14 @@ func TestAccessLog(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/test/decode?token=query-secret",
 		strings.NewReader(`{"name":"body-secret"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer key-secret")
+	authorize(req)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
 
-	for _, secret := range []string{"query-secret", "token", "key-secret", "Bearer", "Authorization", "body-secret"} {
+	for _, secret := range []string{"query-secret", "token", testKey, "Bearer", "Authorization", "body-secret"} {
 		if strings.Contains(log.String(), secret) {
 			t.Errorf("log contains %q: %s", secret, &log)
 		}

@@ -6,7 +6,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
+
+	"github.com/bengearig/ralph/internal/store"
 )
+
+const healthRoute = "GET /v1/health"
 
 // Options configures the handler.
 type Options struct {
@@ -16,13 +22,23 @@ type Options struct {
 	// Healthy reports whether the server can serve requests. When nil the
 	// server reports itself unavailable.
 	Healthy func(context.Context) error
+	// Identity holds the principals and keys that requests are authenticated
+	// against. When nil only the health check is served.
+	Identity store.IdentityStore
+	// Now is the clock that expiry and last use are judged by. Nil means
+	// time.Now.
+	Now func() time.Time
 }
 
 type server struct {
 	log          *slog.Logger
 	maxBodyBytes int64
 	healthy      func(context.Context) error
+	identity     store.IdentityStore
+	now          func() time.Time
 	mux          *http.ServeMux
+	// lastUse serializes the recording of when keys were used.
+	lastUse sync.Mutex
 }
 
 // New returns the handler of the API.
@@ -35,6 +51,8 @@ func newServer(opts Options) *server {
 		log:          opts.Logger,
 		maxBodyBytes: opts.MaxBodyBytes,
 		healthy:      opts.Healthy,
+		identity:     opts.Identity,
+		now:          opts.Now,
 		mux:          http.NewServeMux(),
 	}
 	if s.log == nil {
@@ -43,12 +61,15 @@ func newServer(opts Options) *server {
 	if s.healthy == nil {
 		s.healthy = func(context.Context) error { return errors.New("no health check configured") }
 	}
-	s.mux.HandleFunc("GET /v1/health", s.health)
+	if s.now == nil {
+		s.now = time.Now
+	}
+	s.mux.HandleFunc(healthRoute, s.health)
 	return s
 }
 
 func (s *server) handler() http.Handler {
-	return s.withRequestID(s.withAccessLog(s.withRecovery(s.withBodyLimit(http.HandlerFunc(s.route)))))
+	return s.withRequestID(s.withAccessLog(s.withRecovery(s.withBodyLimit(s.withAuthentication(http.HandlerFunc(s.route))))))
 }
 
 type healthView struct {
