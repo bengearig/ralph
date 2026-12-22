@@ -189,6 +189,20 @@ func ReadDir(dir string) ([]File, error) {
 	return files, nil
 }
 
+// StoreIDs returns the store identifiers that have an ID file in dir. It reads
+// no file and does not check the format, so a malformed plan is no error.
+func StoreIDs(dir string) (map[string]bool, error) {
+	names, err := listMarkdown(filepath.Join(dir, KindIDs.Dir()))
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(names))
+	for _, n := range names {
+		ids[strings.TrimSuffix(n, ".md")] = true
+	}
+	return ids, nil
+}
+
 // Exists reports whether dir holds a plan, which its FORMAT file marks.
 func Exists(dir string) (bool, error) {
 	_, err := os.Stat(filepath.Join(dir, formatFile))

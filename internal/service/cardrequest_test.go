@@ -289,6 +289,86 @@ func TestCardRequestCarriesStoreID(t *testing.T) {
 	}
 }
 
+func TestCardRequestStoreIDAvoidsIDFiles(t *testing.T) {
+	t.Parallel()
+	for name, inTx := range map[string]bool{"direct": false, "in a transaction": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			generated := []string{"aaa", "bbb"}
+			calls := 0
+			svc, st := storeIDSvc(t, Options{
+				CardProvider:  "jira",
+				TakenStoreIDs: func() (map[string]bool, error) { return map[string]bool{"aaa": true}, nil },
+				GenerateStoreID: func() (string, error) {
+					calls++
+					return generated[min(calls, len(generated))-1], nil
+				},
+			})
+			in := newInitiative(t, svc, "Init")
+
+			var got CardSource
+			var err error
+			if inTx {
+				err = svc.InTx(ctx, func(tx *Service) error {
+					got, err = tx.CardRequest(ctx, domain.KindInitiative, in)
+					return err
+				})
+			} else {
+				got, err = svc.CardRequest(ctx, domain.KindInitiative, in)
+			}
+
+			if err != nil || got.Request.StoreID != "bbb" || calls != 2 {
+				t.Errorf("StoreID = %q, %v after %d generations; want bbb after 2", got.Request.StoreID, err, calls)
+			}
+			if kept, err := store.StoreID(ctx, st); err != nil || kept != "bbb" {
+				t.Errorf("kept = %q, %v; want bbb", kept, err)
+			}
+		})
+	}
+}
+
+func TestCardRequestStoreIDTakenError(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	boom := errors.New("boom")
+	svc, st := storeIDSvc(t, Options{
+		CardProvider:  "jira",
+		TakenStoreIDs: func() (map[string]bool, error) { return nil, boom },
+	})
+	in := newInitiative(t, svc, "Init")
+	if got, err := svc.CardRequest(ctx, domain.KindInitiative, in); !errors.Is(err, boom) || got != (CardSource{}) {
+		t.Errorf("CardRequest = %+v, %v; want %v", got, err, boom)
+	}
+	if id, err := store.StoreID(ctx, st); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("StoreID = %q, %v; want nothing stored", id, err)
+	}
+}
+
+func TestCardRequestConfiguredStoreIDReadsNothing(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	svc, st := storeIDSvc(t, Options{
+		CardProvider: "jira",
+		StoreID:      "ab",
+		TakenStoreIDs: func() (map[string]bool, error) {
+			t.Error("the taken identifiers were read")
+			return nil, nil
+		},
+		GenerateStoreID: func() (string, error) {
+			t.Error("an identifier was generated")
+			return "cd", nil
+		},
+	})
+	in := newInitiative(t, svc, "Init")
+	if got, err := svc.CardRequest(ctx, domain.KindInitiative, in); err != nil || got.Request.StoreID != "ab" {
+		t.Errorf("StoreID = %q, %v; want ab", got.Request.StoreID, err)
+	}
+	if id, err := store.StoreID(ctx, st); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("StoreID = %q, %v; want nothing stored", id, err)
+	}
+}
+
 func TestCardRequestSprintOnlyForMilestones(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := taskSvc(t, 3)

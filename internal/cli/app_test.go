@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
@@ -185,5 +186,43 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 	}
 	if _, err := a.svc.DeleteTask(ctx, taskID, false); err != nil {
 		t.Errorf("DeleteTask after release: %v", err)
+	}
+}
+
+func TestTakenStoreIDsReadsPlanDir(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, planDir, want string
+	}{
+		{name: "default", want: filepath.Join(names.ProjectDir, "plan")},
+		{name: "configured", planDir: "tracked", want: "tracked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			projectDir := t.TempDir()
+			cfg := &config.Config{Plan: config.PlanConfig{Dir: tc.planDir}}
+			ids := filepath.Join(projectDir, tc.want, "ids")
+			if err := os.MkdirAll(ids, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ids, "abc.md"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			read := takenStoreIDs(projectDir, cfg)
+			if got, err := read(); err != nil || len(got) != 1 || !got["abc"] {
+				t.Errorf("taken = %v, %v; want abc", got, err)
+			}
+
+			if err := os.RemoveAll(ids); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(ids, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			planDir := filepath.Join(projectDir, tc.want)
+			if got, err := read(); err == nil || !strings.Contains(err.Error(), planDir) {
+				t.Errorf("taken = %v, %v; want an error naming %s", got, err, planDir)
+			}
+		})
 	}
 }

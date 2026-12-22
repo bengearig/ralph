@@ -23,6 +23,7 @@ import (
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
@@ -159,6 +160,7 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		CardProvider:   cardProviderName(cfg),
 		CardKinds:      cfg.TaskManager.CardKinds,
 		StoreID:        cfg.TaskManager.StoreID,
+		TakenStoreIDs:  takenStoreIDs(projectDir, cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -199,6 +201,19 @@ func cardProviderName(cfg *config.Config) string {
 		return ""
 	}
 	return cfg.TaskManager.Provider
+}
+
+// takenStoreIDs returns a reader of the identifiers that have an ID file in the
+// plan directory.
+func takenStoreIDs(projectDir string, cfg *config.Config) func() (map[string]bool, error) {
+	return func() (map[string]bool, error) {
+		dir := config.PlanDir(projectDir, cfg)
+		ids, err := planfile.StoreIDs(dir)
+		if err != nil {
+			return nil, fmt.Errorf("read the store identifiers in the plan directory %s: %w", dir, err)
+		}
+		return ids, nil
+	}
 }
 
 // appOption adjusts an app before its processor is built.

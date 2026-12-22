@@ -54,19 +54,31 @@ func StoreID(ctx context.Context, st Store) (string, error) {
 // there is none. The result is not cached: the call may run inside a
 // transaction that rolls back.
 func EnsureStoreID(ctx context.Context, st Store) (string, error) {
-	return EnsureFreeStoreID(ctx, st, nil, nil)
+	return EnsureStoreIDAvoiding(ctx, st, nil, nil)
 }
 
 // EnsureFreeStoreID is EnsureStoreID with a new identifier that is not in
 // taken. A stored one is returned even when taken, since it may already be in
 // use. A nil generate means GenerateStoreID.
 func EnsureFreeStoreID(ctx context.Context, st Store, generate func() (string, error), taken map[string]bool) (string, error) {
+	return EnsureStoreIDAvoiding(ctx, st, generate, func() (map[string]bool, error) { return taken, nil })
+}
+
+// EnsureStoreIDAvoiding is EnsureFreeStoreID with the taken identifiers read
+// only when one has to be generated. A nil taken means none are.
+func EnsureStoreIDAvoiding(ctx context.Context, st Store, generate func() (string, error), taken func() (map[string]bool, error)) (string, error) {
 	id, err := st.GetMeta(ctx, StoreIDMetaKey)
 	if err == nil {
 		return id, nil
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return "", err
+	}
+	var used map[string]bool
+	if taken != nil {
+		if used, err = taken(); err != nil {
+			return "", err
+		}
 	}
 	if generate == nil {
 		generate = GenerateStoreID
@@ -76,7 +88,7 @@ func EnsureFreeStoreID(ctx context.Context, st Store, generate func() (string, e
 		if err != nil {
 			return "", err
 		}
-		if !taken[gen] {
+		if !used[gen] {
 			return st.SetMetaIfAbsent(ctx, StoreIDMetaKey, gen)
 		}
 	}
