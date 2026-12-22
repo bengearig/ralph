@@ -38,8 +38,9 @@ The new task, say `T-1`, is `TODO`, and `ralph status` lists it under `One-off t
 ralph loop --task T-1
 ```
 
-[The loop](../systems/loop.md) makes a branch for the task, works it in a fresh session and commits it.
-[Review the change](review-agent-work.md), then open a pull request, and after merging it run `ralph sync`:
+[The loop](../systems/loop.md) makes a branch for the task, works it in a fresh session and commits it. [Review the
+change](review-agent-work.md). With a [provider set up](../configuration/git-and-pull-requests.md#pull-requests), open a
+pull request, and after merging it run `ralph sync`:
 
 ```sh
 ralph pr create --task T-1

@@ -119,7 +119,8 @@ criteria, and the commit ralph makes for it. It ends with a summary that says th
 on `main`.
 
 If it stops because a task needs you, `ralph task show T-1` gives the task's notes, which say why. Sort it out with the
-agent in Claude Code, then run the loop again.
+agent in Claude Code, then run the loop again. [Recover when stuck](journeys/recover-when-stuck.md) covers the usual
+causes.
 
 ## Review the work
 
@@ -183,7 +184,8 @@ ralph pr create --milestone M-1
 ```
 
 ralph pushes the branch with your usual git credentials, opens a draft pull request and prints its link. Review and
-merge it on the hosting service, then bring the merge home:
+merge it on the hosting service, then bring the merge home. [Branches and pull requests](systems/pull-requests.md) has
+the details.
 
 ```sh
 ralph sync
@@ -205,4 +207,5 @@ from that branch, and needs the settings above. See [initiative branches](concep
 
 ## Next
 
-[Concepts](concepts.md) explains the pieces you have just used.
+[Concepts](concepts.md) explains the pieces you have just used, and the [journeys](journeys/README.md) walk through
+particular jobs.

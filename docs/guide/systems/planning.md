@@ -10,7 +10,7 @@ milestones and tasks; this page covers the rules they follow.
 
 ## Make a plan
 
-In Claude Code:
+In [Claude Code](../integrations/claude-code.md#slash-commands):
 
 | Command | What it does |
 |---|---|
@@ -55,7 +55,7 @@ These rules apply when a task moves or changes:
 
 - **Promotion.** A task becomes `TODO` only with a description and acceptance criteria. After that you cannot empty
   either; move the task back to `PROPOSED` first.
-- **Blocking.** `BLOCKED` needs a reason.
+- **Blocking.** Only an `IN_PROGRESS` task can become `BLOCKED`, and it needs a reason.
 - **Finished tasks.** A `DONE` or `CANCELLED` task cannot be edited. You can still add notes to it.
 - **Reasons.** A reason given with a move is kept as a note. A move to `BLOCKED`, or back to `PROPOSED` from anywhere
   but `TODO`, is noted as a `KICKBACK`: something for you or the next articulation to deal with.
@@ -66,15 +66,15 @@ These rules apply when a task moves or changes:
 In a shell:
 
 ```sh
-ralph task status <task ID> BLOCKED --reason "needs an API token"
-ralph task note <task ID> "The token is in the team vault"
+ralph task status <task ID> PROPOSED --reason "the error format is undecided"
+ralph task note <task ID> "The team logs errors as JSON"
 ```
 
 ### Reopen a finished task
 
 No ordinary move leaves `DONE`. If a milestone's branch no longer has a task's commit, for example after a rewrite of
-history, reconciling the milestone can send the task back to `TODO`. It asks for a reason, and forgets the recorded
-commit and the failed attempts:
+history, [reconciling](pull-requests.md#reconcile) the milestone can send the task back to `TODO`. It asks for a reason,
+and forgets the recorded commit and the failed attempts:
 
 ```sh
 ralph milestone reconcile <milestone ID>
@@ -107,7 +107,9 @@ ralph task quick "Fix the typo in the usage message" --description "..." --crite
 ```
 
 Give both `--description` and `--criteria` to create it as `TODO`, or neither to create it as `PROPOSED`. It is listed
-under `One-off tasks` by `ralph status` and `ralph task list`. Run it, then open its pull request or merge it locally:
+under `One-off tasks` by `ralph status` and `ralph task list`. Run it with [the loop](loop.md), then
+[open its pull request](pull-requests.md#open-a-pull-request) or
+[merge it locally](pull-requests.md#merge-without-a-pull-request):
 
 ```sh
 ralph loop --task <task ID>
@@ -166,7 +168,7 @@ If the initiative has [documents](knowledge-base.md), say which ones to keep vis
 `--promote` takes `all`, `none` or a list of document IDs. Without it, ralph changes nothing and lists the documents,
 suggesting the design and decision ones. Unarchiving does not move promoted documents back.
 
-ralph refuses to archive or unarchive while a loop is running on one of the initiative's milestones.
+ralph refuses to archive or unarchive while a [loop](loop.md#the-lock) is running on one of the initiative's milestones.
 
 ### Delete
 

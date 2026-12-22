@@ -144,5 +144,5 @@ Nobody is watching. Read [control cost and permissions](control-cost-and-permiss
 | What happens | Where to go |
 |---|---|
 | The run exits `3` | [Recover when stuck](recover-when-stuck.md). |
-| Sessions cannot reach ralph's tools, and the run exits `1` | [Approve the MCP server](../integrations/claude-code.md#approve-the-mcp-server) on that machine. |
+| Sessions cannot reach ralph's tools, and the run exits `1` | [ralph's tools are unavailable](../operating/troubleshooting.md#ralphs-tools-are-unavailable). |
 | The loop refuses to start | [The loop refuses to start](../operating/troubleshooting.md#the-loop-refuses-to-start). |

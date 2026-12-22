@@ -109,7 +109,8 @@ when a session ran.
 | `error` | Anything else: another loop holds the lock, git or the database failed, or a session could not reach ralph's tools. | 1 |
 
 A session that cannot reach ralph's tools ends the run at once. The task stays `IN_PROGRESS` and no failure is counted.
-Run `claude` in the project once, approve the `ralph` MCP server, and run the loop again.
+[Fix the connection](../operating/troubleshooting.md#ralphs-tools-are-unavailable), then run the loop again.
+[Recover when stuck](../journeys/recover-when-stuck.md) walks through the other ways a run stops.
 
 Some refusals come before the run starts, so they have no stop reason:
 
@@ -192,7 +193,9 @@ Progress goes to standard error as the session works. Each session also leaves t
 | `.jsonl` | Everything the session reported, as Claude Code's stream of JSON lines. |
 
 The names start with the date and time, then the iteration number and the task ID. They stay on your machine; keep
-`.ralph/runs/` and `.ralph/loop.lock` out of git, as the [quick start](../quick-start.md#set-up-a-project) does.
+`.ralph/runs/` and `.ralph/loop.lock` out of git, as the [quick start](../quick-start.md#set-up-a-project) does. A
+transcript can hold anything the session read; see [look after your
+data](../journeys/look-after-your-data.md#transcripts).
 
 ## Permissions and budget
 
@@ -202,6 +205,7 @@ Nobody can answer a permission prompt in a loop session, so a prompt is denied. 
 A spending cap, when set, applies to each session, not to the whole run. A session that hits it without setting a status
 counts as a failure. Both settings, and the model, are under
 [loop and agent](../configuration/loop-and-agent.md#harness).
+[Control cost and permissions](../journeys/control-cost-and-permissions.md) helps you choose them.
 
 ## Next
 

@@ -6,6 +6,7 @@ order: 4
 # Task manager
 
 The task tracker ralph creates and updates cards in. It is off unless you choose a provider.
+[Task manager](../integrations/task-manager.md) covers setting it up.
 
 ## Provider and cards
 

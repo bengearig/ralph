@@ -221,10 +221,16 @@ cannot <action> <item> while the loop (pid <n>) is working on <milestone ID>
 ■ <task ID> left IN_PROGRESS: ralph tools unavailable in the harness session
 ```
 
-**Cause:** the session could not connect to ralph's MCP server, usually because it was never approved for this
-directory. **Fix:** run `claude` there, approve the `ralph` server, check `/mcp`, and run the loop again. If it fails to
-connect, check that the command in `.mcp.json` runs. To set another, remove the `ralph` entry from that file and run
-`ralph init --ralph-command <path>`.
+**Cause:** the session could not connect to ralph's MCP server: you rejected the server in Claude Code, `.mcp.json` has
+no `ralph` entry, or its command does not start. **Fix:** run `claude` in that directory and check `/mcp`.
+
+- If you rejected the server, leave Claude Code, run `claude mcp reset-project-choices`, then start `claude` again and
+  approve it.
+- If the entry is missing, run `ralph init`.
+- If it fails to connect, check that the command in `.mcp.json` runs. To set another, remove the `ralph` entry from that
+  file and run `ralph init --ralph-command <path>`.
+
+Then run the loop again.
 
 ### Claude Code does not start
 

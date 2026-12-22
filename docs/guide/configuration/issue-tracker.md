@@ -6,6 +6,7 @@ order: 5
 # Issue tracker
 
 The tracker ralph reads issues from and writes progress back to. It is off unless you choose a provider.
+[Issue tracker](../integrations/issue-tracker.md) covers setting it up.
 
 | Key | Default | Meaning |
 |---|---|---|

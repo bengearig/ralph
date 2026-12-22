@@ -37,7 +37,7 @@ Commit these files, apart from the database, so that every clone of the reposito
 | Flag | Use |
 |---|---|
 | `--no-harness` | Set up `.ralph` only, and write nothing for Claude Code. |
-| `--ralph-command <command>` | What Claude Code runs to start the MCP server. Give an absolute path when `ralph` is not on its `PATH`. |
+| `--ralph-command <command>` | What Claude Code runs to start the MCP server. Give an absolute path when `ralph` is not on its `PATH`. An entry that is already there is kept, so remove it first. |
 | `--force` | Replace files you changed. This includes `.ralph/config.yaml`, which goes back to the commented template. |
 
 ## Approve the MCP server
@@ -51,8 +51,15 @@ claude
 It asks whether you trust the folder, and whether to use the MCP server named `ralph` that the project declares. Approve
 both. Type `/mcp` to check that `ralph` is connected.
 
-The loop needs the approval too: its sessions run with nobody to answer a prompt. If a loop run cannot reach ralph's
-tools, run `claude` in the project once, approve the server, and run the loop again.
+A loop session does not ask: Claude Code connects the project's server there unless you have rejected it, and a rejected
+server ends the run. To forget that choice, run this in the project, then start `claude` and approve the server:
+
+```sh
+claude mcp reset-project-choices
+```
+
+[Troubleshooting](../operating/troubleshooting.md#ralphs-tools-are-unavailable) covers the other reasons a session can
+miss ralph's tools.
 
 The server only records changes. Webhooks, cards and issue comments are sent by the next
 [processing pass](../systems/events-and-processing.md#when-the-work-is-done).

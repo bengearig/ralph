@@ -2,7 +2,8 @@
 
 ralph is one application core with interchangeable edges. The CLI, the MCP servers, and the API server are thin
 interfaces over a single application layer. Everything that touches the outside world sits behind a port, so each
-adapter can be swapped by configuration. The written description of each system is in ralph's architecture document.
+adapter can be swapped by configuration. The written description of each system is in ralph's architecture document. For
+using ralph, see the [user guide](guide/README.md).
 
 ## System overview
 

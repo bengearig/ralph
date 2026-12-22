@@ -74,9 +74,9 @@ keep them before the next run: see [unfinished changes](../systems/loop.md#unfin
 ■ T-3 left IN_PROGRESS: ralph tools unavailable in the harness session: ...
 ```
 
-The session could not connect to ralph's MCP server, usually because it was never approved. No failure is counted. Run
-`claude` in the project, approve the `ralph` server, check it with `/mcp`, leave Claude Code and run the loop again. It
-resumes `T-3`.
+The session could not connect to ralph's MCP server, for example because you rejected it in Claude Code or its command
+does not start. No failure is counted. [Fix the
+connection](../operating/troubleshooting.md#ralphs-tools-are-unavailable) and run the loop again. It resumes `T-3`.
 
 ## The branch has drifted
 

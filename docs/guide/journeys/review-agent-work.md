@@ -57,6 +57,8 @@ Or ask the agent in Claude Code to read the transcript and tell you how a criter
 
 ## Review it as a pull request
 
+With a [provider set up](../configuration/git-and-pull-requests.md#pull-requests):
+
 ```sh
 ralph pr create --milestone M-1 --dry-run
 ralph pr create --milestone M-1

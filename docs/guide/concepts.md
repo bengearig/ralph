@@ -21,26 +21,28 @@ Work can go backwards. A task that turns out to be wrong goes back to be articul
 wrong goes back to be received. The [manifesto](../../MANIFESTO.md) says why.
 
 In Claude Code, you receive with `/ralph:receive` and articulate with `/ralph:articulate`. The loop runs in a shell, as
-`ralph loop`.
+`ralph loop`; see [the loop](systems/loop.md).
 
 ## Initiatives
 
 An initiative is one set of instructions you gave, and the plan that came from it. Its **brief** is your instructions
 word for word, so you can always compare the work with what you asked for. It holds milestones and documents.
 
-An initiative you are finished with can be archived, which hides it and makes it read-only until you unarchive it.
+An initiative you are finished with can be [archived](systems/planning.md#archive), which hides it and makes it
+read-only until you unarchive it.
 
 ## Documents
 
 A document records what the tasks should not have to repeat: architecture, design, decisions and reference material.
 It belongs to one initiative or to the whole project. The agent searches them before it plans or builds, so a decision
-written down once carries into later work.
+written down once carries into later work. The [knowledge base](systems/knowledge-base.md) covers writing and importing
+them.
 
 ## Milestones
 
-A milestone is an ordered group of tasks that becomes one branch and, by default, one pull request. Make each one
-something you can review on its own and that leaves the project working. To review a whole initiative as one pull
-request instead, use an [initiative branch](#initiative-branches).
+A milestone is an ordered group of tasks that becomes one branch and, by default, one [pull
+request](systems/pull-requests.md). Make each one something you can review on its own and that leaves the project
+working. To review a whole initiative as one pull request instead, use an [initiative branch](#initiative-branches).
 
 You do not set a milestone's status: it follows from its tasks.
 
@@ -92,7 +94,8 @@ stateDiagram-v2
 | `CANCELLED` | Dropped. | Nothing. |
 
 Each time a task goes from `IN_PROGRESS` back to `TODO` counts as a failure. When the count reaches
-`loop.stall_threshold`, the task becomes `BLOCKED` instead, so the loop does not keep spending on it.
+[`loop.stall_threshold`](configuration/loop-and-agent.md#loop), the task becomes `BLOCKED` instead, so the loop does not
+keep spending on it.
 
 The one way out of `DONE` is [reconciling](systems/planning.md#reopen-a-finished-task) a milestone whose branch has
 lost the task's commit: it can reopen the task as `TODO`.
@@ -110,7 +113,8 @@ A small job, such as a quick bug fix, does not need an initiative. Ask the agent
 ralph loop --task <ID>
 ```
 
-If it grows, `ralph task convert` turns it into an initiative.
+If it grows, `ralph task convert` turns it into an initiative. See
+[one-off tasks in planning](systems/planning.md#one-off-tasks).
 
 ## IDs
 
@@ -127,7 +131,8 @@ into the base branch, the loop and `ralph pr create` refuse to run it. The order
 depend on another. Within an initiative that has a [branch](#initiative-branches), being merged into that branch is
 enough; milestones of other initiatives still wait for the base branch.
 
-Record a dependency when you plan, by telling the agent, or later with `ralph milestone update` and `--depends-on`.
+Record a [dependency](systems/planning.md#dependencies) when you plan, by telling the agent, or later with
+`ralph milestone update` and `--depends-on`.
 
 ## Initiative branches
 
