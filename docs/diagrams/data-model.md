@@ -9,7 +9,7 @@ erDiagram
     %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
     %% An implicit initiative holds exactly one milestone, which holds exactly one task, and a milestone is implicit when its initiative is.
     %% A one-off task's source link belongs to its implicit initiative.
-    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links.
+    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links, and the branch and commit records of initiatives, milestones and tasks.
     PROJECT {
         int id PK
         string stable_id UK
@@ -39,6 +39,8 @@ erDiagram
         string parent_card "task manager card the initiative card attaches to"
         string sprint "task manager sprint for its milestone cards"
         boolean implicit "true for the hidden initiative of a one-off task"
+        string branch "git record, local to a clone"
+        string base_commit "git record, local to a clone"
         datetime archived_at
         datetime created_at
         datetime updated_at
@@ -301,7 +303,7 @@ erDiagram
 
 ## Groups
 
-- Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records and the pull request record are columns of MILESTONE and TASK.
+- Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
 - Search: CHUNK.
 - Integrations: CARD, INITIATIVE_SOURCE, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
 - Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS.
