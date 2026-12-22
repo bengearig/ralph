@@ -235,7 +235,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    path: \"\"\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    path: \"\"\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -810,5 +810,95 @@ func TestLoadAllowUnsafePath(t *testing.T) {
 	}
 	if !strings.Contains(string(Template()), "#   allow_unsafe_path: false\n") {
 		t.Error("the config template does not list the setting")
+	}
+}
+
+func TestServerSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ServerConfig{
+		Listen:            "127.0.0.1:8080",
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		ShutdownTimeout:   15 * time.Second,
+		MaxBodyBytes:      4194304,
+	}
+	if l.Config.Server != want {
+		t.Errorf("defaults = %+v, want %+v", l.Config.Server, want)
+	}
+
+	file := "server:\n  listen: \"[::1]:0\"\n  read_header_timeout: 1s\n  read_timeout: 2s\n  write_timeout: 3s\n  idle_timeout: 4s\n  shutdown_timeout: 5s\n  max_body_bytes: 6\n"
+	l, err = load(t, file)
+	want = ServerConfig{Listen: "[::1]:0", ReadHeaderTimeout: time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 4 * time.Second, ShutdownTimeout: 5 * time.Second, MaxBodyBytes: 6}
+	if err != nil || l.Config.Server != want {
+		t.Fatalf("file: %+v, %v", l, err)
+	}
+
+	l, err = load(t, file, "RALPH_SERVER__LISTEN=localhost:65535", "RALPH_SERVER__MAX_BODY_BYTES=7", "RALPH_SERVER__SHUTDOWN_TIMEOUT=1m")
+	want.Listen, want.MaxBodyBytes, want.ShutdownTimeout = "localhost:65535", 7, time.Minute
+	if err != nil || l.Config.Server != want {
+		t.Fatalf("environment: %+v, %v", l, err)
+	}
+
+	if _, err := load(t, "server:\n  listen: \":8080\"\n"); err != nil {
+		t.Errorf("an empty host is for the address rule to refuse: %v", err)
+	}
+
+	for name, tc := range map[string]struct{ key, value string }{
+		"empty listen":                 {"listen", `""`},
+		"listen without port":          {"listen", "localhost"},
+		"listen with empty port":       {"listen", `"localhost:"`},
+		"listen with named port":       {"listen", `"localhost:http"`},
+		"listen with negative port":    {"listen", `"localhost:-1"`},
+		"listen with large port":       {"listen", `"localhost:65536"`},
+		"unbracketed IPv6":             {"listen", `"::1:8080"`},
+		"listen URL":                   {"listen", `"http://localhost:8080"`},
+		"zero read header timeout":     {"read_header_timeout", "0s"},
+		"negative read header timeout": {"read_header_timeout", "-1s"},
+		"zero read timeout":            {"read_timeout", "0s"},
+		"negative read timeout":        {"read_timeout", "-1s"},
+		"zero write timeout":           {"write_timeout", "0s"},
+		"negative write timeout":       {"write_timeout", "-1s"},
+		"zero idle timeout":            {"idle_timeout", "0s"},
+		"negative idle timeout":        {"idle_timeout", "-1s"},
+		"zero shutdown timeout":        {"shutdown_timeout", "0s"},
+		"negative shutdown timeout":    {"shutdown_timeout", "-1s"},
+		"zero body limit":              {"max_body_bytes", "0"},
+		"negative body limit":          {"max_body_bytes", "-1"},
+	} {
+		key := "server." + tc.key
+		if _, err := load(t, "server:\n  "+tc.key+": "+tc.value+"\n"); err == nil || !strings.Contains(err.Error(), key+": ") {
+			t.Errorf("%s: err = %v, want mention of %s", name, err, key)
+		}
+	}
+
+	_, err = load(t, "server:\n  listen: nowhere\n  idle_timeout: 0s\n  max_body_bytes: 0\nlog:\n  level: loud\n")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, key := range []string{"server.listen", "server.idle_timeout", "server.max_body_bytes", "log.level"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("%q lacks %q", err, key)
+		}
+	}
+
+	for _, key := range []string{"bogus", "allow_non_loopback"} {
+		if _, err := load(t, "server:\n  "+key+": true\n"); err == nil || !strings.Contains(err.Error(), `unknown setting "server.`+key+`"`) {
+			t.Errorf("%s: err = %v, want it rejected as unknown", key, err)
+		}
 	}
 }

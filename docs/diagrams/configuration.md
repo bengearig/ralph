@@ -48,3 +48,15 @@ flowchart TD
 - `storage.allow_unsafe_path`: opens a database on a network or virtual file system, where SQLite's locks are not
   reliable. Off by default.
 - `plan.dir`: the directory of the tracked plan files, relative to the project directory. `.ralph/plan` by default.
+
+## Server settings
+
+The `server` settings are those of `ralph serve`, which does not read a project's config file.
+
+- `server.listen`: the `host:port` the HTTP API listens on; port 0 picks a free port. An address that is not loopback is
+  refused unless the command is given `--allow-non-loopback`, which no setting can replace. TLS must then be provided by
+  a reverse proxy.
+- `server.read_header_timeout`, `server.read_timeout`, `server.write_timeout`, `server.idle_timeout`: the HTTP server's
+  timeouts.
+- `server.shutdown_timeout`: how long requests in flight may take to finish when the server stops.
+- `server.max_body_bytes`: the largest request body.

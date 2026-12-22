@@ -4,10 +4,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -119,6 +121,8 @@ type Config struct {
 	Search     SearchConfig     `koanf:"search" json:"search"`
 
 	Processor ProcessorConfig `koanf:"processor" json:"processor"`
+
+	Server ServerConfig `koanf:"server" json:"server"`
 }
 
 // GitConfig controls how ralph names branches and commits and talks to git.
@@ -455,6 +459,46 @@ type ProcessorConfig struct {
 	AutoTimeout time.Duration `koanf:"auto_timeout" json:"auto_timeout"`
 }
 
+// ServerConfig controls ralph serve.
+type ServerConfig struct {
+	Listen            string        `koanf:"listen" json:"listen"`
+	ReadHeaderTimeout time.Duration `koanf:"read_header_timeout" json:"read_header_timeout"`
+	ReadTimeout       time.Duration `koanf:"read_timeout" json:"read_timeout"`
+	WriteTimeout      time.Duration `koanf:"write_timeout" json:"write_timeout"`
+	IdleTimeout       time.Duration `koanf:"idle_timeout" json:"idle_timeout"`
+	ShutdownTimeout   time.Duration `koanf:"shutdown_timeout" json:"shutdown_timeout"`
+	MaxBodyBytes      int64         `koanf:"max_body_bytes" json:"max_body_bytes"`
+}
+
+func (s ServerConfig) validate() []error {
+	var errs []error
+	_, port, err := net.SplitHostPort(s.Listen)
+	if err == nil {
+		_, err = strconv.ParseUint(port, 10, 16)
+	}
+	if err != nil {
+		errs = append(errs, fmt.Errorf("server.listen: %q is not valid; it must be host:port with a port from 0 to 65535", s.Listen))
+	}
+	for _, t := range []struct {
+		key   string
+		value time.Duration
+	}{
+		{"read_header_timeout", s.ReadHeaderTimeout},
+		{"read_timeout", s.ReadTimeout},
+		{"write_timeout", s.WriteTimeout},
+		{"idle_timeout", s.IdleTimeout},
+		{"shutdown_timeout", s.ShutdownTimeout},
+	} {
+		if t.value <= 0 {
+			errs = append(errs, fmt.Errorf("server.%s: %s is not valid; it must be positive", t.key, t.value))
+		}
+	}
+	if s.MaxBodyBytes < 1 {
+		errs = append(errs, fmt.Errorf("server.max_body_bytes: %d is not valid; it must be at least 1", s.MaxBodyBytes))
+	}
+	return errs
+}
+
 // EmbeddingsConfig controls how entity text is embedded for search.
 type EmbeddingsConfig struct {
 	Provider string        `koanf:"provider" json:"provider"`
@@ -670,6 +714,7 @@ func (c *Config) Validate() error {
 	if c.Import.MaxFileBytes < 1 {
 		errs = append(errs, fmt.Errorf("import.max_file_bytes: %d is not valid; it must be at least 1", c.Import.MaxFileBytes))
 	}
+	errs = append(errs, c.Server.validate()...)
 	return errors.Join(errs...)
 }
 
