@@ -49,6 +49,7 @@ func (i Initiative) Validate() error {
 	return firstError(
 		field("Slug", ValidateSlug(i.Slug)),
 		RequireText("Title", i.Title),
+		field("Git.BaseCommit", ValidCommit(i.Git.BaseCommit)),
 	)
 }
 

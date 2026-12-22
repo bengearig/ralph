@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/gitnaming"
 	"github.com/bengearig/ralph/internal/harness"
@@ -36,20 +37,25 @@ type Plan struct {
 	Milestone  Ref    `json:"milestone"`
 	// OneOff marks a task run on its own: both refs are the task's, and
 	// MilestoneID is the hidden milestone that holds it.
-	OneOff         bool               `json:"one_off,omitempty"`
-	MilestoneID    int64              `json:"-"`
-	Branch         string             `json:"branch"`
-	BaseBranch     string             `json:"base_branch"`
-	Harness        string             `json:"harness"`
-	Model          string             `json:"model,omitempty"`
-	Command        []string           `json:"command"`
-	Tasks          []service.TaskView `json:"tasks"`
-	MaxIterations  int                `json:"max_iterations"`
-	StallThreshold int                `json:"stall_threshold"`
-	CommitPerTask  bool               `json:"commit_per_task"`
-	CommitTrailer  bool               `json:"commit_trailer"`
-	Warnings       []string           `json:"warnings,omitempty"`
-	FirstPrompt    string             `json:"first_prompt,omitempty"`
+	OneOff      bool   `json:"one_off,omitempty"`
+	MilestoneID int64  `json:"-"`
+	Branch      string `json:"branch"`
+	BaseBranch  string `json:"base_branch"`
+	// InitiativeBranch is the initiative's recorded branch, which is then
+	// also BaseBranch.
+	InitiativeBranch string             `json:"initiative_branch,omitempty"`
+	Harness          string             `json:"harness"`
+	Model            string             `json:"model,omitempty"`
+	Command          []string           `json:"command"`
+	Tasks            []service.TaskView `json:"tasks"`
+	MaxIterations    int                `json:"max_iterations"`
+	StallThreshold   int                `json:"stall_threshold"`
+	CommitPerTask    bool               `json:"commit_per_task"`
+	CommitTrailer    bool               `json:"commit_trailer"`
+	Warnings         []string           `json:"warnings,omitempty"`
+	// CatchUp is the warning among Warnings about the initiative branch.
+	CatchUp     string `json:"-"`
+	FirstPrompt string `json:"first_prompt,omitempty"`
 }
 
 // Planner builds loop plans.
@@ -128,7 +134,12 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	plan.BaseBranch = repo.BaseBranch
+	initiative, err := st.GetInitiative(ctx, dm.InitiativeID)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.BaseBranch = drift.EffectiveBase(initiative, repo)
+	plan.InitiativeBranch = initiative.Git.Branch
 
 	res, err := cfg.ResolveStep(config.StepLoop)
 	if err != nil {
@@ -176,6 +187,17 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 			return Plan{}, fmt.Errorf("%w: %s is %s", ErrNothingToLoop, work.DisplayID, all[0].Status)
 		}
 		return Plan{}, ErrNothingToLoop
+	}
+
+	if p.WarnOnly && plan.InitiativeBranch != "" {
+		warning, err := p.previewCatchUp(ctx, plan, m, repo.BaseBranch)
+		if err != nil {
+			return Plan{}, err
+		}
+		if warning != "" {
+			plan.Warnings = append(plan.Warnings, warning)
+			plan.CatchUp = warning
+		}
 	}
 
 	firstID, err := domain.ParseID(domain.KindTask, plan.Tasks[0].ID)

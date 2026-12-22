@@ -30,10 +30,11 @@ func (r branchRun) milestoneID() (int64, error) {
 }
 
 // prepareBranch checks out the milestone branch, creating it from the base
-// branch when needed, and records the branch when the milestone has no
-// record yet. A recorded branch must first pass the drift check. Uncommitted
-// changes are allowed only when already on the milestone branch, where they
-// are the previous run's unfinished work.
+// branch when needed, and records the branch when the milestone has no record
+// yet. An initiative branch is first caught up with the repository base, and a
+// recorded branch must pass the drift check. Uncommitted changes are allowed
+// only when already on the milestone branch, where they are the previous run's
+// unfinished work.
 func prepareBranch(ctx context.Context, r branchRun) error {
 	id, err := r.milestoneID()
 	if err != nil {
@@ -48,16 +49,22 @@ func prepareBranch(ctx context.Context, r branchRun) error {
 		return fmt.Errorf("%s's recorded branch %s differs from the planned %s; plan again", r.plan.Milestone.ID, recorded, branch)
 	}
 
+	current, err := r.repo.CurrentBranch(ctx)
+	if err != nil {
+		return err
+	}
+	// Before the drift check, which judges against the initiative branch.
+	if r.plan.InitiativeBranch != "" {
+		if err := r.catchUp(ctx, id, m, current); err != nil {
+			return err
+		}
+	}
+
 	var report *drift.Report
 	if recorded != "" {
 		if report, err = r.checkDrift(ctx, id); err != nil {
 			return err
 		}
-	}
-
-	current, err := r.repo.CurrentBranch(ctx)
-	if err != nil {
-		return err
 	}
 	start, err := r.checkout(ctx, branch, current)
 	if err != nil {
@@ -252,9 +259,12 @@ func (r branchRun) recordBranch(ctx context.Context, id int64, g domain.Mileston
 // baseRef returns the first of the local and remote-tracking base branch refs
 // that exists, or "" when neither does.
 func (r branchRun) baseRef(ctx context.Context) (string, error) {
-	base := r.plan.BaseBranch
-	for _, ref := range []string{"refs/heads/" + base, "refs/remotes/" + r.cfg.Git.Remote + "/" + base} {
-		ok, err := r.repo.RefExists(ctx, ref)
+	return firstRef(ctx, r.repo, r.cfg.Git.Remote, r.plan.BaseBranch)
+}
+
+func firstRef(ctx context.Context, repo git.Repo, remote, branch string) (string, error) {
+	for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/" + remote + "/" + branch} {
+		ok, err := repo.RefExists(ctx, ref)
 		if err != nil {
 			return "", err
 		}

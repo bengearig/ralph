@@ -83,7 +83,7 @@ func DependencyCheck(ctx context.Context, svc *service.Service, cfg *config.Conf
 
 	findings := []DependencyFinding{}
 	for _, d := range deps {
-		f, err := CheckDependency(ctx, svc, cfg, projectDir, d.id)
+		f, err := CheckDependency(ctx, svc, cfg, projectDir, m, d.id)
 		if err != nil {
 			return nil, err
 		}
@@ -93,13 +93,13 @@ func DependencyCheck(ctx context.Context, svc *service.Service, cfg *config.Conf
 }
 
 // CheckDependency reports whether the milestone with the given ID is
-// satisfied as a dependency. Git is touched only when it is DONE.
-func CheckDependency(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, id int64) (DependencyFinding, error) {
+// satisfied as a dependency of dependent. Git is touched only when it is DONE.
+func CheckDependency(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (DependencyFinding, error) {
 	dm, err := svc.GetMilestone(ctx, id)
 	if err != nil {
 		return DependencyFinding{}, err
 	}
-	return ClassifyDependency(ctx, dm, func(ctx context.Context) (drift.Input, error) {
+	return ClassifyDependency(ctx, dependent, dm, func(ctx context.Context) (drift.Input, error) {
 		in, err := drift.NewInput(ctx, svc, cfg, projectDir, id)
 		if errors.Is(err, git.ErrNotGitRepo) {
 			return drift.Input{}, errors.New("checking dependencies needs a git repository")
@@ -108,11 +108,13 @@ func CheckDependency(ctx context.Context, svc *service.Service, cfg *config.Conf
 	})
 }
 
-// ClassifyDependency turns a dependency milestone into a finding. input builds
-// the dependency's drift input and is called only when the milestone is DONE.
-// A dependency not merged into the local base is checked once more against the
-// last fetched remote-tracking base; nothing is fetched.
-func ClassifyDependency(ctx context.Context, dm service.MilestoneView, input func(context.Context) (drift.Input, error)) (DependencyFinding, error) {
+// ClassifyDependency turns a dependency of dependent into a finding. input
+// builds the dependency's drift input and is called only when the milestone is
+// DONE. A dependency in dependent's initiative is judged against its effective
+// base, any other one (a one-off has an initiative to itself) against the
+// repository base. A dependency not merged is checked once more against the
+// last fetched remote-tracking repository base; nothing is fetched.
+func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView, input func(context.Context) (drift.Input, error)) (DependencyFinding, error) {
 	f := DependencyFinding{ID: dm.ID}
 	switch {
 	case dm.Status == domain.MilestoneCancelled:
@@ -126,20 +128,38 @@ func ClassifyDependency(ctx context.Context, dm service.MilestoneView, input fun
 		if err != nil {
 			return f, err
 		}
+		own := in
+		external := dependent.InitiativeID != dm.InitiativeID
+		if external {
+			in = in.OnRepositoryBase()
+		}
 		r, err := drift.Check(ctx, in)
 		if err != nil {
 			return f, err
 		}
 		if r.State != drift.StateMerged {
-			stale, err := mergedOnlyRemotely(ctx, in)
+			base := in.OnRepositoryBase()
+			stale, err := mergedOnlyRemotely(ctx, base)
 			if err != nil {
 				return f, err
 			}
 			if stale {
 				f.State = DependencyBaseStale
-				f.Reason = fmt.Sprintf("is merged into %s/%s, but local %s is behind", in.Remote, in.BaseBranch, in.BaseBranch)
+				f.Reason = fmt.Sprintf("is merged into %s/%s, but local %s is behind", base.Remote, base.BaseBranch, base.BaseBranch)
 				f.Fix = names.Binary + " sync"
 				return f, nil
+			}
+			if external {
+				onBranch, err := mergedIntoInitiativeBranch(ctx, own)
+				if err != nil {
+					return f, err
+				}
+				if onBranch {
+					f.State = DependencyNotMerged
+					f.Reason = fmt.Sprintf("is on branch %s and not yet in %s", own.BaseBranch, in.BaseBranch)
+					f.Fix = fmt.Sprintf("open and merge %s's pull request from %s into %s", dm.InitiativeID, own.BaseBranch, in.BaseBranch)
+					return f, nil
+				}
 			}
 		}
 		switch r.State {
@@ -156,6 +176,19 @@ func ClassifyDependency(ctx context.Context, dm service.MilestoneView, input fun
 		}
 	}
 	return f, nil
+}
+
+// mergedIntoInitiativeBranch reports whether the milestone is merged into its
+// initiative's branch. A branch that no longer exists holds nothing.
+func mergedIntoInitiativeBranch(ctx context.Context, in drift.Input) (bool, error) {
+	if in.BaseBranch == in.RepositoryBase {
+		return false, nil
+	}
+	r, err := drift.Check(ctx, in)
+	if errors.Is(err, domain.ErrInvalid) {
+		return false, nil
+	}
+	return r.State == drift.StateMerged, err
 }
 
 // mergedOnlyRemotely reports whether the dependency is merged into the

@@ -188,7 +188,7 @@ func TestMilestoneMergeJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		t.Fatalf("stdout is not a single JSON object: %v\n%s", err, out)
 	}
-	for _, k := range []string{"merged", "already_merged", "branch_deleted", "from", "to", "warnings"} {
+	for _, k := range []string{"base_is_initiative_branch", "merged", "already_merged", "branch_deleted", "from", "to", "warnings"} {
 		if _, ok := raw[k]; !ok {
 			t.Errorf("JSON lacks %q: %s", k, out)
 		}
@@ -204,11 +204,46 @@ func TestMilestoneMergeJSON(t *testing.T) {
 	}
 }
 
+func TestMilestoneMergeInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	e := newMergeEnv(t)
+	const branch = "ralph/initiative/sso"
+	from := e.git("rev-parse", "main")
+	to := e.git("rev-parse", e.branch)
+	e.git("branch", branch, "main")
+	g := domain.InitiativeGit{Branch: branch, BaseCommit: from}
+	if err := e.service().RecordInitiativeGit(t.Context(), 1, g); err != nil {
+		t.Fatal(err)
+	}
+
+	change := ": " + from[:12] + ".." + to[:12] + "\n"
+	want := "would merge M-1 into initiative branch " + branch + change + "would keep branch " + e.branch + "\ndry run: nothing changed\n"
+	if out := e.mustRun("milestone", "merge", "M-1", "--dry-run"); out != want {
+		t.Errorf("dry run = %q, want %q", out, want)
+	}
+	want = "merged M-1 into initiative branch " + branch + change + "branch " + e.branch + " kept\n"
+	if out := e.mustRun("milestone", "merge", "M-1"); out != want {
+		t.Errorf("output = %q, want %q", out, want)
+	}
+	if e.git("rev-parse", branch) != to || e.git("rev-parse", "main") != from || e.git("branch", "--show-current") != "main" {
+		t.Error("only the initiative branch should move")
+	}
+	want = "M-1 is already merged into initiative branch " + branch + "\n"
+	if out := e.mustRun("milestone", "merge", "M-1"); out != want {
+		t.Errorf("second run = %q, want %q", out, want)
+	}
+	var res map[string]any
+	e.mustJSON(&res, "milestone", "merge", "M-1")
+	if res["base_is_initiative_branch"] != true || res["base_branch"] != branch || res["merged_recorded"] != false {
+		t.Errorf("JSON = %v", res)
+	}
+}
+
 func TestMilestoneMergeHelp(t *testing.T) {
 	t.Parallel()
 	e := newPlanEnv(t)
 	out := strings.Join(strings.Fields(e.mustRun("milestone", "merge", "--help")), " ")
-	mustContain(t, out, "--dry-run", "--delete-branch", "never creates a merge commit", "never pushes", "left checked out", names.Binary+" milestone reconcile")
+	mustContain(t, out, "--dry-run", "--delete-branch", "never creates a merge commit", "never pushes", "left checked out", "initiative branch", names.Binary+" milestone reconcile")
 }
 
 func TestMilestoneMergePrintsRecorded(t *testing.T) {

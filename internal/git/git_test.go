@@ -586,6 +586,64 @@ func TestDeleteBranch(t *testing.T) {
 	}
 }
 
+func TestDeleteBranchMergedInto(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	if err := r.CreateBranch(ctx, "work", "main"); err != nil {
+		t.Fatal(err)
+	}
+	addCommit(t, r, "a.txt")
+	mustRun(t, r, "branch", "target")
+	mustRun(t, r, "switch", "--quiet", "main")
+	refuse := func(name, into, want string) {
+		t.Helper()
+		err := r.DeleteBranchMergedInto(ctx, name, into)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("delete %s merged into %s: err = %v, want %q", name, into, err, want)
+		}
+		if ok, _ := r.BranchExists(ctx, name); !ok {
+			t.Errorf("%s should remain", name)
+		}
+	}
+	refuse("work", "main", "not fully merged into main")
+	refuse("work", "work", "itself")
+	wt := filepath.Join(t.TempDir(), "wt")
+	mustRun(t, r, "worktree", "add", "--quiet", wt, "work")
+	refuse("work", "target", "work")
+	mustRun(t, r, "worktree", "remove", wt)
+	if err := r.DeleteBranchMergedInto(ctx, "work", "target"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := r.BranchExists(ctx, "work"); ok {
+		t.Error("work should be gone")
+	}
+}
+
+func TestAddBranch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	start := mustRun(t, r, "rev-parse", "HEAD")
+	commitFile(t, r, "later.txt", "l\n", "later")
+
+	if err := r.AddBranch(ctx, "topic", start); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRun(t, r, "rev-parse", "topic"); got != start {
+		t.Errorf("topic = %s, want %s", got, start)
+	}
+	if got := mustRun(t, r, "branch", "--show-current"); got != "main" {
+		t.Errorf("checked out %q, want main", got)
+	}
+	if err := r.AddBranch(ctx, "topic", "HEAD"); err == nil {
+		t.Error("an existing branch was replaced")
+	}
+	if got := mustRun(t, r, "rev-parse", "topic"); got != start {
+		t.Errorf("topic moved to %s", got)
+	}
+}
+
 func TestResetHard(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

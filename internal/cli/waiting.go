@@ -12,21 +12,25 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 )
 
-type dependencyCheck func(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, id int64) (loop.DependencyFinding, error)
+type dependencyCheck func(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (loop.DependencyFinding, error)
+
+// waitingKey includes the dependent's initiative because the base a dependency
+// is judged against depends on it.
+type waitingKey struct{ dependency, initiative string }
 
 // waitingChecker reports why milestones are waiting. It is informational:
 // anything that prevents a check yields no findings. Each dependency is
-// checked once per checker.
+// checked once per dependent initiative.
 type waitingChecker struct {
 	a     *app
 	check dependencyCheck
-	cache map[string]loop.DependencyFinding
+	cache map[waitingKey]loop.DependencyFinding
 	// repo is unset until the first check, then whether the project is in a git repository.
 	repo *bool
 }
 
 func (a *app) newWaitingChecker() *waitingChecker {
-	return &waitingChecker{a: a, check: loop.CheckDependency, cache: map[string]loop.DependencyFinding{}}
+	return &waitingChecker{a: a, check: loop.CheckDependency, cache: map[waitingKey]loop.DependencyFinding{}}
 }
 
 // findings returns a finding for every dependency of m, in DependsOn order,
@@ -49,15 +53,16 @@ func (w *waitingChecker) findings(ctx context.Context, m service.MilestoneView) 
 	}
 	out := make([]loop.DependencyFinding, 0, len(m.DependsOn))
 	for _, ref := range m.DependsOn {
-		if f, ok := w.cache[ref]; ok {
+		key := waitingKey{ref, m.InitiativeID}
+		if f, ok := w.cache[key]; ok {
 			out = append(out, f)
 			continue
 		}
 		id, err := domain.ParseID(domain.KindMilestone, ref)
 		if err == nil {
 			var f loop.DependencyFinding
-			if f, err = w.check(ctx, w.a.svc, w.a.cfg, w.a.projectDir, id); err == nil {
-				w.cache[ref] = f
+			if f, err = w.check(ctx, w.a.svc, w.a.cfg, w.a.projectDir, m, id); err == nil {
+				w.cache[key] = f
 				out = append(out, f)
 				continue
 			}

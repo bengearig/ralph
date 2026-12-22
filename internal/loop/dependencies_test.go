@@ -266,3 +266,151 @@ func TestPlanDependencies(t *testing.T) {
 		t.Errorf("satisfied: %v %v", plan.Warnings, err)
 	}
 }
+
+// otherDependent adds a milestone of another initiative depending on ids.
+func (e *env) otherDependent(t *testing.T, ids ...int64) int64 {
+	t.Helper()
+	ctx := t.Context()
+	i, err := e.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	iID, _ := domain.ParseID(domain.KindInitiative, i.ID)
+	m, err := e.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: iID, Title: "Invoices", DependsOn: ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := domain.ParseID(domain.KindMilestone, m.ID)
+	return id
+}
+
+// recordInitiativeBranch creates the branch of the env's initiative at main.
+func (e *env) recordInitiativeBranch(t *testing.T) {
+	t.Helper()
+	tip := gitCmd(t, e.dir, "rev-parse", "main")
+	gitCmd(t, e.dir, "branch", testInitiativeBranch, tip)
+	g := domain.InitiativeGit{Branch: testInitiativeBranch, BaseCommit: tip}
+	if err := e.svc.RecordInitiativeGit(t.Context(), e.iID, g); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mergeIntoInitiative fast-forwards the initiative branch to branch.
+func (e *env) mergeIntoInitiative(t *testing.T, branch string) {
+	t.Helper()
+	gitCmd(t, e.dir, "switch", "--quiet", testInitiativeBranch)
+	gitCmd(t, e.dir, "merge", "--quiet", "--ff-only", branch)
+	gitCmd(t, e.dir, "switch", "--quiet", "main")
+}
+
+func (e *env) checkFor(t *testing.T, dependent int64) DependencyFinding {
+	t.Helper()
+	fs, err := DependencyCheck(t.Context(), e.svc, e.cfg, e.dir, dependent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 {
+		t.Fatalf("findings = %+v", fs)
+	}
+	return fs[0]
+}
+
+func TestDependencyCheckInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	for _, deleted := range []bool{false, true} {
+		e := newDepEnv(t)
+		e.recordInitiativeBranch(t)
+		dep := e.depMilestone(t, "Dep", doneSteps...)
+		e.depBranch(t, dep, "ralph/dep")
+		e.dependOn(t, dep)
+		other := e.otherDependent(t, dep)
+		oneOff := *e
+		oneOff.useOneOff(t, "Fix login")
+		oneOff.dependOn(t, dep)
+
+		bin := names.Binary
+		notMerged := func(base string) DependencyFinding {
+			return DependencyFinding{ID: "M-2", State: DependencyNotMerged,
+				Reason: "branch ralph/dep is not merged into " + base, Fix: bin + " milestone merge M-2"}
+		}
+		if got := e.checkFor(t, e.mID); got != notMerged(testInitiativeBranch) {
+			t.Errorf("same initiative, unmerged = %+v", got)
+		}
+		if got := e.checkFor(t, other); got != notMerged("main") {
+			t.Errorf("other initiative, unmerged = %+v", got)
+		}
+
+		e.mergeIntoInitiative(t, "ralph/dep")
+		if deleted {
+			gitCmd(t, e.dir, "branch", "-D", "ralph/dep")
+		}
+		satisfied := DependencyFinding{ID: "M-2", Satisfied: true, State: DependencySatisfied}
+		if got := e.checkFor(t, e.mID); got != satisfied {
+			t.Errorf("deleted=%t: same initiative = %+v", deleted, got)
+		}
+		onBranch := DependencyFinding{ID: "M-2", State: DependencyNotMerged,
+			Reason: "is on branch " + testInitiativeBranch + " and not yet in main",
+			Fix:    "open and merge I-1's pull request from " + testInitiativeBranch + " into main"}
+		if got := e.checkFor(t, other); got != onBranch {
+			t.Errorf("deleted=%t: other initiative = %+v", deleted, got)
+		}
+		if got := oneOff.checkFor(t, oneOff.mID); got != onBranch {
+			t.Errorf("deleted=%t: one-off = %+v", deleted, got)
+		}
+
+		gitCmd(t, e.dir, "merge", "--quiet", "--no-ff", "-m", "merge initiative", testInitiativeBranch)
+		for name, got := range map[string]DependencyFinding{
+			"same initiative":  e.checkFor(t, e.mID),
+			"other initiative": e.checkFor(t, other),
+			"one-off":          oneOff.checkFor(t, oneOff.mID),
+		} {
+			if got != satisfied {
+				t.Errorf("deleted=%t: %s after reaching main = %+v", deleted, name, got)
+			}
+		}
+	}
+}
+
+func TestDependencyCheckMissingInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	e := newDepEnv(t)
+	e.recordInitiativeBranch(t)
+	dep := e.depMilestone(t, "Dep", doneSteps...)
+	e.depBranch(t, dep, "ralph/dep")
+	other := e.otherDependent(t, dep)
+	gitCmd(t, e.dir, "branch", "-D", testInitiativeBranch)
+
+	if got := e.checkFor(t, other); got.State != DependencyNotMerged || got.Reason != "branch ralph/dep is not merged into main" {
+		t.Errorf("unmerged = %+v", got)
+	}
+	gitCmd(t, e.dir, "merge", "--quiet", "--ff-only", "ralph/dep")
+	if got := e.checkFor(t, other); !got.Satisfied {
+		t.Errorf("merged = %+v", got)
+	}
+}
+
+func TestDependencyCheckStaleRepositoryBaseWithInitiativeBranch(t *testing.T) {
+	t.Parallel()
+	e := newDepEnv(t)
+	bare := t.TempDir()
+	gitCmd(t, bare, "init", "--quiet", "--bare")
+	gitCmd(t, e.dir, "remote", "add", "origin", bare)
+	gitCmd(t, e.dir, "push", "--quiet", "origin", "main")
+	oldMain := gitCmd(t, e.dir, "rev-parse", "main")
+	e.recordInitiativeBranch(t)
+	dep := e.depMilestone(t, "Dep", doneSteps...)
+	e.depBranch(t, dep, "ralph/dep")
+	e.dependOn(t, dep)
+	other := e.otherDependent(t, dep)
+	gitCmd(t, e.dir, "merge", "--quiet", "--no-ff", "-m", "merge dep", "ralph/dep")
+	gitCmd(t, e.dir, "push", "--quiet", "origin", "main")
+	gitCmd(t, e.dir, "reset", "--quiet", "--hard", oldMain)
+
+	want := DependencyFinding{ID: "M-2", State: DependencyBaseStale,
+		Reason: "is merged into origin/main, but local main is behind", Fix: names.Binary + " sync"}
+	for name, id := range map[string]int64{"same initiative": e.mID, "other initiative": other} {
+		if got := e.checkFor(t, id); got != want {
+			t.Errorf("%s = %+v, want %+v", name, got, want)
+		}
+	}
+}

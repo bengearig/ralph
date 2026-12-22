@@ -123,12 +123,13 @@ type Config struct {
 
 // GitConfig controls how ralph names branches and commits and talks to git.
 type GitConfig struct {
-	BranchTemplate    string `koanf:"branch_template" json:"branch_template"`
-	CommitTemplate    string `koanf:"commit_template" json:"commit_template"`
-	CommitTrailer     bool   `koanf:"commit_trailer" json:"commit_trailer"`
-	CommitCardTrailer bool   `koanf:"commit_card_trailer" json:"commit_card_trailer"`
-	Remote            string `koanf:"remote" json:"remote"`
-	StaleBase         string `koanf:"stale_base" json:"stale_base"`
+	BranchTemplate           string `koanf:"branch_template" json:"branch_template"`
+	InitiativeBranchTemplate string `koanf:"initiative_branch_template" json:"initiative_branch_template"`
+	CommitTemplate           string `koanf:"commit_template" json:"commit_template"`
+	CommitTrailer            bool   `koanf:"commit_trailer" json:"commit_trailer"`
+	CommitCardTrailer        bool   `koanf:"commit_card_trailer" json:"commit_card_trailer"`
+	Remote                   string `koanf:"remote" json:"remote"`
+	StaleBase                string `koanf:"stale_base" json:"stale_base"`
 }
 
 // PRConfig controls opening pull requests.
@@ -596,6 +597,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	checkTemplate("git.branch_template", c.Git.BranchTemplate)
+	checkTemplate("git.initiative_branch_template", c.Git.InitiativeBranchTemplate)
 	checkTemplate("git.commit_template", c.Git.CommitTemplate)
 	if c.Git.Remote == "" || strings.IndexFunc(c.Git.Remote, unicode.IsSpace) >= 0 {
 		errs = append(errs, fmt.Errorf("git.remote: %q is not valid; it must be non-blank and contain no whitespace", c.Git.Remote))

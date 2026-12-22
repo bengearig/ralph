@@ -31,9 +31,9 @@ const bypassPermissionsMode = "bypassPermissions"
 
 func (b *builder) loopCommand() *cobra.Command {
 	var milestone, initiative, task string
-	var dryRun, showPrompt, force bool
+	var dryRun, showPrompt, force, merge bool
 	cmd := &cobra.Command{
-		Use:   "loop (--milestone M-n | --initiative I-n | --task T-n)",
+		Use:   "loop (--milestone M-n | --initiative I-n [--merge] | --task T-n)",
 		Short: "Run the RALPH loop over a milestone's tasks or a one-off task",
 		Long: fmt.Sprintf(`Runs one fresh, headless harness session per task on the milestone's branch,
 committing each task that reaches DONE. BLOCKED and PROPOSED tasks are skipped.
@@ -49,6 +49,11 @@ The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
 
+In an initiative that has a branch, milestone branches start from it. Before
+starting a milestone with no work of its own, the loop fast-forwards that
+branch to the base branch, and refuses (exit code 3) when the two have
+diverged; --force does not skip this.
+
 --dry-run prints the plan and changes nothing; with --show-prompt it includes
 the first iteration's prompt.
 
@@ -58,12 +63,36 @@ per invocation, after checking that earlier milestones are merged or cancelled.
 (exit code 3) at the first milestone that needs a person, including a DONE one
 that still needs a merge (%[2]s milestone merge).
 
+With --initiative I-n --merge the loop carries on: it runs each ready milestone,
+merges each finished one into the initiative's own branch, and repeats until the
+initiative is complete or a milestone needs a person. It creates that branch
+(git.initiative_branch_template) from the local base branch before its first
+run or merge, without checking it out, or adopts an unrecorded branch of that
+name that has no commits of its own. Creating it is refused (exit code 3) when
+a milestone belongs to a repository other than the primary one, or records a
+pull request that is not merged into the base branch. Nothing is pushed, the
+base branch is not merged into, and the starting branch stays checked out.
+loop.max_iterations applies to each milestone. --force never skips a merge
+refusal. With --json one document describes every step and the result;
+progress goes to stderr. --dry-run creates and records nothing. It exits 0 when
+the initiative is complete, 3 when a person is needed, 130 when interrupted and
+1 on other errors.
+
 With --task T-n the loop runs a one-off task (one created without a milestone,
 for example with %[2]s task quick) on its own branch. A task that belongs to a
 milestone is refused with the milestone to run instead.`, names.ProjectDir, names.Binary),
+		Example: fmt.Sprintf(`  %[1]s loop --milestone M-1
+  %[1]s loop --initiative I-1 --merge --dry-run
+  %[1]s loop --initiative I-1 --merge`, names.Binary),
 		Args: cobra.NoArgs,
+		PreRunE: func(*cobra.Command, []string) error {
+			if merge && initiative == "" {
+				return errors.New("--merge requires --initiative")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			opts := loopOptions{dryRun: dryRun, showPrompt: showPrompt, force: force}
+			opts := loopOptions{dryRun: dryRun, showPrompt: showPrompt, force: force, merge: merge}
 			if initiative != "" {
 				id, err := parseID(domain.KindInitiative, initiative)
 				if err != nil {
@@ -97,13 +126,16 @@ milestone is refused with the milestone to run instead.`, names.ProjectDir, name
 	f.BoolVar(&force, "force", false, "ignore unmerged milestone dependencies and the stale-base check")
 	f.StringVar(&initiative, "initiative", "", "initiative to advance by its next ready milestone, e.g. I-1")
 	f.StringVar(&task, "task", "", "one-off task to run, e.g. T-12")
+	f.BoolVar(&merge, "merge", false, "with --initiative, run and merge milestones into the initiative branch until it is complete")
 	cmd.MarkFlagsOneRequired("milestone", "initiative", "task")
 	cmd.MarkFlagsMutuallyExclusive("milestone", "initiative", "task")
 	return cmd
 }
 
 type loopOptions struct {
-	dryRun, showPrompt, force bool
+	dryRun, showPrompt, force, merge bool
+	// inChain leaves the JSON result to the chain's one document.
+	inChain bool
 	// baseChecked marks that the stale-base guard already ran.
 	baseChecked bool
 }
@@ -156,11 +188,13 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 		Executor:   executor.NewLocal(a.projectDir, h),
 		Out:        a.rt.Err,
 	}.Run(ctx, plan)
-	if a.json {
+	switch {
+	case a.json && opts.inChain:
+	case a.json:
 		if err := writeJSON(a.rt.Out, out); err != nil {
 			return out, errors.Join(runErr, err)
 		}
-	} else if out.Iterations > 0 {
+	case out.Iterations > 0:
 		if _, err := fmt.Fprintf(a.rt.Out, "%s: %s after %d iteration(s); %d done, %d commit(s), %d blocked, %d proposed, %s\n",
 			out.Milestone, out.StopReason, out.Iterations, len(out.Done), len(out.Commits),
 			len(out.Blocked), len(out.Proposed), loop.FormatCost(out.CostUSD)); err != nil {
@@ -193,68 +227,31 @@ func (n chainNext) stopMessage() string {
 }
 
 // loopInitiative runs the initiative's next ready milestone, or reports why
-// it cannot.
+// it cannot. With --merge it hands over to the chain.
 func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) error {
-	iRef := domain.FormatID(domain.KindInitiative, id)
-	ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{})
+	if opts.merge && !opts.dryRun {
+		return a.loopChain(ctx, id, opts)
+	}
+	baseWarnings, err := a.guardInitiativeBase(ctx, id, opts)
 	if err != nil {
 		return err
 	}
-	var baseWarnings []string
-	for _, m := range ms {
-		if m.Status == domain.MilestoneCancelled {
-			continue
-		}
-		mID, err := parseID(domain.KindMilestone, m.ID)
-		if err != nil {
-			return err
-		}
-		if baseWarnings, err = a.guardBase(ctx, mID, opts); err != nil {
-			return err
-		}
-		opts.baseChecked = true
-		break
-	}
+	opts.baseChecked = true
 	entries, err := loop.Overview(ctx, a.svc, a.cfg, a.projectDir, id, opts.force)
 	if err != nil {
 		return err
 	}
-	step := loop.NextStep(entries)
-	next := newChainNext(step)
+	step := loop.NextStep(entries, opts.merge)
 	if opts.dryRun {
-		for _, w := range baseWarnings {
-			a.warn(w)
-		}
-		if a.json {
-			return writeJSON(a.rt.Out, struct {
-				Initiative string            `json:"initiative"`
-				Entries    []loop.ChainEntry `json:"entries"`
-				Next       chainNext         `json:"next"`
-			}{iRef, entries, next})
-		}
-		rows := make([][]string, 0, len(entries))
-		for _, e := range entries {
-			rows = append(rows, []string{e.Milestone, e.Status, e.Disposition, e.Reason})
-		}
-		if len(rows) > 0 {
-			if err := writeTable(a.rt.Out, []string{"ID", "STATUS", "DISPOSITION", "REASON"}, rows); err != nil {
-				return err
-			}
-		}
-		switch step.Action {
-		case loop.ActionRun:
-			_, err = fmt.Fprintf(a.rt.Out, "next: run %s\n", next.Milestone)
-		case loop.ActionStop:
-			_, err = fmt.Fprintf(a.rt.Out, "next: stop at %s\n", next.stopMessage())
-		default:
-			_, err = fmt.Fprintln(a.rt.Out, "next: complete")
-		}
-		return err
+		return a.printChain(ctx, id, opts, entries, step, baseWarnings)
 	}
+	next := newChainNext(step)
 	switch step.Action {
 	case loop.ActionComplete:
-		_, err := fmt.Fprintf(a.rt.Out, "initiative %s is complete: every milestone is merged or cancelled\n", iRef)
-		return err
+		return a.printComplete(ctx, id, func(format string, args ...any) error {
+			_, err := fmt.Fprintf(a.rt.Out, format, args...)
+			return err
+		})
 	case loop.ActionStop:
 		msg := "stopped at " + next.stopMessage()
 		if _, err := fmt.Fprintln(a.rt.Out, msg); err != nil {
@@ -269,13 +266,123 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 	for _, w := range baseWarnings {
 		a.warn(w)
 	}
-	opts.baseChecked = true
 	out, err := a.loopMilestone(ctx, mID, opts)
 	if err == nil && out.StopReason == loop.StopCompleted && !a.json {
 		_, err = fmt.Fprintf(a.rt.Out, "%s is DONE; review it, then merge it and run %s loop --initiative %s again for the next one\n",
-			next.Milestone, names.Binary, iRef)
+			next.Milestone, names.Binary, domain.FormatID(domain.KindInitiative, id))
 	}
 	return err
+}
+
+// guardInitiativeBase applies the stale base guard to the repository of the
+// initiative's first milestone that is not cancelled.
+func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOptions) ([]string, error) {
+	ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range ms {
+		if m.Status == domain.MilestoneCancelled {
+			continue
+		}
+		mID, err := parseID(domain.KindMilestone, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		return a.guardBase(ctx, mID, opts)
+	}
+	return nil, nil
+}
+
+func (a *app) printComplete(ctx context.Context, id int64, printf func(string, ...any) error) error {
+	i, err := a.svc.GetInitiative(ctx, id)
+	if err != nil {
+		return err
+	}
+	msg := fmt.Sprintf("initiative %s is complete: every milestone is merged or cancelled", i.ID)
+	if i.Branch != "" {
+		msg += "; the work is on branch " + i.Branch
+	}
+	return printf("%s\n", msg)
+}
+
+// printChain is the dry run of loop --initiative.
+func (a *app) printChain(ctx context.Context, id int64, opts loopOptions, entries []loop.ChainEntry, step loop.ChainStep, warnings []string) error {
+	next := newChainNext(step)
+	var branch string
+	if opts.merge {
+		var err error
+		if branch, err = loop.ResolveInitiativeBranch(ctx, a.svc, a.cfg, id); err != nil {
+			return err
+		}
+		more, err := a.previewChainStep(ctx, id, step)
+		if err != nil {
+			return err
+		}
+		warnings = append(warnings, more...)
+	}
+	for _, w := range warnings {
+		a.warn(w)
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			Initiative       string            `json:"initiative"`
+			InitiativeBranch string            `json:"initiative_branch,omitempty"`
+			Entries          []loop.ChainEntry `json:"entries"`
+			Next             chainNext         `json:"next"`
+		}{domain.FormatID(domain.KindInitiative, id), branch, entries, next})
+	}
+	rows := make([][]string, 0, len(entries))
+	for _, e := range entries {
+		rows = append(rows, []string{e.Milestone, e.Status, e.Disposition, e.Reason})
+	}
+	if len(rows) > 0 {
+		if err := writeTable(a.rt.Out, []string{"ID", "STATUS", "DISPOSITION", "REASON"}, rows); err != nil {
+			return err
+		}
+	}
+	var err error
+	switch step.Action {
+	case loop.ActionRun:
+		_, err = fmt.Fprintf(a.rt.Out, "next: run %s\n", next.Milestone)
+	case loop.ActionMerge:
+		_, err = fmt.Fprintf(a.rt.Out, "next: merge %s into %s\n", next.Milestone, branch)
+	case loop.ActionStop:
+		_, err = fmt.Fprintf(a.rt.Out, "next: stop at %s\n", next.stopMessage())
+	default:
+		_, err = fmt.Fprintln(a.rt.Out, "next: complete")
+	}
+	return err
+}
+
+// previewChainStep returns what would refuse the chain's next run or merge
+// step before it starts.
+func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainStep) ([]string, error) {
+	if step.Action != loop.ActionRun && step.Action != loop.ActionMerge {
+		return nil, nil
+	}
+	_, err := loop.CheckInitiativeBranch(ctx, a.svc, a.cfg, a.projectDir, id)
+	if errors.Is(err, errs.ErrNeedsHuman) {
+		return []string{"would refuse: " + strings.TrimPrefix(err.Error(), errs.ErrNeedsHuman.Error()+": ")}, nil
+	}
+	if err != nil || step.Action != loop.ActionRun {
+		return nil, err
+	}
+	mID, err := parseID(domain.KindMilestone, step.Entry.Milestone)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := loop.Planner{
+		Service:    a.svc,
+		Config:     a.cfg,
+		ProjectDir: a.projectDir,
+		Force:      true,
+		WarnOnly:   true,
+	}.Plan(ctx, mID)
+	if err != nil || plan.CatchUp == "" {
+		return nil, err
+	}
+	return []string{plan.CatchUp}, nil
 }
 
 // guardBase fetches the milestone's base branch and refuses, or in a dry run

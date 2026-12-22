@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	branchKey = "git.branch_template"
-	commitKey = "git.commit_template"
+	branchKey           = "git.branch_template"
+	initiativeBranchKey = "git.initiative_branch_template"
+	commitKey           = "git.commit_template"
 )
 
 // keyField is what makes a template use a card key.
@@ -100,6 +101,18 @@ func LookupMilestoneBranch(ctx context.Context, l KeyLookup, tmpl string, initia
 	return BranchName(tmpl, initiative, milestone)
 }
 
+// LookupInitiativeBranch is InitiativeBranchName with the initiative's card key
+// read through l. A recorded branch is returned without a lookup.
+func LookupInitiativeBranch(ctx context.Context, l KeyLookup, tmpl string, initiative Ref, recorded string) (string, error) {
+	if recorded != "" {
+		return recorded, nil
+	}
+	if usesKey(tmpl) {
+		initiative.CardKey = lookupKey(ctx, l, domain.KindInitiative, initiative.ID)
+	}
+	return InitiativeBranchName(tmpl, initiative)
+}
+
 // LookupTask returns the task with its card key read through l.
 func LookupTask(ctx context.Context, l KeyLookup, task TaskRef) TaskRef {
 	task.CardKey = lookupKey(ctx, l, domain.KindTask, task.ID)
@@ -108,6 +121,10 @@ func LookupTask(ctx context.Context, l KeyLookup, task TaskRef) TaskRef {
 
 type branchData struct {
 	Initiative, Milestone Ref
+}
+
+type initiativeBranchData struct {
+	Initiative Ref
 }
 
 type commitData struct {
@@ -145,40 +162,51 @@ func MilestoneBranch(tmpl string, initiative, milestone Ref, recorded string) (s
 // stray separators it leaves are removed; when the name rendered with keys is
 // not valid, it is rendered again with every key empty.
 func BranchName(tmpl string, initiative, milestone Ref) (string, error) {
-	t, err := parse(branchKey, tmpl)
+	data := func() any { return branchData{initiative, milestone} }
+	return branchName(branchKey, tmpl, data, &initiative, &milestone)
+}
+
+// InitiativeBranchName is BranchName for the initiative branch template, whose
+// data is only the initiative.
+func InitiativeBranchName(tmpl string, initiative Ref) (string, error) {
+	data := func() any { return initiativeBranchData{initiative} }
+	return branchName(initiativeBranchKey, tmpl, data, &initiative)
+}
+
+// branchName renders a branch template under the config key. data builds the
+// template's data from refs, so that clearing their card keys takes effect.
+func branchName(key, tmpl string, data func() any, refs ...*Ref) (string, error) {
+	t, err := parse(key, tmpl)
 	if err != nil {
 		return "", err
 	}
 	keyed := usesKey(tmpl)
-	name, err := renderBranch(t, keyed, initiative, milestone)
+	renderName := func() (string, error) {
+		name, err := render(key, t, data())
+		if err != nil {
+			return "", err
+		}
+		if keyed && slices.ContainsFunc(refs, func(r *Ref) bool { return r.CardKey == "" }) {
+			name = tidyBranch(name)
+		}
+		return name, nil
+	}
+	name, err := renderName()
 	if err != nil {
 		return "", err
 	}
 	verr := validateBranch(name)
-	if verr != nil && keyed && (initiative.CardKey != "" || milestone.CardKey != "") {
-		initiative.CardKey, milestone.CardKey = "", ""
-		plain, err := renderBranch(t, keyed, initiative, milestone)
-		if err != nil {
+	if verr != nil && keyed && slices.ContainsFunc(refs, func(r *Ref) bool { return r.CardKey != "" }) {
+		for _, r := range refs {
+			r.CardKey = ""
+		}
+		if name, err = renderName(); err != nil {
 			return "", err
 		}
-		if validateBranch(plain) == nil {
-			return plain, nil
-		}
-		name, verr = plain, validateBranch(plain)
+		verr = validateBranch(name)
 	}
 	if verr != nil {
-		return "", fmt.Errorf("%s produced %q: %w", branchKey, name, verr)
-	}
-	return name, nil
-}
-
-func renderBranch(t *template.Template, keyed bool, initiative, milestone Ref) (string, error) {
-	name, err := render(branchKey, t, branchData{initiative, milestone})
-	if err != nil {
-		return "", err
-	}
-	if keyed && (initiative.CardKey == "" || milestone.CardKey == "") {
-		name = tidyBranch(name)
+		return "", fmt.Errorf("%s produced %q: %w", key, name, verr)
 	}
 	return name, nil
 }

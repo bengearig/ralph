@@ -41,7 +41,8 @@ func init() {
 // fakeLoopHarness completes the milestone's current task through a second
 // root-command execution, as an agent's MCP server would.
 type fakeLoopHarness struct {
-	env       *loopEnv
+	env *loopEnv
+	// milestone is whose next task is worked; empty takes the prompt's task.
 	milestone string
 	// task names a one-off to work in place of the milestone's next task.
 	task  string
@@ -59,6 +60,9 @@ func (h *fakeLoopHarness) Run(ctx context.Context, req harness.Request) (harness
 	var next service.TaskView
 	if h.task != "" {
 		next.ID = h.task
+	} else if h.milestone == "" {
+		_, rest, _ := strings.Cut(req.Prompt, "Your task: ")
+		next.ID, _, _ = strings.Cut(rest, " ")
 	} else if err := h.exec(ctx, &next, "task", "next", h.milestone, "--json"); err != nil {
 		return harness.Result{}, err
 	}

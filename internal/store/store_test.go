@@ -46,7 +46,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"ListMilestoneDependencies", "ListMilestones", "ListProjects",
 		"ListRepositories", "ListTaskNotes", "ListTasks", "OwnerChunks", "ReplaceChunks",
 		"SetDocumentArchived",
-		"SetDocumentScope", "SetEmbedding", "SetInitiativeArchived", "SetMetaIfAbsent",
+		"SetDocumentScope", "SetEmbedding", "SetInitiativeArchived", "SetInitiativeGit", "SetMetaIfAbsent",
 		"SetMilestoneDependencies", "SetMilestoneGit", "SetMilestoneMerged", "SetMilestonePullRequest",
 		"SetPrimaryRepository", "SetTaskCommit", "StaleChunks", "UpdateDocument", "UpdateImport", "UpdateInitiative",
 		"UpdateMilestone", "UpdateRepository", "UpdateTask",

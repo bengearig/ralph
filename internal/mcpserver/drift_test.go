@@ -106,6 +106,7 @@ func (e *driftEnv) options() Options {
 			Repo:           git.Repo{Dir: e.root},
 			MilestoneID:    milestoneID,
 			BaseBranch:     "main",
+			RepositoryBase: "main",
 			Remote:         "origin",
 			TemplateBranch: driftBranch,
 			Subjects:       func(tv service.TaskView) []string { return []string{tv.ID + ": " + tv.Title} },

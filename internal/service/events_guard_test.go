@@ -14,7 +14,7 @@ var storeWriteNames = []string{
 	"SetInitiativeArchived", "SetDocumentArchived", "SetDocumentScope",
 	"SetMilestonePullRequest", "SetMilestoneDependencies", "SetMilestoneMerged",
 	"SetInitiativeImplicit", "SetMilestoneInitiative", "SetTaskMilestone", "ReplaceMilestoneMerged",
-	"SetCreatedAt", "SetInitiativeSourceCreatedAt",
+	"SetCreatedAt", "SetInitiativeSourceCreatedAt", "SetInitiativeGit",
 }
 
 func isStoreWrite(name string) bool {
@@ -82,22 +82,23 @@ func isStoreReceiver(x ast.Expr) bool {
 
 // recordsNothing lists the writes that deliberately record no event.
 var recordsNothing = map[string]string{
-	"applyplan_delete.go:deleteCard":  "cards carry no events",
-	"applyplan_slugs.go:writeSlug":    "a placeholder is not a change, and the final write of a slug records it",
-	"applyplan_write.go:updateNote":   "notes carry no events",
-	"applyplan_write.go:updateSource": "a new check or creation time alone is not an event; a change of the link goes through saveSource, which records initiative.source_updated",
-	"milestone.go:insertMilestone":    "the caller records milestone.created once the dependencies are set",
-	"dependencies.go:setDependencies": "dependencies are written with the milestone and are part of milestone.updated",
-	"gitrecord.go:RecordTaskCommit":   "recorded commits are not events",
-	"imports.go:queueImport":          "the import record is not a resource with events",
-	"imports.go:ResolveImport":        "the import record and its links are not resources with events",
-	"imports_asnew.go:importAsNew":    "the import record and its link record nothing; the document is created through CreateDocument, which records document.created",
-	"source.go:CheckSource":           "a check that changes only the check time is not an event; a flag change goes through saveSource, which records initiative.source_updated",
-	"project.go:AddRepository":        "repositories are not resources with events",
-	"project.go:UpdateRepository":     "repositories are not resources with events",
-	"project.go:RemoveRepository":     "repositories are not resources with events",
-	"webhook.go:AddWebhook":           "webhook subscriptions are not resources with events",
-	"webhook.go:RemoveWebhook":        "webhook subscriptions are not resources with events",
+	"applyplan_delete.go:deleteCard":   "cards carry no events",
+	"applyplan_slugs.go:writeSlug":     "a placeholder is not a change, and the final write of a slug records it",
+	"applyplan_write.go:updateNote":    "notes carry no events",
+	"applyplan_write.go:updateSource":  "a new check or creation time alone is not an event; a change of the link goes through saveSource, which records initiative.source_updated",
+	"milestone.go:insertMilestone":     "the caller records milestone.created once the dependencies are set",
+	"dependencies.go:setDependencies":  "dependencies are written with the milestone and are part of milestone.updated",
+	"gitrecord.go:RecordTaskCommit":    "recorded commits are not events",
+	"gitrecord.go:RecordInitiativeGit": "an initiative's recorded branch is not an event",
+	"imports.go:queueImport":           "the import record is not a resource with events",
+	"imports.go:ResolveImport":         "the import record and its links are not resources with events",
+	"imports_asnew.go:importAsNew":     "the import record and its link record nothing; the document is created through CreateDocument, which records document.created",
+	"source.go:CheckSource":            "a check that changes only the check time is not an event; a flag change goes through saveSource, which records initiative.source_updated",
+	"project.go:AddRepository":         "repositories are not resources with events",
+	"project.go:UpdateRepository":      "repositories are not resources with events",
+	"project.go:RemoveRepository":      "repositories are not resources with events",
+	"webhook.go:AddWebhook":            "webhook subscriptions are not resources with events",
+	"webhook.go:RemoveWebhook":         "webhook subscriptions are not resources with events",
 }
 
 func TestEveryServiceWriteRecordsAnEvent(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/basebranch"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
@@ -31,7 +32,7 @@ func (b *builder) initiativeCommand() *cobra.Command {
 	cmd.AddCommand(
 		b.initiativeCreateCommand(), b.initiativeListCommand(), b.initiativeShowCommand(),
 		b.initiativeUpdateCommand(), b.initiativeArchiveCommand(), b.initiativeUnarchiveCommand(),
-		b.initiativeDeleteCommand(),
+		b.initiativeDeleteCommand(), b.initiativeDropBranchCommand(),
 	)
 	return cmd
 }
@@ -346,6 +347,73 @@ func (b *builder) initiativeDeleteCommand() *cobra.Command {
 	return cmd
 }
 
+func (b *builder) initiativeDropBranchCommand() *cobra.Command {
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "drop-branch <id>",
+		Short: "Forget an initiative's branch, keeping the git branch",
+		Long: fmt.Sprintf(`Clears the record of an initiative's branch, so its milestones work from the
+repository's base branch again. The git branch is kept.
+
+Without --force, the branch is dropped only when it holds no work that the local
+base branch lacks: it has not moved from where it started, the base branch
+contains it, or every finished milestone that added to it is merged into the
+base branch, squash and rebase merges included. It takes no action while a loop
+is running.
+
+The milestones left unmerged are listed. Their branches build on one another, so
+a pull request for one of them includes earlier commits.
+
+Dropping is a person's action, so there is no MCP tool for it.
+
+Exit codes: 0 when dropped or the initiative has no branch, 3 when it needs a
+person, 1 on errors. See %[1]s loop --initiative --merge for how a branch is
+created.`, names.Binary),
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := parseID(domain.KindInitiative, args[0])
+			if err != nil {
+				return err
+			}
+			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				return a.dropInitiativeBranch(ctx, id, force)
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&force, "force", false, "drop the branch even when it holds work the base branch lacks")
+	return cmd
+}
+
+func (a *app) dropInitiativeBranch(ctx context.Context, id int64, force bool) error {
+	res, err := basebranch.DropInitiativeBranch(ctx, a.svc, a.cfg, a.projectDir, id, force)
+	for _, w := range res.Warnings {
+		a.warn(w)
+	}
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, res)
+	}
+	if !res.Dropped {
+		_, err := fmt.Fprintf(a.rt.Out, "%s has no initiative branch\n", res.Initiative)
+		return err
+	}
+	kept := "the git branch is kept"
+	if !res.BranchExists {
+		kept = "it does not exist locally"
+	}
+	if _, err := fmt.Fprintf(a.rt.Out, "dropped initiative branch %s of %s; %s\n", res.Branch, res.Initiative, kept); err != nil {
+		return err
+	}
+	if len(res.Unmerged) == 0 {
+		return nil
+	}
+	_, err = fmt.Fprintf(a.rt.Out, "now unmerged: %s\ntheir branches build on one another, so per-milestone pull requests will include earlier commits\n",
+		strings.Join(res.Unmerged, ", "))
+	return err
+}
+
 // readBrief returns the brief given by --brief or --brief-file and whether either was passed.
 func (b *builder) readBrief(cmd *cobra.Command, brief, file string) (string, bool, error) {
 	return b.readText(cmd, "brief", brief, "brief-file", file)
@@ -383,6 +451,9 @@ func (b *builder) readText(cmd *cobra.Command, name, text, fileName, file string
 
 func initiativePairs(v service.InitiativeView) []keyValue {
 	pairs := []keyValue{{"ID", v.ID}, {"Title", v.Title}, {"Slug", v.Slug}}
+	if v.Branch != "" {
+		pairs = append(pairs, keyValue{"Branch", v.Branch})
+	}
 	if v.ArchivedAt != "" {
 		pairs = append(pairs, keyValue{"Archived", v.ArchivedAt})
 	}

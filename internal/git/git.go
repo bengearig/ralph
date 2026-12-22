@@ -166,6 +166,24 @@ func (r Repo) DeleteBranch(ctx context.Context, name string) error {
 	return err
 }
 
+// DeleteBranchMergedInto deletes the local branch name once it is an ancestor
+// of the local branch into, whatever is checked out: DeleteBranch judges against
+// HEAD. A branch checked out in any work tree is still refused.
+func (r Repo) DeleteBranchMergedInto(ctx context.Context, name, into string) error {
+	if name == into {
+		return fmt.Errorf("git: cannot delete %s as merged into itself", name)
+	}
+	ok, err := r.IsAncestor(ctx, "refs/heads/"+name, "refs/heads/"+into)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("git: branch %s is not fully merged into %s", name, into)
+	}
+	_, err = r.run(ctx, "branch", "-D", "--", name)
+	return err
+}
+
 // RefExists reports whether ref resolves to a commit.
 func (r Repo) RefExists(ctx context.Context, ref string) (bool, error) {
 	_, err := r.run(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
@@ -330,6 +348,13 @@ func (r Repo) SwitchDetached(ctx context.Context, commit string) error {
 // so a later push does not target start's upstream.
 func (r Repo) CreateBranch(ctx context.Context, branch, start string) error {
 	_, err := r.run(ctx, "switch", "--no-track", "-c", branch, start)
+	return err
+}
+
+// AddBranch creates branch at start without checking it out or tracking start.
+// It fails when the branch exists.
+func (r Repo) AddBranch(ctx context.Context, branch, start string) error {
+	_, err := r.run(ctx, "branch", "--no-track", "--", branch, start)
 	return err
 }
 

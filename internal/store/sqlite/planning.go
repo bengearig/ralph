@@ -11,14 +11,14 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
-const initiativeColumns = `id, stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, archived_at, created_at, updated_at`
+const initiativeColumns = `id, stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, branch, base_commit, archived_at, created_at, updated_at`
 
 func scanInitiative(row scanner) (domain.Initiative, error) {
 	var i domain.Initiative
 	var archived sql.NullString
 	var created, updated string
 	var implicit int
-	if err := row.Scan(&i.ID, &i.StableID, &i.ProjectID, &i.Slug, &i.Title, &i.Brief, &i.ParentCard, &i.Sprint, &implicit, &archived, &created, &updated); err != nil {
+	if err := row.Scan(&i.ID, &i.StableID, &i.ProjectID, &i.Slug, &i.Title, &i.Brief, &i.ParentCard, &i.Sprint, &implicit, &i.Git.Branch, &i.Git.BaseCommit, &archived, &created, &updated); err != nil {
 		return domain.Initiative{}, err
 	}
 	i.Implicit = implicit == 1
@@ -86,9 +86,9 @@ func (s *Store) CreateInitiative(ctx context.Context, i *domain.Initiative) erro
 	now := s.now().UTC()
 	created := createdOr(i.CreatedAt, now)
 	res, err := s.q.ExecContext(ctx,
-		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, archived_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit), nullableTime(i.ArchivedAt), formatTime(created), formatTime(now))
+		`INSERT INTO initiatives (stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, branch, base_commit, archived_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sid, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit), i.Git.Branch, i.Git.BaseCommit, nullableTime(i.ArchivedAt), formatTime(created), formatTime(now))
 	if err != nil {
 		return mapError(err, what, false)
 	}
@@ -179,6 +179,18 @@ func (s *Store) ClearInitiativeImplicit(ctx context.Context, id int64) error {
 func (s *Store) SetInitiativeImplicit(ctx context.Context, id int64) error {
 	what := fmt.Sprintf("setting the implicit marker of initiative %d", id)
 	res, err := s.q.ExecContext(ctx, `UPDATE initiatives SET implicit = 1 WHERE id = ?`, id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
+}
+
+// SetInitiativeGit records the initiative's git state.
+func (s *Store) SetInitiativeGit(ctx context.Context, id int64, g domain.InitiativeGit) error {
+	what := fmt.Sprintf("recording git state of initiative %d", id)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE initiatives SET branch = ?, base_commit = ? WHERE id = ?`,
+		g.Branch, g.BaseCommit, id)
 	if err != nil {
 		return mapError(err, what, false)
 	}

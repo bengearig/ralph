@@ -132,6 +132,7 @@ func TestNextStep(t *testing.T) {
 		{"all merged or cancelled", []ChainEntry{entry("M-1", "merged"), entry("M-2", "cancelled")}, ActionComplete, "", ""},
 		{"skips merged and cancelled", []ChainEntry{entry("M-1", "merged"), entry("M-2", "cancelled"), entry("M-3", "ready"), entry("M-4", "ready")}, ActionRun, "M-3", ""},
 		{"unmerged stops", []ChainEntry{entry("M-1", "done_unmerged"), entry("M-2", "ready")}, ActionStop, "M-1", "needs a merge"},
+		{"skips to run", []ChainEntry{entry("M-1", "merged"), entry("M-2", "ready")}, ActionRun, "M-2", ""},
 		{"waiting", []ChainEntry{entry("M-1", "waiting"), entry("M-2", "ready")}, ActionStop, "M-1", "M-1 reason"},
 		{"blocked", []ChainEntry{entry("M-1", "merged"), entry("M-2", "blocked"), entry("M-3", "ready")}, ActionStop, "M-2", "M-2 reason"},
 		{"not ready", []ChainEntry{entry("M-1", "not_ready"), entry("M-2", "ready")}, ActionStop, "M-1", "M-1 reason"},
@@ -139,7 +140,7 @@ func TestNextStep(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			s := NextStep(tt.entries)
+			s := NextStep(tt.entries, false)
 			if s.Action != tt.action {
 				t.Fatalf("action = %s, want %s", s.Action, tt.action)
 			}
@@ -156,5 +157,64 @@ func TestNextStep(t *testing.T) {
 				t.Errorf("fix = %q", s.Entry.Fix)
 			}
 		})
+	}
+}
+
+func TestNextStepMerge(t *testing.T) {
+	t.Parallel()
+	entries := []ChainEntry{
+		{Milestone: "M-1", Disposition: DispositionMerged},
+		{Milestone: "M-2", Disposition: DispositionDoneUnmerged, Reason: "r", Fix: "f"},
+		{Milestone: "M-3", Disposition: DispositionReady},
+	}
+	if s := NextStep(entries, true); s.Action != ActionMerge || s.Entry.Milestone != "M-2" || s.Entry.Reason != "r" {
+		t.Errorf("step = %+v %+v", s, s.Entry)
+	}
+	entries[1].Disposition = DispositionBlocked
+	if s := NextStep(entries, true); s.Action != ActionStop || s.Entry.Milestone != "M-2" {
+		t.Errorf("blocked step = %+v %+v", s, s.Entry)
+	}
+}
+
+func TestOverviewEmptyMilestone(t *testing.T) {
+	t.Parallel()
+	e := newDepEnv(t)
+	ctx := t.Context()
+	// M-1 has no tasks.
+	if _, err := e.svc.SetTaskStatus(ctx, e.task(t, "dropped", 0, domain.StatusTodo), domain.StatusCancelled, "r"); err != nil {
+		t.Fatal(err)
+	}
+	empty := e.depMilestone(t, "empty", doneSteps...)
+	tip := gitCmd(t, e.dir, "rev-parse", "main")
+	gitCmd(t, e.dir, "branch", "ralph/empty", tip)
+	if err := e.svc.RecordMilestoneGit(ctx, empty, domain.MilestoneGit{Branch: "ralph/empty", BaseCommit: tip, HeadCommit: tip}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := e.overview(t, false)[1]; got.Disposition != DispositionMerged {
+		t.Errorf("with commit_per_task = %+v", got)
+	}
+
+	e.cfg.Loop.CommitPerTask = false
+	entries := e.overview(t, false)
+	fix := "commit its work, then run " + names.Binary + " milestone reconcile M-2 --accept"
+	if got := entries[1]; got.Disposition != DispositionDoneUnmerged || got.Reason != "has no commits on its branch" || got.Fix != fix {
+		t.Errorf("without commit_per_task = %+v", got)
+	}
+	for _, merge := range []bool{false, true} {
+		if s := NextStep(entries, merge); s.Action != ActionStop || s.Entry.Reason != "has no commits on its branch" || s.Entry.Fix != fix {
+			t.Errorf("merge %t: step = %+v %+v", merge, s, s.Entry)
+		}
+	}
+
+	gitCmd(t, e.dir, "switch", "--quiet", "ralph/empty")
+	commitFile(t, e.dir, "work.txt")
+	head := gitCmd(t, e.dir, "rev-parse", "HEAD")
+	gitCmd(t, e.dir, "switch", "--quiet", "main")
+	if err := e.svc.RecordMilestoneGit(ctx, empty, domain.MilestoneGit{Branch: "ralph/empty", BaseCommit: tip, HeadCommit: head}); err != nil {
+		t.Fatal(err)
+	}
+	if s := NextStep(e.overview(t, false), false); s.Entry == nil || s.Entry.Reason != "needs a merge" || s.Entry.Fix != names.Binary+" milestone merge M-2" {
+		t.Errorf("step after committing = %+v %+v", s, s.Entry)
 	}
 }

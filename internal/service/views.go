@@ -29,6 +29,7 @@ type InitiativeView struct {
 	Brief             string      `json:"brief"`
 	ParentCard        string      `json:"parent_card,omitempty"`
 	Sprint            string      `json:"sprint,omitempty"`
+	Branch            string      `json:"branch,omitempty"`
 	CreatedAt         string      `json:"created_at"`
 	UpdatedAt         string      `json:"updated_at"`
 	ArchivedAt        string      `json:"archived_at,omitempty"`
@@ -167,6 +168,7 @@ func initiativeView(i domain.Initiative) InitiativeView {
 		Brief:      i.Brief,
 		ParentCard: i.ParentCard,
 		Sprint:     i.Sprint,
+		Branch:     i.Git.Branch,
 		CreatedAt:  ts(i.CreatedAt),
 		UpdatedAt:  ts(i.UpdatedAt),
 		ArchivedAt: tsIfSet(i.ArchivedAt),

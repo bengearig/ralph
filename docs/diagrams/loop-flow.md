@@ -1,6 +1,8 @@
 # Loop flow
 
-One loop run for a milestone: the pre-checks, the per-task iterations, and the ways it ends. Running an initiative repeats this for each milestone in order.
+One loop run for a milestone, from the pre-checks through the per-task iterations to the ways it ends, and how an initiative run drives its milestones in order.
+
+## One milestone
 
 ```mermaid
 flowchart TD
@@ -12,7 +14,7 @@ flowchart TD
         c1{"Milestone and its initiative not archived?"}
         c2{"Every milestone dependency merged?"}
         c3{"Branch matches the recorded git state, with no drift?"}
-        c4{"Local base branch not stale?"}
+        c4{"Local repository base not stale?"}
         c5{"At least one TODO task?"}
         c1 -- yes --> c2
         c2 -- yes --> c3
@@ -25,7 +27,14 @@ flowchart TD
     c3 -- no --> refuse
     c4 -- no --> refuse
     c5 -- no --> refuse
-    c5 -- yes --> prep["Create or adopt the milestone branch and record its base commit"]
+    c5 -- yes --> catch{"Initiative has a branch, and the milestone branch is new or unstarted?"}
+    catch -- no --> prep
+    catch -- yes --> moved{"Initiative branch against the repository base?"}
+    moved -- "has every base commit" --> prep
+    moved -- "only behind" --> forward["Fast-forward the initiative branch"]
+    moved -- diverged --> refuse
+    forward --> prep
+    prep["Create or adopt the milestone branch from the initiative branch if there is one, else the repository base, and record its base commit"]
     prep --> pick
 
     subgraph iteration["One iteration"]
@@ -59,3 +68,58 @@ flowchart TD
     halt --> finish
     finish["Return to the starting branch, release the lock, and report"]
 ```
+
+## An initiative
+
+`ralph loop --initiative` runs one milestone per invocation. With `--merge` it carries on until the initiative is complete or something stops it. Nothing is pushed.
+
+```mermaid
+flowchart TD
+    i0(["ralph loop --initiative"]) --> stale{"Local repository base not stale?"}
+    stale -- no --> stopped
+    stale -- yes --> read["Read every milestone's state, judging merged against the initiative branch if there is one, else the repository base"]
+    read --> first{"First milestone neither merged nor cancelled?"}
+    first -- none --> complete(["Complete: exit 0"])
+    read -- "step limit reached" --> failed
+    first -- "blocked, waiting or not ready" --> stopped
+    first -- ready --> mode{"With --merge?"}
+    first -- "DONE, not merged" --> mergemode{"With --merge?"}
+
+    mergemode -- no --> stopped
+    mergemode -- yes --> empty{"No commits on its branch and commit per task off?"}
+    empty -- yes --> stopped
+    empty -- no --> ensuremerge
+
+    mode -- no --> single["Run the milestone loop once"]
+    single --> ran(["Exit with the run's result"])
+    mode -- yes --> ensurerun
+
+    subgraph chain["With --merge: run or merge, then read again"]
+        ensurerun{"Initiative branch ready, creating it now if none is recorded?"}
+        ensuremerge{"Initiative branch ready, creating it now if none is recorded?"}
+        run["Run the milestone loop"]
+        done{"Milestone DONE?"}
+        merge{"Fast-forward the initiative branch to the milestone branch, without switching the checkout"}
+
+        ensurerun -- yes --> run
+        run --> done
+        ensuremerge -- yes --> merge
+    end
+
+    ensurerun -- no --> stopped
+    ensuremerge -- no --> stopped
+    done -- yes --> read
+    done -- no --> stopped
+    merge -- merged --> read
+    merge -- refused --> stopped
+
+    run -- "needs a person, including a diverged repository base" --> stopped
+    run -- interrupted --> interrupted(["Interrupted: exit 130"])
+    run -- "other error" --> failed(["Error: exit 1"])
+    merge -- "other error" --> failed
+    stopped(["Stopped for a person: report why and the fix, exit 3"])
+```
+
+The initiative branch is not ready, and nothing is created, when a milestone belongs to a repository other than the primary one, a milestone records a pull request that is not merged into the repository base, an unrecorded branch of that name has commits the repository base lacks, or the recorded branch is missing locally. An unrecorded branch without such commits is fast-forwarded to the repository base and adopted.
+
+A dry run prints the milestones and the next step, and creates and changes nothing.
