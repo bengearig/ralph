@@ -21,4 +21,6 @@ Start by installing ralph and taking one small piece of work through the method.
 it, and after that pick whichever topic you need. Sections are linked here as they are written.
 
 - [Installation](installation.md)
+- [Quick start](quick-start.md)
+- [Concepts](concepts.md)
 - [Operating ralph](operating/README.md)
