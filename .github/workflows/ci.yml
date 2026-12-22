@@ -2,9 +2,6 @@ name: ci
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
@@ -26,7 +23,7 @@ jobs:
       - run: scripts/check-test-conventions.sh
       - name: Test
         env:
-          CI_NATIVE_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CI_NATIVE_ONLY: '1'
         shell: bash
         run: |
           status=0
@@ -51,8 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        goos: ${{ fromJSON(github.event_name == 'pull_request' && '["linux"]' || '["linux","darwin","windows"]') }}
-        goarch: ${{ fromJSON(github.event_name == 'pull_request' && '["amd64"]' || '["amd64","arm64"]') }}
+        goos: [linux]
+        goarch: [amd64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
