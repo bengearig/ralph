@@ -358,8 +358,9 @@ repository's base branch again. The git branch is kept.
 Without --force, the branch is dropped only when it holds no work that the local
 base branch lacks: it has not moved from where it started, the base branch
 contains it, or every finished milestone that added to it is merged into the
-base branch, squash and rebase merges included. It takes no action while a loop
-is running.
+base branch, squash and rebase merges included. It is also refused while a
+milestone not recorded as merged has a pull request (%[1]s pr unlink
+--initiative clears it). It takes no action while a loop is running.
 
 The milestones left unmerged are listed. Their branches build on one another, so
 a pull request for one of them includes earlier commits.

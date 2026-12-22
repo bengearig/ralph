@@ -157,7 +157,7 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 				if onBranch {
 					f.State = DependencyNotMerged
 					f.Reason = fmt.Sprintf("is on branch %s and not yet in %s", own.BaseBranch, in.BaseBranch)
-					f.Fix = fmt.Sprintf("open and merge %s's pull request from %s into %s", dm.InitiativeID, own.BaseBranch, in.BaseBranch)
+					f.Fix = fmt.Sprintf("%s pr create --initiative %s, then merge its pull request into %s", names.Binary, dm.InitiativeID, in.BaseBranch)
 					return f, nil
 				}
 			}

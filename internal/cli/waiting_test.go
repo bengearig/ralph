@@ -174,7 +174,7 @@ func TestLoopInitiativeCompleteNamesBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := e.loop("--initiative", "I-1")
-	want := "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch " + branch + "\n"
+	want := "initiative I-1 is complete: every milestone is merged or cancelled; the work is on branch " + branch + "; next: ralph pr create --initiative I-1\n"
 	if err != nil || out != want {
 		t.Errorf("err = %v, out = %q", err, out)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -28,7 +29,8 @@ type DropResult struct {
 }
 
 // DropInitiativeBranch clears an initiative's recorded branch and keeps the git
-// branch. Unless force is set, it refuses a branch holding work that the local
+// branch. Unless force is set, it refuses while a milestone not recorded as
+// merged has a pull request, and a branch holding work that the local
 // repository base lacks.
 func DropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, force bool) (DropResult, error) {
 	res := DropResult{Initiative: domain.FormatID(domain.KindInitiative, initiativeID), Unmerged: []string{}, Warnings: []string{}}
@@ -55,6 +57,9 @@ func DropInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config
 		return res, err
 	}
 	if !force {
+		if err := res.checkPullRequest(ctx, svc, initiativeID); err != nil {
+			return res, err
+		}
 		if err := res.checkDroppable(ctx, svc, cfg, projectDir, repo, initiativeID, record); err != nil {
 			return res, err
 		}
@@ -206,6 +211,26 @@ func (r *DropResult) findUnmerged(ctx context.Context, svc *service.Service, cfg
 		}
 	}
 	return nil
+}
+
+// checkPullRequest returns an errs.ErrNeedsHuman while a milestone not recorded
+// as merged has a pull request.
+func (r *DropResult) checkPullRequest(ctx context.Context, svc *service.Service, initiativeID int64) error {
+	ms, err := svc.ListMilestones(ctx, initiativeID, service.ListOptions{})
+	if err != nil {
+		return err
+	}
+	var recorded []string
+	for _, m := range ms {
+		if m.PullRequest != nil && m.MergedAt == "" {
+			recorded = append(recorded, m.ID)
+		}
+	}
+	if len(recorded) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: a pull request is still recorded on %s of %s, not recorded as merged; if it has merged, run %s sync, otherwise run %s pr unlink --initiative %s, or pass --force to drop the branch anyway",
+		errs.ErrNeedsHuman, strings.Join(recorded, ", "), r.Initiative, names.Binary, names.Binary, r.Initiative)
 }
 
 // checkDroppable returns nil when dropping the branch leaves no work behind,

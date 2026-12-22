@@ -350,7 +350,7 @@ func TestDependencyCheckInitiativeBranch(t *testing.T) {
 		}
 		onBranch := DependencyFinding{ID: "M-2", State: DependencyNotMerged,
 			Reason: "is on branch " + testInitiativeBranch + " and not yet in main",
-			Fix:    "open and merge I-1's pull request from " + testInitiativeBranch + " into main"}
+			Fix:    "ralph pr create --initiative I-1, then merge its pull request into main"}
 		if got := e.checkFor(t, other); got != onBranch {
 			t.Errorf("deleted=%t: other initiative = %+v", deleted, got)
 		}

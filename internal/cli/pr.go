@@ -22,18 +22,18 @@ var newPRProvider = pr.Open
 func (b *builder) prCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pr",
-		Short: "Open pull requests for milestones and one-off tasks",
+		Short: "Open pull requests for milestones, initiatives and one-off tasks",
 	}
 	cmd.AddCommand(b.prCreateCommand(), b.prUnlinkCommand())
 	return cmd
 }
 
 func (b *builder) prCreateCommand() *cobra.Command {
-	var milestone, task string
+	var milestone, task, initiative string
 	var dryRun, force bool
 	cmd := &cobra.Command{
-		Use:   "create (--milestone M-n | --task T-n)",
-		Short: "Open the pull request for a milestone's or one-off task's branch",
+		Use:   "create (--milestone M-n | --task T-n | --initiative I-n)",
+		Short: "Open the pull request for a milestone's, one-off task's or initiative's branch",
 		Long: fmt.Sprintf(`Pushes the milestone's branch to git.remote (never forced), opens the pull
 request for it, and records it on the milestone.
 
@@ -71,39 +71,77 @@ A milestone that already records a pull request is not checked.
 With --task T-n the pull request is for a one-off task (one created without a
 milestone, for example with %[1]s task quick) and is titled and described by
 the task. A task that belongs to a milestone is refused with the milestone to
-use instead. The dependency check does not apply to a one-off.`, names.Binary),
+use instead. The dependency check does not apply to a one-off.
+
+With --initiative I-n the pull request is from the initiative's branch (see
+%[1]s loop --initiative --merge) into the base branch. It contains the DONE
+milestones merged into that branch and not yet into the base branch, and is
+recorded on each of them; no record is kept on the initiative. It is titled by
+the initiative and has a section per milestone, shortened when it would be too
+long. The branch is pushed without force, never fetched.
+
+It refuses (exit code 3), listing every reason, unless the initiative has a
+branch, it contains at least one milestone, every milestone that is not
+cancelled is merged into one of the two branches, no loop is running, the
+initiative branch is not checked out with uncommitted changes, the contained
+milestones' dependencies on other initiatives are merged, and the base branch
+is not stale. --force skips all of these except the need for a branch and a
+contained milestone, and opens a draft when a milestone is unfinished.
+
+Rerun it after more milestones are merged: it pushes the branch and records the
+pull request on them, and prints "updated", or "exists" when there was nothing
+new.`, names.Binary),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				opts := pullrequest.Options{DryRun: dryRun, Force: force}
+				if cmd.Flags().Changed("initiative") {
+					id, err := parseID(domain.KindInitiative, initiative)
+					if err != nil {
+						return fmt.Errorf("--initiative: %w", err)
+					}
+					return a.prCreateInitiative(ctx, id, opts)
+				}
 				w, wa, err := a.prWork(ctx, milestone, task)
 				if err != nil {
 					return err
 				}
-				return wa.prCreate(ctx, w, pullrequest.Options{DryRun: dryRun, Force: force})
+				return wa.prCreate(ctx, w, opts)
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1")
 	f.StringVar(&task, "task", "", "one-off task ID, e.g. T-12")
+	f.StringVar(&initiative, "initiative", "", "initiative ID with a branch, e.g. I-1")
 	f.BoolVar(&force, "force", false, "skip the unmerged-dependency check, the stale-base check, and the readiness check")
 	f.BoolVar(&dryRun, "dry-run", false, "show what would happen without pushing or calling the provider")
-	cmd.MarkFlagsOneRequired("milestone", "task")
-	cmd.MarkFlagsMutuallyExclusive("milestone", "task")
+	cmd.MarkFlagsOneRequired("milestone", "task", "initiative")
+	cmd.MarkFlagsMutuallyExclusive("milestone", "task", "initiative")
 	return cmd
 }
 
 func (b *builder) prUnlinkCommand() *cobra.Command {
-	var milestone, task string
+	var milestone, task, initiative string
 	cmd := &cobra.Command{
-		Use:   "unlink (--milestone M-n | --task T-n)",
-		Short: "Forget a milestone's or one-off task's recorded pull request",
+		Use:   "unlink (--milestone M-n | --task T-n | --initiative I-n)",
+		Short: "Forget a recorded pull request",
 		Long: `Clears the pull request recorded for a milestone or one-off task, so pr create can open a new
 one, for example after the old one was declined or closed. It changes nothing
-on the hosting service and needs no provider, token, or network.`,
+on the hosting service and needs no provider, token, or network.
+
+With --initiative I-n it clears the record from each of the initiative's
+milestones that is not recorded as merged.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				if cmd.Flags().Changed("initiative") {
+					id, err := parseID(domain.KindInitiative, initiative)
+					if err != nil {
+						return fmt.Errorf("--initiative: %w", err)
+					}
+					return a.prUnlinkInitiative(ctx, id)
+				}
 				w, wa, err := a.prWork(ctx, milestone, task)
 				if err != nil {
 					return err
@@ -115,8 +153,9 @@ on the hosting service and needs no provider, token, or network.`,
 	f := cmd.Flags()
 	f.StringVar(&milestone, "milestone", "", "milestone ID, e.g. M-1")
 	f.StringVar(&task, "task", "", "one-off task ID, e.g. T-12")
-	cmd.MarkFlagsOneRequired("milestone", "task")
-	cmd.MarkFlagsMutuallyExclusive("milestone", "task")
+	f.StringVar(&initiative, "initiative", "", "initiative ID, e.g. I-1")
+	cmd.MarkFlagsOneRequired("milestone", "task", "initiative")
+	cmd.MarkFlagsMutuallyExclusive("milestone", "task", "initiative")
 	return cmd
 }
 
@@ -140,6 +179,95 @@ func (a *app) prCreate(ctx context.Context, w service.Work, opts pullrequest.Opt
 	}
 	_, err = fmt.Fprintf(a.rt.Out, "%s %s\n", res.Outcome, pullRequestLine(*res.PullRequest))
 	return err
+}
+
+func (a *app) prCreateInitiative(ctx context.Context, id int64, opts pullrequest.Options) error {
+	res, err := pullrequest.OpenInitiative(ctx, pullrequest.Deps{
+		Service: a.svc, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
+	}, id, opts)
+	if err != nil {
+		return err
+	}
+	if opts.DryRun {
+		return a.writeInitiativePRDryRun(res)
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			Outcome     string                   `json:"outcome"`
+			Pushed      bool                     `json:"pushed"`
+			Remote      string                   `json:"remote"`
+			PullRequest *service.PullRequestView `json:"pull_request"`
+			Initiative  string                   `json:"initiative"`
+			Milestones  []string                 `json:"milestones"`
+			NotIncluded []string                 `json:"not_included"`
+			Recorded    []string                 `json:"recorded"`
+		}{res.Outcome, res.Pushed, res.Remote, res.PullRequest, res.Initiative, res.Milestones, res.NotIncluded, res.Recorded})
+	}
+	_, err = fmt.Fprintf(a.rt.Out, "%s %s\n", res.Outcome, pullRequestLine(*res.PullRequest))
+	return err
+}
+
+func (a *app) writeInitiativePRDryRun(res pullrequest.InitiativeResult) error {
+	if a.json {
+		return writeJSON(a.rt.Out, res)
+	}
+	if res.ValidationError != "" {
+		a.warn("provider is not ready:\n" + res.ValidationError)
+	}
+	for _, ws := range [][]string{res.BaseWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
+		for _, w := range ws {
+			a.warn(w)
+		}
+	}
+	list := func(ids []string) string {
+		if len(ids) == 0 {
+			return "none"
+		}
+		return strings.Join(ids, ", ")
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "provider:     %s\ntitle:        %s\nbranches:     %s → %s\nmilestones:   %s\nnot included: %s\ndraft:        %t\npush:         %s %s (not pushed in a dry run)\n",
+		res.Provider, res.Request.Title, res.Request.SourceBranch, res.Request.DestinationBranch,
+		list(res.Milestones), list(res.NotIncluded), res.Request.Draft, res.Remote, res.Branch)
+	if res.PullRequest != nil {
+		fmt.Fprintf(&sb, "pull request: %s (already recorded; none would be opened)\n", pullRequestLine(*res.PullRequest))
+	}
+	fmt.Fprintf(&sb, "\n%s", res.Request.Body)
+	_, err := fmt.Fprint(a.rt.Out, sb.String())
+	return err
+}
+
+func (a *app) prUnlinkInitiative(ctx context.Context, id int64) error {
+	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.svc, id)
+	if err != nil {
+		return err
+	}
+	ref := domain.FormatID(domain.KindInitiative, id)
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			Initiative string                 `json:"initiative"`
+			Unlinked   []pullrequest.Unlinked `json:"unlinked"`
+		}{ref, unlinked})
+	}
+	if len(unlinked) == 0 {
+		_, err = fmt.Fprintln(a.rt.Out, "nothing to unlink")
+		return err
+	}
+	var order []string
+	from := map[string][]string{}
+	for _, u := range unlinked {
+		line := pullRequestLine(u.PullRequest)
+		if from[line] == nil {
+			order = append(order, line)
+		}
+		from[line] = append(from[line], u.Milestone)
+	}
+	for _, line := range order {
+		if _, err := fmt.Fprintf(a.rt.Out, "unlinked %s from %s\n", line, strings.Join(from[line], ", ")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *app) writePRDryRun(res pullrequest.Result) error {
