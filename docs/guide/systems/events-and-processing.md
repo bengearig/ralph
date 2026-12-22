@@ -1,6 +1,6 @@
 ---
 title: Events and processing
-order: 2
+order: 5
 ---
 
 # Events and processing

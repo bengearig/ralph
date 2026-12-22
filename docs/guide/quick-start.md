@@ -8,8 +8,8 @@ order: 2
 This page takes one tiny piece of work through the whole [method](concepts.md#the-method): a script that greets whoever
 runs it. You plan it in Claude Code, let ralph's loop carry it out, review the result and merge it.
 
-Search here is by keyword, so all you need is git, Claude Code and ralph. For search by meaning, run
-[Ollama](https://ollama.com) with the `nomic-embed-text` model and leave the embeddings setting at its default.
+Search here is by keyword, so all you need is git, Claude Code and ralph. For [search by meaning](systems/search.md),
+run [Ollama](https://ollama.com) with the `nomic-embed-text` model and leave the embeddings setting at its default.
 
 Shell commands are in blocks marked `sh`; the `/ralph:` commands are typed at the prompt inside Claude Code. The shell
 commands are written for Linux and macOS. IDs such as `M-1` are what a new project hands out; if yours differ, use the
