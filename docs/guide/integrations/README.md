@@ -1,6 +1,6 @@
 ---
 title: Integrations
-order: 5
+order: 6
 ---
 
 # Integrations

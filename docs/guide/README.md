@@ -24,6 +24,7 @@ about something still to come says so.
 - [Installation](installation.md)
 - [Quick start](quick-start.md)
 - [Concepts](concepts.md)
+- [Journeys](journeys/README.md)
 - [How ralph works](systems/README.md)
 - [Integrations](integrations/README.md)
 - [Operating ralph](operating/README.md)
