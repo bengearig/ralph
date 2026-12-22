@@ -166,6 +166,24 @@ func (r Repo) DeleteBranch(ctx context.Context, name string) error {
 	return err
 }
 
+// DeleteBranchMergedInto deletes the local branch name once it is an ancestor
+// of the local branch into, whatever is checked out: DeleteBranch judges against
+// HEAD. A branch checked out in any work tree is still refused.
+func (r Repo) DeleteBranchMergedInto(ctx context.Context, name, into string) error {
+	if name == into {
+		return fmt.Errorf("git: cannot delete %s as merged into itself", name)
+	}
+	ok, err := r.IsAncestor(ctx, "refs/heads/"+name, "refs/heads/"+into)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("git: branch %s is not fully merged into %s", name, into)
+	}
+	_, err = r.run(ctx, "branch", "-D", "--", name)
+	return err
+}
+
 // RefExists reports whether ref resolves to a commit.
 func (r Repo) RefExists(ctx context.Context, ref string) (bool, error) {
 	_, err := r.run(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}")

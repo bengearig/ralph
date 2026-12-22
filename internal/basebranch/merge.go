@@ -1,9 +1,10 @@
-// Package basebranch changes a repository's base branch for a finished
-// milestone.
+// Package basebranch brings a finished milestone into its base branch: the
+// repository's, or its initiative's branch.
 package basebranch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
@@ -19,8 +21,8 @@ import (
 
 // MergeOptions selects optional parts of Merge.
 type MergeOptions struct {
-	// DeleteBranch removes the milestone's branch after the merge, with the
-	// safe delete only.
+	// DeleteBranch removes the milestone's branch after the merge, only when
+	// the base branch contains it.
 	DeleteBranch bool
 	// DryRun makes every check and reports the plan without changing anything.
 	DryRun bool
@@ -37,6 +39,8 @@ type MergeResult struct {
 	OneOff     bool   `json:"one_off,omitempty"`
 	Branch     string `json:"branch"`
 	BaseBranch string `json:"base_branch"`
+	// BaseIsInitiativeBranch is set when BaseBranch is the initiative's branch.
+	BaseIsInitiativeBranch bool `json:"base_is_initiative_branch"`
 	// From is the base branch's tip before the merge, To its tip after.
 	From          string `json:"from"`
 	To            string `json:"to"`
@@ -51,8 +55,10 @@ type MergeResult struct {
 
 const maxDirtyListed = 5
 
-// Merge fast-forwards the base branch to a finished milestone's branch. Every
-// check runs before anything changes, and no merge commit is ever created.
+// Merge fast-forwards the effective base to a finished milestone's branch.
+// Every check runs before anything changes, and no merge commit is ever created.
+// A repository base is switched to; an initiative branch moves without switching.
+// Only work in the repository base is recorded as merged.
 func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64, opts MergeOptions) (MergeResult, error) {
 	res := MergeResult{DryRun: opts.DryRun, Warnings: []string{}}
 	if err := svc.CheckMilestoneWritable(ctx, milestoneID); err != nil {
@@ -86,7 +92,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 			who = fmt.Sprintf("pid %d (%s)", holder.PID, holder.Milestone)
 		}
 		who += holder.In()
-		return res, fmt.Errorf("a %s loop holds %s: %s; merging switches branches, so wait for it to finish", names.Binary, lockPath, who)
+		return res, fmt.Errorf("a %s loop holds %s: %s; merging moves branches, so wait for it to finish", names.Binary, lockPath, who)
 	}
 
 	in, err := drift.NewInput(ctx, svc, cfg, projectDir, milestoneID)
@@ -94,6 +100,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, err
 	}
 	res.BaseBranch = in.BaseBranch
+	res.BaseIsInitiativeBranch = in.BaseBranch != in.RepositoryBase
 	report, err := drift.Check(ctx, in)
 	if err != nil {
 		return res, err
@@ -101,6 +108,9 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	res.Branch = report.Branch
 	if report.State == drift.StateMerged {
 		res.AlreadyMerged = true
+		if res.BaseIsInitiativeBranch && !res.inRepositoryBase(ctx, in, report) {
+			return res, nil
+		}
 		if !opts.DryRun {
 			res.recordMerged(ctx, svc, milestoneID, opts)
 		}
@@ -152,13 +162,61 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	if !ff {
 		return res, fmt.Errorf("%w: %s has commits that %s lacks; rebase the branch onto %s, then merge", errs.ErrNeedsHuman, base, branch, base)
 	}
+	source := "refs/heads/" + branch
+	if res.BaseIsInitiativeBranch {
+		// Refuses a base checked out in another work tree, in a dry run too.
+		if err := repo.CheckFastForwardFrom(ctx, base, source); err != nil {
+			return res, fmt.Errorf("%w: could not fast-forward %s: %w", errs.ErrNeedsHuman, base, err)
+		}
+	}
 	if opts.DryRun {
 		return res, nil
 	}
 
+	if res.BaseIsInitiativeBranch {
+		if err := moveInPlace(ctx, repo, base, source, res.From); err != nil {
+			return res, err
+		}
+		res.Merged = true
+	} else {
+		if err := switchAndMerge(ctx, repo, base, source, res.From); err != nil {
+			return res, err
+		}
+		res.Merged = true
+		res.recordMerged(ctx, svc, milestoneID, opts)
+	}
+
+	if opts.DeleteBranch {
+		if err := res.deleteBranch(ctx, repo, in.RepositoryBase); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("branch %s was kept: %v", branch, err))
+		} else {
+			res.BranchDeleted = true
+		}
+	}
+	return res, nil
+}
+
+// inRepositoryBase reports whether an already merged milestone of an initiative
+// with a branch is in the repository base too. When that is the only place
+// report found it, the result names the repository base.
+func (r *MergeResult) inRepositoryBase(ctx context.Context, in drift.Input, report drift.Report) bool {
+	onBase, err := drift.Check(ctx, in.OnRepositoryBase())
+	if err != nil {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("could not check %s against %s: %v", r.Milestone, in.RepositoryBase, err))
+		return false
+	}
+	if report.BaseRef == onBase.BaseRef {
+		r.BaseBranch, r.BaseIsInitiativeBranch = in.RepositoryBase, false
+	}
+	return onBase.State == drift.StateMerged
+}
+
+// switchAndMerge fast-forwards base to source and leaves base checked out,
+// returning to the starting point if that fails.
+func switchAndMerge(ctx context.Context, repo git.Repo, base, source, from string) error {
 	startBranch, startCommit, err := repo.HeadState(ctx)
 	if err != nil {
-		return res, err
+		return err
 	}
 	restore := func() error {
 		if startBranch != "" {
@@ -167,30 +225,51 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return repo.SwitchDetached(ctx, startCommit)
 	}
 	if err := repo.Switch(ctx, base); err != nil {
-		return res, err
+		return err
 	}
-	if err := repo.MergeFFOnly(ctx, "refs/heads/"+branch); err != nil {
-		// A fast-forward that fails while moving the ref can leave the
-		// branch's files checked out; the tree was clean, so drop them.
-		if head, herr := repo.RevParse(ctx, "HEAD"); herr == nil && head == res.From {
-			_ = repo.ResetHard(ctx, res.From)
-		}
+	if err := repo.MergeFFOnly(ctx, source); err != nil {
+		dropPartialMerge(ctx, repo, from)
 		if rerr := restore(); rerr != nil {
-			return res, fmt.Errorf("%w (and returning to the starting point failed: %w)", err, rerr)
+			return fmt.Errorf("%w (and returning to the starting point failed: %w)", err, rerr)
 		}
-		return res, err
+		return err
 	}
-	res.Merged = true
-	res.recordMerged(ctx, svc, milestoneID, opts)
+	return nil
+}
 
-	if opts.DeleteBranch {
-		if err := repo.DeleteBranch(ctx, branch); err != nil {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("branch %s was kept: %v", branch, err))
-		} else {
-			res.BranchDeleted = true
-		}
+// moveInPlace fast-forwards base to source without switching branches.
+func moveInPlace(ctx context.Context, repo git.Repo, base, source, from string) error {
+	current, err := repo.CurrentBranch(ctx)
+	if err != nil {
+		return err
 	}
-	return res, nil
+	if err := repo.FastForwardFrom(ctx, base, source); err != nil {
+		if current == base {
+			dropPartialMerge(ctx, repo, from)
+		}
+		return err
+	}
+	return nil
+}
+
+// dropPartialMerge cleans up after a fast-forward that failed while moving the
+// ref, which can leave the branch's files checked out; the tree was clean, so
+// drop them.
+func dropPartialMerge(ctx context.Context, repo git.Repo, from string) {
+	if head, err := repo.RevParse(ctx, "HEAD"); err == nil && head == from {
+		_ = repo.ResetHard(ctx, from)
+	}
+}
+
+func (r *MergeResult) deleteBranch(ctx context.Context, repo git.Repo, repositoryBase string) error {
+	if !r.BaseIsInitiativeBranch {
+		return repo.DeleteBranch(ctx, r.Branch)
+	}
+	// The ancestry check alone would let the repository base through.
+	if r.Branch == repositoryBase {
+		return errors.New("it is the base branch")
+	}
+	return repo.DeleteBranchMergedInto(ctx, r.Branch, r.BaseBranch)
 }
 
 // recordMerged never fails the merge: an error becomes a warning.
