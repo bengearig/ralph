@@ -1,8 +1,11 @@
 package ci
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -20,16 +23,23 @@ func TestCIWorkflowLimitsPullRequestBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Run("trigger", func(t *testing.T) {
+		t.Parallel()
+		if _, ok := wf.On["pull_request"]; !ok || len(wf.On) != 1 {
+			t.Errorf("on = %v, want pull_request only", slices.Sorted(maps.Keys(wf.On)))
+		}
+	})
+
 	t.Run("cross-build matrix", func(t *testing.T) {
 		t.Parallel()
 		matrix := wf.Jobs["cross-build"].Strategy.Matrix
-		want := map[string]string{
-			"goos":   `${{ fromJSON(github.event_name == 'pull_request' && '["linux"]' || '["linux","darwin","windows"]') }}`,
-			"goarch": `${{ fromJSON(github.event_name == 'pull_request' && '["amd64"]' || '["amd64","arm64"]') }}`,
+		want := map[string]any{
+			"goos":   []any{"linux"},
+			"goarch": []any{"amd64"},
 		}
-		for key, expr := range want {
-			if matrix[key] != expr {
-				t.Errorf("matrix %s = %v, want %s", key, matrix[key], expr)
+		for key, values := range want {
+			if !reflect.DeepEqual(matrix[key], values) {
+				t.Errorf("matrix %s = %v, want %v", key, matrix[key], values)
 			}
 		}
 		if len(matrix) != len(want) {
@@ -39,7 +49,7 @@ func TestCIWorkflowLimitsPullRequestBuilds(t *testing.T) {
 
 	t.Run("test step", func(t *testing.T) {
 		t.Parallel()
-		const want = `${{ github.event_name == 'pull_request' && '1' || '' }}`
+		const want = "1"
 		for _, s := range wf.Jobs["test"].Steps {
 			if s.Name != "Test" {
 				continue

@@ -125,19 +125,22 @@ go test -json ./... | scripts/check-test-times.sh
 
 ## What CI checks
 
-Pull requests run these checks, defined in `.github/workflows`:
+Nothing runs on a push or merge to `main`. Pull requests run these checks, defined in `.github/workflows`:
 
 - **build**, **vet** and **test** with the race detector (`go build ./...`, `go vet ./...`,
   `go test -race -count=1 ./...`), plus the sleep check `scripts/check-test-conventions.sh`. The test step runs
   `go test -json` once and keeps its output in a JSON file, and a following step runs the time guard on that file. The
   log shows only the package results and the output of failed tests, filtered by `scripts/filter-test-output.sh`; the
   full per-test output is in the JSON file.
-- **cross-compile** without cgo. Pull requests build linux/amd64 only; pushes to `main` build Linux, macOS and
-  Windows on amd64 and arm64. To save Actions minutes, pull requests also set `CI_NATIVE_ONLY` in the test step, which
-  skips the packaging tests that build for another platform; pushes to `main` run all tests.
+- **cross-compile** without cgo, for linux/amd64 only. To save Actions minutes, the test step also sets
+  `CI_NATIVE_ONLY`, which skips the packaging tests that build for another platform.
 - **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.
 - **signatures**, `scripts/check-signatures.sh`, which asks GitHub for each commit's verification verdict and fails
   on any commit without a verified signature. The public key must be registered on the author's GitHub account as a
   Signing key.
+
+A pushed version tag runs the release workflow. It runs build, vet, the sleep check and the race tests, including the
+cross-platform packaging tests, then builds every release platform. Lint, format and the test time guard run on pull
+requests only.
 
 Making these checks required to merge is branch protection, set in GitHub by a person; the workflows only report.
