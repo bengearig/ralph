@@ -110,6 +110,7 @@ func TestLocalRunSession(t *testing.T) {
 				Step:       config.StepLoop,
 				Model:      "m",
 				Prompt:     "do it",
+				Env:        []string{"A=1"},
 				Transcript: &transcript,
 				OnEvent:    func(e harness.Event) { got = append(got, e) },
 			})
@@ -122,6 +123,9 @@ func TestLocalRunSession(t *testing.T) {
 			req := f.got
 			if req.Step != "loop" || req.Model != "m" || req.Prompt != "do it" || req.WorkDir != top {
 				t.Errorf("request = %+v", req)
+			}
+			if !reflect.DeepEqual(req.Env, []string{"A=1"}) {
+				t.Errorf("Env = %q", req.Env)
 			}
 			if req.Transcript != &transcript {
 				t.Errorf("Transcript is not the session's writer")

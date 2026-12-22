@@ -76,6 +76,9 @@ func (h *Harness) Run(ctx context.Context, req harness.Request) (harness.Result,
 
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = req.WorkDir
+	if len(req.Env) > 0 {
+		cmd.Env = append(os.Environ(), req.Env...)
+	}
 	exited := configureProcess(cmd, stopGrace)
 	cmd.WaitDelay = stopGrace + time.Second
 	// Pipes of our own, rather than exec's copying goroutines, let Wait

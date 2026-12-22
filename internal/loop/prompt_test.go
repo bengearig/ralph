@@ -73,6 +73,46 @@ func TestDefaultPromptHasFastCheckGuidance(t *testing.T) {
 	}
 }
 
+func TestDefaultPromptDiscoveredWork(t *testing.T) {
+	t.Parallel()
+	milestone := []string{
+		"create it with `task_create` in M-1 (it starts PROPOSED), whether or not it\nis related to this task",
+		"mark this task BLOCKED with\nthat reason",
+		"Never create one-off tasks, milestones or initiatives, or tasks in another milestone.",
+	}
+	oneOff := []string{
+		"There is no milestone to add it to",
+		"mark this task BLOCKED with that reason",
+		"record it with `task_add_note` on T-7 and mention\nit in your final reply",
+		"Create no tasks, milestones or initiatives.",
+	}
+	for _, c := range []struct {
+		name      string
+		oneOff    bool
+		want, bad []string
+	}{
+		{"milestone", false, milestone, []string{"task_add_note` on", "Create no tasks"}},
+		{"one-off", true, oneOff, []string{"task_create", "another milestone"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			data := promptData(baseTask())
+			data.OneOff = c.oneOff
+			out := render(t, newEnv(t), data)
+			for _, want := range c.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("prompt lacks %q:\n%s", want, out)
+				}
+			}
+			for _, bad := range c.bad {
+				if strings.Contains(out, bad) {
+					t.Errorf("prompt has %q:\n%s", bad, out)
+				}
+			}
+		})
+	}
+}
+
 func TestDefaultPromptNamesServer(t *testing.T) {
 	t.Parallel()
 	out := render(t, newEnv(t), promptData(baseTask()))

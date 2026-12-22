@@ -63,6 +63,30 @@ func TestStoragePath(t *testing.T) {
 	}
 }
 
+func TestStoreIdentity(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(root, "project", names.ProjectDir, "ralph.db")
+	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(db, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(filepath.Join(root, "project"), link); err != nil {
+		t.Skip("symlinks are not available:", err)
+	}
+	for _, dir := range []string{filepath.Join(root, "project"), link} {
+		if got := StoreIdentity(dir, &Config{}); got != db {
+			t.Errorf("StoreIdentity(%q) = %q, want %q", dir, got, db)
+		}
+	}
+}
+
 func TestLoopLockPath(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())

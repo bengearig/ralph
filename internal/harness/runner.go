@@ -40,6 +40,9 @@ type Request struct {
 	Model   string
 	Prompt  string
 	WorkDir string
+	// Env holds "NAME=value" entries that add to, or replace, those of this
+	// process's environment.
+	Env []string
 	// Transcript receives the harness's raw output; nil discards it.
 	Transcript io.Writer
 	// OnEvent receives progress as it happens; nil ignores it.

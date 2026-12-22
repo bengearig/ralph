@@ -135,6 +135,10 @@ refuses a database on a network or virtual file system unless configuration allo
 checkout from silently switching databases, and the loop's lock sits beside the database file. See the
 [plan sharing](diagrams/plan-sharing.md) and [export and import flow](diagrams/plan-export-import-flow.md) diagrams.
 
+The loop marks each agent session's environment with the store and the milestone it works, and `internal/service`
+limits what such a session may create in that store, so the MCP server and the CLI behave alike. See the
+[loop flow](diagrams/loop-flow.md#what-a-session-may-create) diagram.
+
 ## Deployment profiles
 
 ```mermaid

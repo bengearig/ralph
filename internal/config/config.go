@@ -525,12 +525,18 @@ func StoragePath(projectDir string, c *Config) string {
 	}
 }
 
+// StoreIdentity names the store StoragePath opens, the same however its path is
+// spelled.
+func StoreIdentity(projectDir string, c *Config) string {
+	return resolveFile(StoragePath(projectDir, c))
+}
+
 // LoopLockPath returns the loop's lock file. It follows the database file with
 // symlinks resolved, not the spelling of storage.path, so that the checkouts
 // sharing a database share one loop: loop.lock beside a ralph.db in a state
 // directory, else <database file>.loop.lock.
 func LoopLockPath(projectDir string, c *Config) string {
-	db := resolveFile(StoragePath(projectDir, c))
+	db := StoreIdentity(projectDir, c)
 	dir := filepath.Dir(db)
 	if filepath.Base(db) == "ralph.db" && filepath.Base(dir) == names.ProjectDir {
 		return filepath.Join(dir, "loop.lock")

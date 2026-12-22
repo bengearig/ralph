@@ -94,7 +94,8 @@ When the agent is refused something it needs, such as your test command, allow t
 
 The [transcripts](../systems/loop.md#transcripts) show what was refused.
 
-ralph's rule, `mcp__ralph`, lets the agent change your plan without asking, including the status of its own task.
+ralph's rule, `mcp__ralph`, lets the agent change your plan without asking, including the status of its own task. ralph
+itself limits [what a loop session may create](../systems/loop.md#what-a-session-may-create).
 
 ### The risk of `bypassPermissions`
 

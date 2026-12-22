@@ -20,6 +20,7 @@ import (
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
+	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
@@ -158,7 +159,12 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		Timeout:  cfg.Embeddings.Timeout,
 		Log:      log,
 	}
+	scope, err := loopScope(rt, projectDir, cfg)
+	if err != nil {
+		return nil, err
+	}
 	svc, err := service.New(st, service.Options{
+		LoopScope:      scope,
 		ProjectID:      project.Project.ID,
 		Log:            log,
 		StallThreshold: cfg.Loop.StallThreshold,
@@ -201,6 +207,15 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		return nil, err
 	}
 	return a, nil
+}
+
+// loopScope is the limit a loop's session marker puts on the project's store.
+func loopScope(rt Runtime, projectDir string, cfg *config.Config) (*service.LoopScope, error) {
+	value, _ := lookupEnviron(rt.Environ, names.LoopSessionEnv)
+	if value == "" {
+		return nil, nil
+	}
+	return loop.ParseSessionMarker(value, config.StoreIdentity(projectDir, cfg))
 }
 
 // cardProviderName is the configured task manager provider, empty for none.
@@ -346,10 +361,15 @@ func (a *app) newCardProvider() (taskmanager.Provider, error) {
 	return p, nil
 }
 
-// lookupEnv looks a name up in the runtime's environment, the last entry winning.
+// lookupEnv looks a name up in the runtime's environment.
 func (a *app) lookupEnv(name string) (string, bool) {
-	for i := len(a.rt.Environ) - 1; i >= 0; i-- {
-		if v, ok := strings.CutPrefix(a.rt.Environ[i], name+"="); ok {
+	return lookupEnviron(a.rt.Environ, name)
+}
+
+// lookupEnviron looks a name up in "NAME=value" entries, the last one winning.
+func lookupEnviron(environ []string, name string) (string, bool) {
+	for i := len(environ) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(environ[i], name+"="); ok {
 			return v, true
 		}
 	}
