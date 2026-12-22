@@ -1,0 +1,38 @@
+---
+title: Server
+order: 9
+---
+
+# Server
+
+The settings of [`ralph serve`](../reference/cli/serve.md), which serves the HTTP API.
+
+`ralph serve` reads no project config file, so `server` in `.ralph/config.yaml` has no effect on it. Its settings come
+from the built-in defaults, the user config file (the [global file](README.md#config-files)), the `--config` file,
+`RALPH_*` environment variables and flags; see [Layers](README.md#layers). For example:
+
+```sh
+export RALPH_SERVER__LISTEN=127.0.0.1:9000
+```
+
+## Server settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `server.listen` | `127.0.0.1:8080` | `host:port` with a port from 0 to 65535; port 0 picks a free port, which the start-up log line names. A host other than `localhost` or a loopback IP address needs the `--allow-non-loopback` flag, which no setting replaces, and TLS from a reverse proxy. |
+| `server.read_header_timeout` | `10s` | The longest reading a request's headers may take. A positive duration. |
+| `server.read_timeout` | `30s` | The longest reading a whole request, body included, may take. A positive duration. |
+| `server.write_timeout` | `60s` | The longest from the end of a request's headers to the end of the response. A positive duration. |
+| `server.idle_timeout` | `120s` | How long an idle keep-alive connection stays open. A positive duration. |
+| `server.shutdown_timeout` | `15s` | How long requests in flight may take to finish when the server stops. Any still running are then cut off, and `ralph serve` exits 1. A positive duration. |
+| `server.max_body_bytes` | `4194304` | The largest request body, in bytes. At least 1. |
+
+## Flags and the database
+
+`--listen` overrides `server.listen`, and `--db` overrides `storage.path`.
+
+The database has no default here: `ralph serve` needs `--db` or [`storage.path`](project-and-storage.md#storage).
+
+```sh
+ralph serve --db /var/lib/ralph/server.db --listen 127.0.0.1:9000
+```
