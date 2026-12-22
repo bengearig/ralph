@@ -178,3 +178,25 @@ func TestParseExpiry(t *testing.T) {
 		})
 	}
 }
+
+func TestRedact(t *testing.T) {
+	t.Parallel()
+	key, prefix, _ := generate(t)
+	other, otherPrefix, _ := generate(t)
+	kept := "ralph_" + prefix + "_REDACTED"
+	cases := []struct{ name, in, want string }{
+		{"no key", "/v1/keys/" + prefix + "/revoke", "/v1/keys/" + prefix + "/revoke"},
+		{"a key", "/v1/keys/" + key + "/revoke", "/v1/keys/" + kept + "/revoke"},
+		{"part of a key", key[:len(key)-20], kept},
+		{"upper case", strings.ToUpper(key), strings.ToUpper("ralph_"+prefix) + "_REDACTED"},
+		{"two keys", key + "/" + other, kept + "/ralph_" + otherPrefix + "_REDACTED"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Redact(tc.in); got != tc.want {
+				t.Errorf("Redact() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

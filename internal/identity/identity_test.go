@@ -86,3 +86,39 @@ func TestKeyWithoutRandomness(t *testing.T) {
 		t.Errorf("keys = %v, %v; want none", keys, err)
 	}
 }
+
+func TestLastAdminRuleIsOptional(t *testing.T) {
+	t.Parallel()
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "server.db"), sqlite.WithoutSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cli := identity.New(identity.Options{Store: st})
+	if _, err := cli.CreatePrincipal(t.Context(), "root", true); err != nil {
+		t.Fatal(err)
+	}
+	key, err := cli.CreateKey(t.Context(), "root", "k", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kept := identity.New(identity.Options{Store: st, KeepAdmin: true})
+	for name, change := range map[string]func() error{
+		"revoke":  func() error { _, err := kept.RevokeKey(t.Context(), key.Prefix); return err },
+		"disable": func() error { _, err := kept.SetDisabled(t.Context(), "root", true); return err },
+		"unset":   func() error { _, err := kept.SetAdmin(t.Context(), "root", false); return err },
+	} {
+		if err := change(); !errors.Is(err, identity.ErrLastAdmin) {
+			t.Errorf("%s: error = %v, want ErrLastAdmin", name, err)
+		}
+	}
+
+	if _, err := cli.SetAdmin(t.Context(), "root", false); err != nil {
+		t.Errorf("without the rule: %v", err)
+	}
+	// With no usable admin left to lose, the rule refuses nothing.
+	if _, err := kept.RevokeKey(t.Context(), key.Prefix); err != nil {
+		t.Errorf("revoke with no admin: %v", err)
+	}
+}

@@ -42,21 +42,28 @@ type Options struct {
 	Random io.Reader
 	// Caller is who makes the changes, nil for the server CLI.
 	Caller *domain.Principal
+	// KeepAdmin applies the last-admin rule: a change that would leave no
+	// usable admin fails with ErrLastAdmin.
+	KeepAdmin bool
 }
 
 // Admin carries out administration on behalf of one caller. It does not check
-// that the caller may, and it does not apply the last-admin rule.
+// that the caller may.
 type Admin struct {
-	store  Store
-	log    *slog.Logger
-	now    func() time.Time
-	random io.Reader
-	caller *domain.Principal
+	store     Store
+	log       *slog.Logger
+	now       func() time.Time
+	random    io.Reader
+	caller    *domain.Principal
+	keepAdmin bool
 }
 
 // New returns an Admin over opts.Store.
 func New(opts Options) *Admin {
-	a := &Admin{store: opts.Store, log: opts.Log, now: opts.Now, random: opts.Random, caller: opts.Caller}
+	a := &Admin{
+		store: opts.Store, log: opts.Log, now: opts.Now, random: opts.Random,
+		caller: opts.Caller, keepAdmin: opts.KeepAdmin,
+	}
 	if a.log == nil {
 		a.log = slog.New(slog.DiscardHandler)
 	}
@@ -142,13 +149,36 @@ func (a *Admin) ListPrincipals(ctx context.Context) ([]Principal, error) {
 	return out, nil
 }
 
+// GetPrincipal returns the principal with the name.
+func (a *Admin) GetPrincipal(ctx context.Context, name string) (Principal, error) {
+	p, err := findPrincipal(ctx, a.store, name)
+	if err != nil {
+		return Principal{}, err
+	}
+	return principalView(p), nil
+}
+
 // SetAdmin gives or takes the server-admin right.
 func (a *Admin) SetAdmin(ctx context.Context, name string, admin bool) (Principal, error) {
+	return a.UpdatePrincipal(ctx, name, &admin, nil)
+}
+
+// UpdatePrincipal gives or takes the server-admin right, or with a nil admin
+// changes nothing. A non-nil check sees the principal as it is, in the
+// transaction that changes it, and its error stops the change.
+func (a *Admin) UpdatePrincipal(ctx context.Context, name string, admin *bool,
+	check func(Principal) error,
+) (Principal, error) {
 	p, changed, err := a.changePrincipal(ctx, name, func(tx Store, p domain.Principal) (bool, error) {
-		if p.Admin == admin {
+		if check != nil {
+			if err := check(principalView(p)); err != nil {
+				return false, err
+			}
+		}
+		if admin == nil || p.Admin == *admin {
 			return false, nil
 		}
-		return true, tx.SetPrincipalAdmin(ctx, p.ID, admin)
+		return true, tx.SetPrincipalAdmin(ctx, p.ID, *admin)
 	})
 	if err != nil {
 		return Principal{}, err
@@ -196,13 +226,40 @@ func (a *Admin) changePrincipal(ctx context.Context, name string,
 		if err != nil {
 			return err
 		}
-		if changed, err = change(tx, found); err != nil {
+		if err := a.keepingAdmin(ctx, tx, a.now(), func() (err error) {
+			changed, err = change(tx, found)
+			return err
+		}); err != nil {
 			return err
 		}
 		p, err = tx.GetPrincipal(ctx, found.ID)
 		return err
 	})
 	return p, changed, err
+}
+
+// keepingAdmin runs change in the transaction tx. Under the last-admin rule it
+// fails when the change takes away the last usable admin, so that tx is rolled
+// back.
+func (a *Admin) keepingAdmin(ctx context.Context, tx Store, now time.Time, change func() error) error {
+	if !a.keepAdmin {
+		return change()
+	}
+	before, err := tx.CountUsableAdmins(ctx, now)
+	if err != nil {
+		return err
+	}
+	if err := change(); err != nil {
+		return err
+	}
+	after, err := tx.CountUsableAdmins(ctx, now)
+	if err != nil {
+		return err
+	}
+	if before > 0 && after == 0 {
+		return ErrLastAdmin
+	}
+	return nil
 }
 
 // CreateKey issues a key to the principal. expires is as apikey.ParseExpiry
@@ -293,7 +350,9 @@ func (a *Admin) RevokeKey(ctx context.Context, prefix string) (Key, error) {
 			return err
 		}
 		if changed = k.RevokedAt == nil; changed {
-			if err := tx.RevokeAPIKey(ctx, k.ID, now, a.callerID()); err != nil {
+			if err := a.keepingAdmin(ctx, tx, now, func() error {
+				return tx.RevokeAPIKey(ctx, k.ID, now, a.callerID())
+			}); err != nil {
 				return err
 			}
 			if k, err = findKey(ctx, tx, prefix); err != nil {

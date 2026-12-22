@@ -18,6 +18,12 @@ const (
 	repeatable
 )
 
+type routeOption int
+
+// acceptsIfMatch is for a route that honors the If-Match header. The others
+// refuse it rather than ignore a precondition.
+const acceptsIfMatch routeOption = 1
+
 // queryParams are the query parameters a route accepts, by name.
 type queryParams map[string]arity
 
@@ -26,11 +32,16 @@ func (s *server) handle(pattern string, query queryParams, takesBody bool, h htt
 	s.mux.HandleFunc(pattern, validated(query, takesBody, h))
 }
 
-// validated runs h for the requests that have only the accepted parameters and
-// body. Access checks belong outside it, so that they answer first.
-func validated(query queryParams, takesBody bool, h http.HandlerFunc) http.HandlerFunc {
+// validated runs h for the requests that have only the accepted parameters,
+// body and precondition. Access checks belong outside it, so that they answer
+// first.
+func validated(query queryParams, takesBody bool, h http.HandlerFunc, options ...routeOption) http.HandlerFunc {
+	ifMatch := slices.Contains(options, acceptsIfMatch)
 	return func(w http.ResponseWriter, r *http.Request) {
 		err := checkQuery(r.URL.RawQuery, query)
+		if err == nil && !ifMatch && len(r.Header.Values(ifMatchHeader)) > 0 {
+			err = errors.New("this route does not accept If-Match")
+		}
 		if err == nil && !takesBody {
 			err = checkNoBody(r)
 		}

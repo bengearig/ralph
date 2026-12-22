@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"runtime/debug"
 	"time"
+
+	"github.com/bengearig/ralph/internal/apikey"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -62,7 +64,8 @@ func (s *server) withAccessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &recorder{ResponseWriter: w}
-		method, path := r.Method, r.URL.Path
+		// A path can hold a key, given by mistake where a prefix or name goes.
+		method, path := r.Method, apikey.Redact(r.URL.Path)
 		returned := false
 		defer func() {
 			status := rec.status

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -30,20 +31,24 @@ type Options struct {
 	Projects ProjectStore
 	// Services builds the service that a project's routes run on.
 	Services ServiceFactory
+	// Administration holds what the routes for principals, keys and grants
+	// change. It must be the store of Identity.
+	Administration identity.Store
 	// Now is the clock that expiry and last use are judged by. Nil means
 	// time.Now.
 	Now func() time.Time
 }
 
 type server struct {
-	log          *slog.Logger
-	maxBodyBytes int64
-	healthy      func(context.Context) error
-	identity     store.IdentityStore
-	projects     ProjectStore
-	services     ServiceFactory
-	now          func() time.Time
-	mux          *http.ServeMux
+	log            *slog.Logger
+	maxBodyBytes   int64
+	healthy        func(context.Context) error
+	identity       store.IdentityStore
+	projects       ProjectStore
+	services       ServiceFactory
+	administration identity.Store
+	now            func() time.Time
+	mux            *http.ServeMux
 	// lastUse serializes the recording of when keys were used.
 	lastUse sync.Mutex
 }
@@ -55,14 +60,15 @@ func New(opts Options) http.Handler {
 
 func newServer(opts Options) *server {
 	s := &server{
-		log:          opts.Logger,
-		maxBodyBytes: opts.MaxBodyBytes,
-		healthy:      opts.Healthy,
-		identity:     opts.Identity,
-		projects:     opts.Projects,
-		services:     opts.Services,
-		now:          opts.Now,
-		mux:          http.NewServeMux(),
+		log:            opts.Logger,
+		maxBodyBytes:   opts.MaxBodyBytes,
+		healthy:        opts.Healthy,
+		identity:       opts.Identity,
+		projects:       opts.Projects,
+		services:       opts.Services,
+		administration: opts.Administration,
+		now:            opts.Now,
+		mux:            http.NewServeMux(),
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
@@ -75,6 +81,9 @@ func newServer(opts Options) *server {
 	}
 	s.mux.HandleFunc(healthRoute, s.health)
 	s.handleProject(http.MethodGet, "", domain.RoleRead, nil, false, s.getProject)
+	s.principalRoutes()
+	s.keyRoutes()
+	s.grantRoutes()
 	return s
 }
 

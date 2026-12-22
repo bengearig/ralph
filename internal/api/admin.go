@@ -13,8 +13,10 @@ const apiPath = "/v1"
 // handleAdmin registers an administration route, at path below apiPath, for
 // server administrators. No grant is needed or looked at, so the route has no
 // service of a project.
-func (s *server) handleAdmin(method, path string, query queryParams, takesBody bool, h http.HandlerFunc) {
-	s.mux.HandleFunc(method+" "+apiPath+path, s.withAdmin(validated(query, takesBody, h)))
+func (s *server) handleAdmin(method, path string, query queryParams, takesBody bool, h http.HandlerFunc,
+	options ...routeOption,
+) {
+	s.mux.HandleFunc(method+" "+apiPath+path, s.withAdmin(validated(query, takesBody, h, options...)))
 }
 
 // handleProjectAdmin registers a route of one project, at path below

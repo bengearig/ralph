@@ -180,6 +180,15 @@ func TestServeAuthenticatesAndAuthorizes(t *testing.T) {
 	run("key", "revoke", revoked.Prefix, "--yes")
 	run("principal", "disable", "leaver")
 
+	principals := "http://" + address + "/v1/principals"
+	if got := send(t, http.MethodGet, principals, "Bearer "+admin.Secret); got.status != http.StatusOK ||
+		!strings.Contains(got.body, `"name":"root"`) {
+		t.Errorf("principals as an admin: %d %s", got.status, got.body)
+	}
+	if got := send(t, http.MethodGet, principals, "Bearer "+writer.Secret); got.status != http.StatusForbidden {
+		t.Errorf("principals without the admin right: %d %s", got.status, got.body)
+	}
+
 	ok, written := outcome{status: http.StatusOK}, outcome{status: http.StatusNoContent}
 	unauthenticated := outcome{http.StatusUnauthorized, "unauthenticated"}
 	forbidden := outcome{http.StatusForbidden, "forbidden"}

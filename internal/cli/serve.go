@@ -88,12 +88,13 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		newHandler = api.New
 	}
 	handler := newHandler(api.Options{
-		Logger:       log,
-		MaxBodyBytes: cfg.Server.MaxBodyBytes,
-		Healthy:      storeHealth(st),
-		Identity:     st,
-		Projects:     st,
-		Services:     appservice.NewFactory(st, cfg, log),
+		Logger:         log,
+		MaxBodyBytes:   cfg.Server.MaxBodyBytes,
+		Healthy:        storeHealth(st),
+		Identity:       st,
+		Projects:       st,
+		Services:       appservice.NewFactory(st, cfg, log),
+		Administration: st,
 	})
 	if b.wrapHandler != nil {
 		handler = b.wrapHandler(handler)

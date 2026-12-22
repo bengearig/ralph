@@ -27,6 +27,8 @@ const (
 var (
 	encoding   = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 	keyPattern = regexp.MustCompile(`^` + scheme + `_([a-z2-7]{8})_[a-z2-7]{52}$`)
+	// Any case and any length of secret: a mistyped key is still mostly secret.
+	secretPattern = regexp.MustCompile(`(?i)(` + scheme + `_[a-z2-7]{8})_[a-z2-7]+`)
 )
 
 // Generate returns a new key read from random, which should be crypto/rand.Reader,
@@ -48,6 +50,11 @@ func Parse(key string) (prefix string, err error) {
 		return "", fmt.Errorf("%w: not a ralph API key", domain.ErrInvalid)
 	}
 	return m[1], nil
+}
+
+// Redact returns s with the secret of every key in it left out. Prefixes stay.
+func Redact(s string) string {
+	return secretPattern.ReplaceAllString(s, "${1}_REDACTED")
 }
 
 // Matches reports whether hash is the stored hash of key, in constant time.
