@@ -1,9 +1,87 @@
 package api
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 )
+
+type arity int
+
+const (
+	single arity = iota + 1
+	repeatable
+)
+
+// queryParams are the query parameters a route accepts, by name.
+type queryParams map[string]arity
+
+// handle registers a route whose requests are validated before h runs. Access
+// checks belong outside the validation, so that they answer first.
+func (s *server) handle(pattern string, query queryParams, takesBody bool, h http.HandlerFunc) {
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		err := checkQuery(r.URL.RawQuery, query)
+		if err == nil && !takesBody {
+			err = checkNoBody(r)
+		}
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, codeInvalid, err.Error())
+			return
+		}
+		h(w, r)
+	})
+}
+
+func checkQuery(raw string, accepted queryParams) error {
+	// r.URL.Query() would silently drop the pairs that do not parse.
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return queryParseError(raw, err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		switch accepted[name] {
+		case repeatable:
+		case single:
+			if len(values[name]) > 1 {
+				return fmt.Errorf("query parameter %q is given more than once", name)
+			}
+		default:
+			return fmt.Errorf("unknown query parameter %q", name)
+		}
+	}
+	return nil
+}
+
+// queryParseError names the first parameter that does not parse.
+func queryParseError(raw string, err error) error {
+	for pair := range strings.SplitSeq(raw, "&") {
+		if _, pairErr := url.ParseQuery(pair); pairErr != nil {
+			name, _, _ := strings.Cut(pair, "=")
+			return fmt.Errorf("invalid query parameter %q: %w", name, pairErr)
+		}
+	}
+	return fmt.Errorf("invalid query string: %w", err)
+}
+
+// checkNoBody reads no more of the body than it takes to tell that there is one.
+func checkNoBody(r *http.Request) error {
+	if r.Body == nil {
+		return nil
+	}
+	switch _, err := io.ReadFull(r.Body, make([]byte, 1)); {
+	case err == nil:
+		return errors.New("this route takes no request body")
+	case errors.Is(err, io.EOF):
+		return nil
+	default:
+		return fmt.Errorf("read request body: %w", err)
+	}
+}
 
 // route serves a matched pattern from the mux, and replaces the mux's plain
 // text 404 and 405 with the API's error body.
