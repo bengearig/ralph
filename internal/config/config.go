@@ -524,14 +524,28 @@ func StoragePath(projectDir string, c *Config) string {
 	}
 }
 
-// LoopLockPath returns the loop's lock file: in the project's state directory
-// when storage.path is unset, else beside the database, so that the checkouts
-// sharing it share one loop.
+// LoopLockPath returns the loop's lock file. It follows the database file with
+// symlinks resolved, not the spelling of storage.path, so that the checkouts
+// sharing a database share one loop: loop.lock beside a ralph.db in a state
+// directory, else <database file>.loop.lock.
 func LoopLockPath(projectDir string, c *Config) string {
-	if c.Storage.Path == "" {
-		return filepath.Join(projectDir, names.ProjectDir, "loop.lock")
+	db := resolveFile(StoragePath(projectDir, c))
+	dir := filepath.Dir(db)
+	if filepath.Base(db) == "ralph.db" && filepath.Base(dir) == names.ProjectDir {
+		return filepath.Join(dir, "loop.lock")
 	}
-	return StoragePath(projectDir, c) + ".loop.lock"
+	return db + ".loop.lock"
+}
+
+// resolveFile resolves the symlinks in path, which need not exist yet.
+func resolveFile(path string) string {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path))
+	}
+	return path
 }
 
 // PlanConfig locates the tracked plan files.

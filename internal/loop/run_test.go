@@ -429,13 +429,17 @@ func TestRunLockContention(t *testing.T) {
 
 func TestRunSharedLockNamesCheckout(t *testing.T) {
 	t.Parallel()
-	db := filepath.Join(t.TempDir(), "shared.db")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "shared.db")
 	e := newRunEnv(t, func(c *config.Config) { c.Storage.Path = db })
 	e.task(t, "one", 1, domain.StatusTodo)
 
 	var holder looplock.Holder
 	var held bool
-	_, err := e.run(t, t.Context(), func(_ context.Context, call int, _ executor.Session) (harness.Result, error) {
+	_, err = e.run(t, t.Context(), func(_ context.Context, call int, _ executor.Session) (harness.Result, error) {
 		var err error
 		if holder, held, err = looplock.Probe(db + ".loop.lock"); err != nil {
 			t.Error(err)

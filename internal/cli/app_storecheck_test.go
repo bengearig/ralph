@@ -311,3 +311,62 @@ func TestSharedDatabaseSharesLoopLock(t *testing.T) {
 	}
 	second.mustRun("task", "show", created.ID)
 }
+
+func TestDefaultDatabaseSharesLoopLock(t *testing.T) {
+	t.Parallel()
+	checkout := func(db string) *planEnv {
+		t.Helper()
+		rt, out, errOut := testRuntime(t)
+		e := &planEnv{t: t, rt: rt, out: out, errOut: errOut}
+		if db != "" {
+			e.setStoragePath(db)
+		}
+		initProject(t, rt)
+		return e
+	}
+	owner := checkout("")
+	other := checkout(filepath.Join(owner.rt.WorkDir, names.ProjectDir, "ralph.db"))
+	var created struct {
+		ID          string `json:"id"`
+		MilestoneID string `json:"milestone_id"`
+	}
+	owner.mustJSON(&created, "task", "quick", "Fix it", "--description", "d", "--criteria", "c")
+	owner.mustRun("task", "status", created.ID, "IN_PROGRESS")
+
+	lockPath := func(e *planEnv) string {
+		t.Helper()
+		a, err := openApp(t.Context(), e.rt, globalFlags(t, e.rt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a.Close() }()
+		return config.LoopLockPath(e.rt.WorkDir, a.cfg)
+	}
+	for _, tc := range []struct {
+		name           string
+		holder, prober *planEnv
+	}{
+		{"held by the default checkout", owner, other},
+		{"held by the pointing checkout", other, owner},
+	} {
+		lock, err := looplock.Acquire(lockPath(tc.holder), "milestone "+created.MilestoneID)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		_, held, probeErr := looplock.Probe(lockPath(tc.prober))
+		_, deleteErr := tc.prober.run("task", "delete", created.ID, "--force", "--yes")
+		if err := lock.Release(); err != nil {
+			t.Fatal(err)
+		}
+		if probeErr != nil {
+			t.Fatalf("%s: %v", tc.name, probeErr)
+		}
+		if !held {
+			t.Skip("locking is a no-op on this platform")
+		}
+		if !errors.Is(deleteErr, looplock.ErrLoopRunning) {
+			t.Errorf("%s: task delete = %v, want ErrLoopRunning", tc.name, deleteErr)
+		}
+	}
+	owner.mustRun("task", "show", created.ID)
+}

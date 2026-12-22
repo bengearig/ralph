@@ -316,10 +316,10 @@ func TestMergeRefusesArchivedInitiative(t *testing.T) {
 func TestMergeRefusesHeldLock(t *testing.T) {
 	t.Parallel()
 	e := newMergeEnv(t)
-	path := config.LoopLockPath(e.dir, e.cfg)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(e.dir, names.ProjectDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	path := config.LoopLockPath(e.dir, e.cfg)
 	lock, err := looplock.Acquire(path, "milestone M-9")
 	if err != nil {
 		t.Fatal(err)

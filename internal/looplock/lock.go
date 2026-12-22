@@ -77,8 +77,8 @@ type Holder struct {
 	PID       int
 	Milestone string
 	Started   time.Time
-	// Checkout is the holder's project directory, recorded only in a shared
-	// lock. A one-off's holder yields it alone.
+	// Checkout is the holder's project directory, recorded only when it sets
+	// storage.path. A one-off's holder yields it alone.
 	Checkout string
 }
 
