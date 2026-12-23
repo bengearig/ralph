@@ -70,7 +70,7 @@ func (ix *Index) Search(ctx context.Context, st store.Store, projectID int64, q 
 		ExcludeArchived: !q.IncludeArchived,
 	}
 	if ix.Embedder == nil {
-		hits, err := st.KeywordSearch(ctx, q.Text, filter, q.Limit*keywordOverfetch)
+		hits, err := st.KeywordSearch(ctx, q.Text, filter, min(q.Limit, math.MaxInt/keywordOverfetch)*keywordOverfetch)
 		if err != nil {
 			return Result{}, fmt.Errorf("keyword search: %w", err)
 		}
@@ -107,11 +107,15 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 		defer cancel()
 	}
 	vecs, err := ix.Embedder.Embed(embedCtx, embed.Query, []string{q.Text})
-	if err != nil {
-		return Result{}, fmt.Errorf("embedding the query: %w", err)
+	if err == nil && len(vecs) != 1 {
+		err = fmt.Errorf("embedder returned %d vectors for 1 text", len(vecs))
 	}
-	if len(vecs) != 1 {
-		return Result{}, fmt.Errorf("embedding the query: embedder returned %d vectors for 1 text", len(vecs))
+	if err != nil {
+		// A cancelled caller says nothing about the embedder.
+		if ctx.Err() == nil && !errors.Is(err, embed.ErrUnavailable) {
+			err = fmt.Errorf("%w: %w", embed.ErrUnavailable, err)
+		}
+		return Result{}, fmt.Errorf("embedding the query: %w", err)
 	}
 	qv := vecs[0]
 	scored := make([]scoredChunk, 0, len(candidates))

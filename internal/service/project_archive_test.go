@@ -238,6 +238,7 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"WithImplicit": func(_ context.Context, w planWorld) error { w.svc.WithImplicit(); return nil },
 	"CheckReceive": func(_ context.Context, w planWorld) error { return w.svc.CheckReceive(false) },
 	"GetProject":   func(ctx context.Context, w planWorld) error { return ignore(w.svc.GetProject(ctx)) },
+	"IndexStatus":  func(ctx context.Context, w planWorld) error { return ignore(w.svc.IndexStatus(ctx)) },
 	"GetInitiative": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.GetInitiative(ctx, w.initiative))
 	},

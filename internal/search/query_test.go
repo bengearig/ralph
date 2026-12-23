@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -234,6 +235,37 @@ func TestSearchFailsWhenEmbedderDown(t *testing.T) {
 	if len(res.Hits) != 0 {
 		t.Errorf("hits = %v, want none: there is no keyword fallback", owners(res))
 	}
+}
+
+func TestSearchWrapsEveryEmbedderFailure(t *testing.T) {
+	t.Parallel()
+	e := newSearchEnv(t, Chunker{MaxChars: 600})
+	e.doc(nil, "Storage", "sqlite migrations", true)
+	cause := errors.New("connection reset")
+	e.fake.FailWith(cause)
+
+	_, err := e.search(Query{Text: "sqlite"})
+	if !errors.Is(err, embed.ErrUnavailable) || !errors.Is(err, cause) {
+		t.Errorf("err = %v, want embed.ErrUnavailable and the cause", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	ix := &Index{Embedder: cancelingEmbedder{e.fake, cancel}, Chunker: e.ix.Chunker}
+	_, err = ix.Search(ctx, e.st, e.projectID, Query{Text: "sqlite"})
+	if !errors.Is(err, cause) || errors.Is(err, embed.ErrUnavailable) {
+		t.Errorf("a canceled caller: err = %v, want only the cause", err)
+	}
+}
+
+// cancelingEmbedder cancels the caller's context while it embeds.
+type cancelingEmbedder struct {
+	embed.Embedder
+	cancel context.CancelFunc
+}
+
+func (c cancelingEmbedder) Embed(ctx context.Context, p embed.Purpose, texts []string) ([][]float32, error) {
+	c.cancel()
+	return c.Embedder.Embed(ctx, p, texts)
 }
 
 func TestSearchNotIndexed(t *testing.T) {

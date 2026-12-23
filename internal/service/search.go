@@ -98,7 +98,14 @@ func (s *Service) Search(ctx context.Context, in SearchInput) (SearchView, error
 			Snippet: h.Snippet,
 		}
 		if h.InitiativeID != 0 {
-			hv.InitiativeID = domain.FormatID(domain.KindInitiative, h.InitiativeID)
+			i, err := s.store.GetInitiative(ctx, h.InitiativeID)
+			if err != nil {
+				return SearchView{}, err
+			}
+			// A one-off's parent is never named.
+			if !i.Implicit {
+				hv.InitiativeID = domain.FormatID(domain.KindInitiative, h.InitiativeID)
+			}
 		}
 		view.Hits = append(view.Hits, hv)
 	}
