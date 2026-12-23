@@ -53,7 +53,27 @@ func (s *server) handleProject(method, path string, access domain.Role, query qu
 	if access != domain.RoleRead && access != domain.RoleWrite {
 		panic(fmt.Sprintf("api: route %q requires access %q, which is not a role", pattern, access))
 	}
-	s.mux.HandleFunc(pattern, s.withProject(access, validated(query, takesBody, h)))
+	if access.AllowsWrite() {
+		h = s.refuseArchived(h)
+	}
+	s.register(pattern, s.withProject(access, validated(query, takesBody, h)))
+}
+
+// refuseArchived stops a route that changes an archived project, whether or not
+// its handler goes through the service.
+func (s *server) refuseArchived(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		project, _, ok := requestProject(r.Context())
+		if !ok {
+			s.fail(w, r, errors.New("checking the project: no project"))
+			return
+		}
+		if err := service.ProjectWritable(project); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		next(w, r)
+	}
 }
 
 // withProject lets through the requests whose principal holds the required

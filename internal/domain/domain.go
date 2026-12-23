@@ -19,6 +19,8 @@ type Project struct {
 	Name      string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// ArchivedAt is zero for an active project.
+	ArchivedAt time.Time
 }
 
 // Repository is a git repository bound to a project.

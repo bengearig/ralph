@@ -48,8 +48,10 @@ Subcommands:
 - [ralph server principal enable](#ralph-server-principal-enable): Accept a disabled principal's keys again
 - [ralph server principal list](#ralph-server-principal-list): List the principals
 - [ralph server project](#ralph-server-project): Manage the server's projects
+- [ralph server project archive](#ralph-server-project-archive): Make a project read-only
 - [ralph server project create](#ralph-server-project-create): Create a project
 - [ralph server project list](#ralph-server-project-list): List the projects
+- [ralph server project unarchive](#ralph-server-project-unarchive): Make an archived project writable again
 
 ## ralph server grant
 
@@ -243,6 +245,20 @@ ralph server project [flags]
 |---|---|---|---|---|
 | `--db` |  | string |  | database file (overrides storage.path) |
 
+## ralph server project archive
+
+Make a project read-only
+
+```text
+ralph server project archive <project-slug> [flags]
+```
+
+Archive a project: it can still be read and searched, and every change to its plan is refused. Keys, grants and repository bindings can still be changed, and pending deliveries and indexing still run. Archiving an archived project changes nothing.
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--db` |  | string |  | database file (overrides storage.path) |
+
 ## ralph server project create
 
 Create a project
@@ -265,6 +281,20 @@ List the projects
 ```text
 ralph server project list [flags]
 ```
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--db` |  | string |  | database file (overrides storage.path) |
+
+## ralph server project unarchive
+
+Make an archived project writable again
+
+```text
+ralph server project unarchive <project-slug> [flags]
+```
+
+Unarchive a project, restoring it as it was. Unarchiving an active project changes nothing.
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|

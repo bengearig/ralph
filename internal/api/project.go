@@ -17,6 +17,26 @@ func (s *server) projectRoutes() {
 	// For an administrator without a grant, whom the project's own route refuses.
 	s.handleAdmin(http.MethodGet, "/admin/projects/{slug}", nil, false, s.administered(s.getAnyProject))
 	s.handleAdmin(http.MethodPatch, "/projects/{slug}", nil, true, s.administered(s.renameProject), acceptsIfMatch)
+	s.handleAdmin(http.MethodPost, "/projects/{slug}/archive", nil, false, s.administered(s.archiveProject))
+	s.handleAdmin(http.MethodPost, "/projects/{slug}/unarchive", nil, false, s.administered(s.unarchiveProject))
+}
+
+func (s *server) archiveProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	v, err := a.ArchiveProject(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeJSON(w, r, http.StatusOK, v)
+}
+
+func (s *server) unarchiveProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	v, err := a.UnarchiveProject(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeJSON(w, r, http.StatusOK, v)
 }
 
 func (s *server) getProject(w http.ResponseWriter, r *http.Request) {

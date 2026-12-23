@@ -178,8 +178,11 @@ type Store interface {
 	// ListProjects returns every project in ascending ID order.
 	ListProjects(ctx context.Context) ([]domain.Project, error)
 	// UpdateProject writes the name and sets UpdatedAt. It never changes the
-	// ID, StableID, slug or CreatedAt.
+	// ID, StableID, slug, CreatedAt or ArchivedAt.
 	UpdateProject(ctx context.Context, p *domain.Project) error
+	// SetProjectArchived sets the archive time; a zero time clears it.
+	// UpdatedAt is unchanged. A create always stores an active project.
+	SetProjectArchived(ctx context.Context, id int64, at time.Time) error
 
 	// CreateRepository binds a repository to a project; the name is unique in
 	// the project. The first repository of a project is stored as primary

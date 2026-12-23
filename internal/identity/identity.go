@@ -538,6 +538,9 @@ func (a *Admin) RenameProject(ctx context.Context, slug string, name *string,
 		if err != nil {
 			return err
 		}
+		if err := service.ProjectWritable(p); err != nil {
+			return err
+		}
 		if check != nil {
 			if err := check(current); err != nil {
 				return err
@@ -559,6 +562,51 @@ func (a *Admin) RenameProject(ctx context.Context, slug string, name *string,
 	}
 	if changed {
 		a.logChange(ctx, "project renamed", "project", view.Slug)
+	}
+	return view, nil
+}
+
+// ArchiveProject makes the project's plan read-only. An archived project keeps
+// the time it was first archived.
+func (a *Admin) ArchiveProject(ctx context.Context, slug string) (service.ProjectView, error) {
+	return a.setArchived(ctx, slug, true)
+}
+
+// UnarchiveProject makes an archived project writable again. An active project
+// stays as it is.
+func (a *Admin) UnarchiveProject(ctx context.Context, slug string) (service.ProjectView, error) {
+	return a.setArchived(ctx, slug, false)
+}
+
+func (a *Admin) setArchived(ctx context.Context, slug string, archived bool) (service.ProjectView, error) {
+	var view service.ProjectView
+	var changed bool
+	err := a.inTx(ctx, func(tx Store) error {
+		p, err := findProject(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		if changed = p.ArchivedAt.IsZero() == archived; changed {
+			var at time.Time
+			if archived {
+				at = a.now().UTC()
+			}
+			if err := tx.SetProjectArchived(ctx, p.ID, at); err != nil {
+				return err
+			}
+		}
+		_, view, err = readProject(ctx, tx, slug)
+		return err
+	})
+	if err != nil {
+		return service.ProjectView{}, err
+	}
+	if changed {
+		msg := "project unarchived"
+		if archived {
+			msg = "project archived"
+		}
+		a.logChange(ctx, msg, "project", view.Slug)
 	}
 	return view, nil
 }

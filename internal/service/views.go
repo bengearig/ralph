@@ -276,6 +276,7 @@ type ProjectView struct {
 	ID           string           `json:"id"`
 	Slug         string           `json:"slug"`
 	Name         string           `json:"name"`
+	ArchivedAt   string           `json:"archived_at,omitempty"`
 	Repositories []RepositoryView `json:"repositories"`
 }
 

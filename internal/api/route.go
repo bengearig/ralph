@@ -29,7 +29,13 @@ type queryParams map[string]arity
 
 // handle registers a route whose requests are validated before h runs.
 func (s *server) handle(pattern string, query queryParams, takesBody bool, h http.HandlerFunc) {
-	s.mux.HandleFunc(pattern, validated(query, takesBody, h))
+	s.register(pattern, validated(query, takesBody, h))
+}
+
+// register adds a route to the mux and keeps its pattern.
+func (s *server) register(pattern string, h http.HandlerFunc) {
+	s.mux.HandleFunc(pattern, h)
+	s.patterns = append(s.patterns, pattern)
 }
 
 // validated runs h for the requests that have only the accepted parameters,

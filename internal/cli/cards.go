@@ -99,6 +99,11 @@ func (b *builder) cardsReconcileCommand() *cobra.Command {
 const reconcileDateLayout = "YYYY-MM-DD"
 
 func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply bool) error {
+	if apply {
+		if err := a.svc.CheckProjectWritable(ctx); err != nil {
+			return err
+		}
+	}
 	opts := cards.ReconcileOptions{Apply: apply}
 	if createdAfter != "" {
 		t, err := time.Parse(time.DateOnly, createdAfter)
@@ -168,6 +173,9 @@ func reconcileItemLine(it cards.ReconcileItem) string {
 }
 
 func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived, verbose bool) error {
+	if err := a.svc.CheckProjectWritable(ctx); err != nil {
+		return err
+	}
 	opts := cards.SyncOptions{IncludeArchived: includeArchived, IncludeInSync: verbose}
 	if initiative != "" {
 		id, err := parseID(domain.KindInitiative, initiative)

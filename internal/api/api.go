@@ -48,6 +48,9 @@ type server struct {
 	administration identity.Store
 	now            func() time.Time
 	mux            *http.ServeMux
+	// patterns are the registered routes, so that tests can require each to be
+	// accounted for.
+	patterns []string
 	// lastUse serializes the recording of when keys were used.
 	lastUse sync.Mutex
 }
@@ -78,7 +81,7 @@ func newServer(opts Options) *server {
 	if s.now == nil {
 		s.now = time.Now
 	}
-	s.mux.HandleFunc(healthRoute, s.health)
+	s.register(healthRoute, s.health)
 	s.projectRoutes()
 	s.repositoryRoutes()
 	s.principalRoutes()

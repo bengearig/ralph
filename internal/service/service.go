@@ -138,7 +138,23 @@ func (s *Service) WithImplicit() *Service {
 // error, none of its writes persist. fn must use only the Service it is given;
 // the store may allow a single connection, so calls through s would wait on
 // the transaction. Chunks written by fn are queued for the processor to embed.
+// It is the transaction of every write, so it returns an error wrapping
+// ErrArchived, without running fn, when the project is archived.
 func (s *Service) InTx(ctx context.Context, fn func(tx *Service) error) error {
+	return s.transaction(ctx, func(tx *Service) error {
+		// A nested call joins a transaction that has already decided.
+		if !s.inTx {
+			if err := tx.CheckProjectWritable(ctx); err != nil {
+				return err
+			}
+		}
+		return fn(tx)
+	})
+}
+
+// transaction is InTx for what an archived project still allows: the
+// repository bindings, which are administration rather than plan.
+func (s *Service) transaction(ctx context.Context, fn func(tx *Service) error) error {
 	return s.store.InTx(ctx, func(st store.Store) error {
 		inner := *s
 		inner.store = st

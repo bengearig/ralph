@@ -451,7 +451,11 @@ func (s *Service) AddTaskNote(ctx context.Context, id int64, kind domain.NoteKin
 // its first TODO task, else nil. It returns ErrArchived when the milestone's
 // initiative is archived.
 func (s *Service) NextTask(ctx context.Context, milestoneID int64) (*TaskView, error) {
-	if err := s.CheckMilestoneWritable(ctx, milestoneID); err != nil {
+	// A read, which an archived project allows.
+	if _, _, err := s.ownMilestone(ctx, milestoneID); err != nil {
+		return nil, err
+	}
+	if err := s.requireWritable(ctx, domain.KindMilestone, milestoneID); err != nil {
 		return nil, err
 	}
 	for _, st := range []domain.Status{domain.StatusInProgress, domain.StatusTodo} {

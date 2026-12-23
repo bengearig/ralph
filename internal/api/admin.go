@@ -16,14 +16,14 @@ const apiPath = "/v1"
 func (s *server) handleAdmin(method, path string, query queryParams, takesBody bool, h http.HandlerFunc,
 	options ...routeOption,
 ) {
-	s.mux.HandleFunc(method+" "+apiPath+path, s.withAdmin(validated(query, takesBody, h, options...)))
+	s.register(method+" "+apiPath+path, s.withAdmin(validated(query, takesBody, h, options...)))
 }
 
 // handleProjectAdmin registers a route of one project, at path below
 // projectPath, for server administrators who also have write access to it.
 func (s *server) handleProjectAdmin(method, path string, query queryParams, takesBody bool, h http.HandlerFunc) {
-	s.mux.HandleFunc(method+" "+projectPath+path,
-		s.withProject(domain.RoleWrite, s.withAdmin(validated(query, takesBody, h))))
+	s.register(method+" "+projectPath+path,
+		s.withProject(domain.RoleWrite, s.withAdmin(validated(query, takesBody, s.refuseArchived(h)))))
 }
 
 // withAdmin lets through the requests of server administrators. Authentication

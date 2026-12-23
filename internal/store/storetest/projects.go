@@ -175,6 +175,71 @@ var projectCases = []Case{
 		},
 	},
 	{
+		Name:   "archive-and-unarchive-change-only-the-archive-time",
+		Covers: []string{"SetProjectArchived", "GetProject", "GetProjectBySlug", "ListProjects"},
+		Run: func(t *testing.T, st store.Store) {
+			before := newProject(t, st)
+			other := newProject(t, st)
+
+			noErr(t, "archive", st.SetProjectArchived(t.Context(), before.ID, archivedAt))
+			got, err := st.GetProject(t.Context(), before.ID)
+			noErr(t, "GetProject archived", err)
+			sameTime(t, "ArchivedAt", got.ArchivedAt, archivedAt)
+			want := before
+			want.ArchivedAt = got.ArchivedAt
+			sameValue(t, "archived project", got, want)
+
+			bySlug, err := st.GetProjectBySlug(t.Context(), before.Slug)
+			noErr(t, "GetProjectBySlug", err)
+			sameValue(t, "project by slug", bySlug, want)
+			list, err := st.ListProjects(t.Context())
+			noErr(t, "ListProjects", err)
+			wantIDs(t, "project IDs", projectIDs(list), []int64{before.ID, other.ID})
+			sameValue(t, "listed project", list[0], want)
+			sameValue(t, "other project", list[1], other)
+
+			noErr(t, "unarchive", st.SetProjectArchived(t.Context(), before.ID, time.Time{}))
+			got, err = st.GetProject(t.Context(), before.ID)
+			noErr(t, "GetProject unarchived", err)
+			sameValue(t, "unarchived project", got, before)
+		},
+	},
+	{
+		Name:   "update-leaves-the-archive-time-alone",
+		Covers: []string{"UpdateProject", "SetProjectArchived", "GetProject"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			noErr(t, "archive", st.SetProjectArchived(t.Context(), p.ID, archivedAt))
+			p.Name = unique("renamed")
+			noErr(t, "UpdateProject", st.UpdateProject(t.Context(), &p))
+			got, err := st.GetProject(t.Context(), p.ID)
+			noErr(t, "GetProject", err)
+			sameTime(t, "ArchivedAt", got.ArchivedAt, archivedAt)
+		},
+	},
+	{
+		Name:   "create-stores-an-active-project",
+		Covers: []string{"CreateProject", "GetProject"},
+		Run: func(t *testing.T, st store.Store) {
+			p := projectValue()
+			p.ArchivedAt = archivedAt
+			noErr(t, "CreateProject", st.CreateProject(t.Context(), &p))
+			got, err := st.GetProject(t.Context(), p.ID)
+			noErr(t, "GetProject", err)
+			if !p.ArchivedAt.IsZero() || !got.ArchivedAt.IsZero() {
+				t.Fatalf("ArchivedAt = %v passed back, %v stored, want zero", p.ArchivedAt, got.ArchivedAt)
+			}
+		},
+	},
+	{
+		Name:   "archive-missing-gives-not-found",
+		Covers: []string{"SetProjectArchived"},
+		Run: func(t *testing.T, st store.Store) {
+			wantErr(t, "archive", st.SetProjectArchived(t.Context(), 987654, archivedAt), store.ErrNotFound)
+			wantErr(t, "unarchive", st.SetProjectArchived(t.Context(), 987654, time.Time{}), store.ErrNotFound)
+		},
+	},
+	{
 		Name:   "list-is-empty-for-an-empty-store",
 		Covers: []string{"ListProjects"},
 		Run: func(t *testing.T, st store.Store) {

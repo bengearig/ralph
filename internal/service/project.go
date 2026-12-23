@@ -67,6 +67,7 @@ func NewProjectView(p domain.Project, repos []domain.Repository) ProjectView {
 		ID:           domain.FormatID(domain.KindProject, p.ID),
 		Slug:         p.Slug,
 		Name:         p.Name,
+		ArchivedAt:   tsIfSet(p.ArchivedAt),
 		Repositories: make([]RepositoryView, 0, len(repos)),
 	}
 	for _, r := range repos {
@@ -87,7 +88,7 @@ func (s *Service) AddRepository(ctx context.Context, in RepositoryInput) (Reposi
 		branch = defaultBaseBranch
 	}
 	var view RepositoryView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.transaction(ctx, func(tx *Service) error {
 		r := domain.Repository{
 			ProjectID:  tx.projectID,
 			Name:       strings.TrimSpace(in.Name),
@@ -118,7 +119,7 @@ func (s *Service) AddRepository(ctx context.Context, in RepositoryInput) (Reposi
 // a name in use.
 func (s *Service) UpdateRepository(ctx context.Context, id int64, p RepositoryPatch) (RepositoryView, error) {
 	var view RepositoryView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.transaction(ctx, func(tx *Service) error {
 		r, err := tx.ownRepository(ctx, id)
 		if err != nil {
 			return err
@@ -155,7 +156,7 @@ func (s *Service) UpdateRepository(ctx context.Context, id int64, p RepositoryPa
 // the primary changes nothing.
 func (s *Service) SetPrimaryRepository(ctx context.Context, id int64) (RepositoryView, error) {
 	var view RepositoryView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.transaction(ctx, func(tx *Service) error {
 		r, err := tx.ownRepository(ctx, id)
 		if err != nil {
 			return err
@@ -178,7 +179,7 @@ func (s *Service) SetPrimaryRepository(ctx context.Context, id int64) (Repositor
 // RemoveRepository deletes a repository. It returns store.ErrConflict for the
 // primary repository and for one a milestone uses.
 func (s *Service) RemoveRepository(ctx context.Context, id int64) error {
-	return s.InTx(ctx, func(tx *Service) error {
+	return s.transaction(ctx, func(tx *Service) error {
 		r, err := tx.ownRepository(ctx, id)
 		if err != nil {
 			return err

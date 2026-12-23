@@ -173,19 +173,47 @@ func (s *Service) initiativeWritable(ctx context.Context, id int64) error {
 	return nil
 }
 
+// ProjectWritable returns an error wrapping ErrArchived when the project is
+// archived.
+func ProjectWritable(p domain.Project) error {
+	if p.ArchivedAt.IsZero() {
+		return nil
+	}
+	return &archivedError{fmt.Sprintf("project %q is archived; an admin must unarchive it first (%s server project unarchive %s)",
+		p.Slug, names.Binary, p.Slug)}
+}
+
+// CheckProjectWritable returns an error wrapping ErrArchived when the project
+// is archived, so callers can fail before changing anything that InTx does not
+// cover.
+func (s *Service) CheckProjectWritable(ctx context.Context) error {
+	p, err := s.store.GetProject(ctx, s.projectID)
+	if err != nil {
+		return err
+	}
+	return ProjectWritable(p)
+}
+
 // CheckInitiativeWritable returns an error wrapping ErrArchived when the
-// initiative is archived, so callers can fail before a multi-step write.
+// initiative or its project is archived, so callers can fail before a
+// multi-step write.
 func (s *Service) CheckInitiativeWritable(ctx context.Context, id int64) error {
 	if _, err := s.ownInitiative(ctx, id); err != nil {
+		return err
+	}
+	if err := s.CheckProjectWritable(ctx); err != nil {
 		return err
 	}
 	return s.requireWritable(ctx, domain.KindInitiative, id)
 }
 
 // CheckMilestoneWritable returns an error wrapping ErrArchived when the
-// milestone's initiative is archived.
+// milestone's initiative or the project is archived.
 func (s *Service) CheckMilestoneWritable(ctx context.Context, id int64) error {
 	if _, _, err := s.ownMilestone(ctx, id); err != nil {
+		return err
+	}
+	if err := s.CheckProjectWritable(ctx); err != nil {
 		return err
 	}
 	return s.requireWritable(ctx, domain.KindMilestone, id)

@@ -207,6 +207,9 @@ func (b *builder) webhookTestCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if err := a.svc.CheckProjectWritable(ctx); err != nil {
+					return err
+				}
 				secret, _ := a.lookupEnv(sub.SecretEnv)
 				if secret == "" {
 					return fmt.Errorf("environment variable %s, the secret of webhook %s, is not set or is empty", sub.SecretEnv, sub.Name)

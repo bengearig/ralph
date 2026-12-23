@@ -42,7 +42,11 @@ func (b *builder) projectShowCommand() *cobra.Command {
 				if a.json {
 					return writeJSON(a.rt.Out, v)
 				}
-				if err := writeKeyValues(a.rt.Out, []keyValue{{"Name", v.Name}, {"Slug", v.Slug}}); err != nil {
+				pairs := []keyValue{{"Name", v.Name}, {"Slug", v.Slug}}
+				if v.ArchivedAt != "" {
+					pairs = append(pairs, keyValue{"Archived", v.ArchivedAt})
+				}
+				if err := writeKeyValues(a.rt.Out, pairs); err != nil {
 					return err
 				}
 				if _, err := fmt.Fprintln(a.rt.Out, "\nRepositories:"); err != nil {

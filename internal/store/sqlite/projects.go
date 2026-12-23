@@ -2,19 +2,22 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 )
 
-const projectColumns = `id, stable_id, slug, name, created_at, updated_at`
+const projectColumns = `id, stable_id, slug, name, created_at, updated_at, archived_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanProject(row scanner) (domain.Project, error) {
 	var p domain.Project
 	var created, updated string
-	if err := row.Scan(&p.ID, &p.StableID, &p.Slug, &p.Name, &created, &updated); err != nil {
+	var archived sql.NullString
+	if err := row.Scan(&p.ID, &p.StableID, &p.Slug, &p.Name, &created, &updated, &archived); err != nil {
 		return domain.Project{}, err
 	}
 	var err error
@@ -23,6 +26,11 @@ func scanProject(row scanner) (domain.Project, error) {
 	}
 	if p.UpdatedAt, err = parseTime(updated); err != nil {
 		return domain.Project{}, err
+	}
+	if archived.Valid {
+		if p.ArchivedAt, err = parseTime(archived.String); err != nil {
+			return domain.Project{}, err
+		}
 	}
 	return p, nil
 }
@@ -55,7 +63,7 @@ func (s *Store) CreateProject(ctx context.Context, p *domain.Project) error {
 	if err != nil {
 		return fmt.Errorf("creating project %q: %w", p.Slug, err)
 	}
-	p.ID, p.StableID, p.CreatedAt, p.UpdatedAt = id, sid, now, now
+	p.ID, p.StableID, p.CreatedAt, p.UpdatedAt, p.ArchivedAt = id, sid, now, now, time.Time{}
 	return nil
 }
 
@@ -76,6 +84,16 @@ func (s *Store) UpdateProject(ctx context.Context, p *domain.Project) error {
 	}
 	p.UpdatedAt = now
 	return nil
+}
+
+// SetProjectArchived sets or, with a zero time, clears the archive time.
+func (s *Store) SetProjectArchived(ctx context.Context, id int64, at time.Time) error {
+	what := fmt.Sprintf("archiving project %d", id)
+	res, err := s.q.ExecContext(ctx, `UPDATE projects SET archived_at = ? WHERE id = ?`, nullableTime(at), id)
+	if err != nil {
+		return mapError(err, what, false)
+	}
+	return affectedOne(res, what)
 }
 
 // GetProject returns the project with the ID.

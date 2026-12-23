@@ -180,6 +180,9 @@ func (s *Service) readSourceIssue(ctx context.Context, initiativeID int64, track
 	if _, err := s.ownInitiative(ctx, initiativeID); err != nil {
 		return domain.InitiativeSource{}, issuetracker.Issue{}, err
 	}
+	if err := s.CheckProjectWritable(ctx); err != nil {
+		return domain.InitiativeSource{}, issuetracker.Issue{}, err
+	}
 	src, err := s.store.GetInitiativeSource(ctx, initiativeID)
 	if errors.Is(err, store.ErrNotFound) {
 		return domain.InitiativeSource{}, issuetracker.Issue{}, fmt.Errorf("%w: %s has no source", store.ErrNotFound, domain.FormatID(domain.KindInitiative, initiativeID))

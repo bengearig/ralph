@@ -407,16 +407,48 @@ func (b *builder) serverProjectCommand() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(create, list)
+	cmd.AddCommand(create, list,
+		b.serverProjectArchiveCommand("archive", "Make a project read-only",
+			"Archive a project: it can still be read and searched, and every change to its plan is refused. Keys, "+
+				"grants and repository bindings can still be changed, and pending deliveries and indexing still run. "+
+				"Archiving an archived project changes nothing.",
+			(*identity.Admin).ArchiveProject),
+		b.serverProjectArchiveCommand("unarchive", "Make an archived project writable again",
+			"Unarchive a project, restoring it as it was. Unarchiving an active project changes nothing.",
+			(*identity.Admin).UnarchiveProject))
 	return cmd
+}
+
+func (b *builder) serverProjectArchiveCommand(use, short, long string,
+	change func(*identity.Admin, context.Context, string) (service.ProjectView, error),
+) *cobra.Command {
+	return &cobra.Command{
+		Use:   use + " <project-slug>",
+		Short: short,
+		Long:  long,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withAdmin(cmd, func(ctx context.Context, a adminRun) error {
+				v, err := change(a.Admin, ctx, args[0])
+				if err != nil {
+					return err
+				}
+				return a.write(v, func(w io.Writer) error {
+					return writeKeyValues(w, []keyValue{
+						{"ID", v.ID}, {"Slug", v.Slug}, {"Name", v.Name}, {"Archived", orDash(v.ArchivedAt)},
+					})
+				})
+			})
+		},
+	}
 }
 
 func writeProjectTable(w io.Writer, views []service.ProjectView) error {
 	rows := make([][]string, len(views))
 	for i, v := range views {
-		rows[i] = []string{v.ID, v.Slug, v.Name}
+		rows[i] = []string{v.ID, v.Slug, v.Name, orDash(v.ArchivedAt)}
 	}
-	return writeTable(w, []string{"ID", "SLUG", "NAME"}, rows)
+	return writeTable(w, []string{"ID", "SLUG", "NAME", "ARCHIVED"}, rows)
 }
 
 func orDash(s string) string {

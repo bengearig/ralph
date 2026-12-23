@@ -59,6 +59,10 @@ func (s *Service) ImportAsNew(ctx context.Context, files []ImportFile, opts AsNe
 			return nil, err
 		}
 	}
+	// Each file's error is only an outcome, so refuse before the first.
+	if err := s.CheckProjectWritable(ctx); err != nil {
+		return nil, err
+	}
 	if opts.InitiativeID != 0 {
 		err := s.CheckInitiativeWritable(ctx, opts.InitiativeID)
 		if err != nil {
