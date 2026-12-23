@@ -142,13 +142,15 @@ type IndexItem struct {
 
 // ClaimIndexOptions selects the index inbox rows to claim. A claim lasts Lease
 // from Now. A Limit of 0 means no limit. IgnoreWait also claims rows whose next
-// attempt is still in the future.
+// attempt is still in the future. Only rows with an ID above AfterID are
+// claimed, 0 meaning every row.
 type ClaimIndexOptions struct {
 	ProjectID  int64
 	Now        time.Time
 	Lease      time.Duration
 	Limit      int
 	IgnoreWait bool
+	AfterID    int64
 }
 
 // KeywordHit is a chunk found by keyword search. A higher Score is better.
@@ -413,9 +415,10 @@ type Store interface {
 	CreateDeliveries(ctx context.Context, ds []event.Delivery) error
 	// ClaimDeliveries atomically claims undelivered deliveries of the named
 	// consumers in the project whose claim is empty or expired and, unless
-	// IgnoreWait is set, whose next attempt is not after Now. It takes the oldest
-	// events first up to Limit, sets the claim to Now plus Lease, adds 1 to the
-	// attempts and returns them with their events. The result is never nil.
+	// IgnoreWait is set, whose next attempt is not after Now, and that come after
+	// AfterEventID and AfterID in (event ID, delivery ID) order. It takes the
+	// oldest events first up to Limit, sets the claim to Now plus Lease, adds 1 to
+	// the attempts and returns them with their events. The result is never nil.
 	ClaimDeliveries(ctx context.Context, o event.ClaimOptions) ([]event.Delivery, error)
 	// CompleteDelivery marks the delivery delivered at the time and clears its
 	// claim. An unknown ID returns ErrNotFound.
@@ -538,10 +541,10 @@ type Store interface {
 	// domain.ErrInvalid.
 	EnqueueIndex(ctx context.Context, projectID int64, owner Owner, at time.Time) error
 	// ClaimIndexItems atomically claims inbox rows of the project whose claim is
-	// empty or expired and, unless IgnoreWait is set, whose next attempt is not
-	// after Now. It takes the oldest rows first up to Limit, sets the claim to
-	// Now plus Lease, adds 1 to the attempts and returns them. The result is
-	// never nil.
+	// empty or expired, whose ID is above AfterID and, unless IgnoreWait is set,
+	// whose next attempt is not after Now. It takes the oldest rows first up to
+	// Limit, sets the claim to Now plus Lease, adds 1 to the attempts and returns
+	// them. The result is never nil.
 	ClaimIndexItems(ctx context.Context, o ClaimIndexOptions) ([]IndexItem, error)
 	// CompleteIndexItem deletes the inbox row. An unknown ID returns ErrNotFound.
 	CompleteIndexItem(ctx context.Context, id int64) error

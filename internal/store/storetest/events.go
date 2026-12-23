@@ -403,6 +403,50 @@ var eventCases = []Case{
 		},
 	},
 	{
+		Name:   "claim-leaves-the-deliveries-up-to-the-cursor",
+		Covers: []string{"ClaimDeliveries", "CreateDeliveries", "AppendEvent", "FailDelivery", "ListDeliveries"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			events := newEvents(t, st, p.ID, 3)
+			// Delivery IDs run against event order, so neither ID alone gives the position.
+			for _, i := range []int{2, 1, 0} {
+				deliver(t, st, events[i].ID, "webhooks", time.Time{})
+				deliver(t, st, events[i].ID, "issues", time.Time{})
+			}
+			o := claimOptions(p.ID, "webhooks", "issues")
+			all := claim(t, st, o)
+			if len(all) != 6 {
+				t.Fatalf("%d deliveries from the start, want 6", len(all))
+			}
+			for _, d := range all {
+				noErr(t, "FailDelivery", st.FailDelivery(t.Context(), d.ID, "boom", o.Now))
+			}
+			ids := func(ds []event.Delivery) []int64 {
+				return idsOf(ds, func(d event.Delivery) int64 { return d.ID })
+			}
+
+			// all[2] and all[3] are the deliveries of one event.
+			o.AfterEventID, o.AfterID, o.Limit = all[2].EventID, all[2].ID, 2
+			wantIDs(t, "limited claim after the cursor", ids(claim(t, st, o)), ids(all[3:5]))
+			o.Limit = 0
+			wantIDs(t, "rest after the cursor", ids(claim(t, st, o)), ids(all[5:]))
+			o.AfterEventID, o.AfterID = all[5].EventID, all[5].ID
+			o.Now = o.Now.Add(2 * o.Lease)
+			if got := claim(t, st, o); len(got) != 0 {
+				t.Fatalf("claim after the last delivery = %+v, want none", got)
+			}
+
+			listed, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{})
+			noErr(t, "ListDeliveries", err)
+			untouched := map[int64]bool{all[0].ID: true, all[1].ID: true, all[2].ID: true}
+			for _, d := range listed {
+				if untouched[d.ID] && (d.Attempts != 1 || !d.ClaimedUntil.IsZero()) {
+					t.Fatalf("delivery at or before the cursor = %+v, want 1 attempt and no claim", d)
+				}
+			}
+		},
+	},
+	{
 		Name:   "claim-bumps-attempts-and-holds-until-the-lease-expires",
 		Covers: []string{"ClaimDeliveries", "CreateDeliveries", "AppendEvent"},
 		Run: func(t *testing.T, st store.Store) {

@@ -144,7 +144,9 @@ type Delivery struct {
 
 // ClaimOptions selects the deliveries to claim. A claim lasts Lease from Now.
 // A Limit of 0 means no limit. IgnoreWait also claims deliveries whose next
-// attempt is still in the future.
+// attempt is still in the future. Only deliveries after the position
+// (AfterEventID, AfterID) in (event ID, delivery ID) order are claimed, the
+// zero position meaning every delivery.
 type ClaimOptions struct {
 	ProjectID  int64
 	Consumers  []string
@@ -152,6 +154,9 @@ type ClaimOptions struct {
 	Lease      time.Duration
 	Limit      int
 	IgnoreWait bool
+
+	AfterEventID int64
+	AfterID      int64
 }
 
 // DeliveryFilter selects deliveries to list. A failed delivery is undelivered

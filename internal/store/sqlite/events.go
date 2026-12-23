@@ -179,10 +179,12 @@ func (s *Store) ClaimDeliveries(ctx context.Context, o event.ClaimOptions) ([]ev
 		for _, c := range o.Consumers {
 			args = append(args, c)
 		}
+		args = append(args, o.AfterEventID, o.AfterID)
 		rows, err := tx.q.QueryContext(ctx,
 			`SELECT `+eventColumns+`, `+deliveryColumns+`
 			 FROM event_deliveries d JOIN events e ON e.id = d.event_id
 			 WHERE e.project_id = ? AND d.delivered_at = '' AND d.consumer IN (`+marks+`)
+			 AND (e.id, d.id) > (?, ?)
 			 ORDER BY e.id, d.id`, args...)
 		if err != nil {
 			return err

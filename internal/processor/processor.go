@@ -260,6 +260,8 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 	for _, h := range p.handlers {
 		byName[h.Name()] = h
 	}
+	// A failed row is unclaimed again, so the pass only moves forward.
+	var afterEvent, afterID int64
 	for {
 		rows, err := p.st.ClaimDeliveries(ctx, event.ClaimOptions{
 			ProjectID:  p.project,
@@ -268,11 +270,17 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 			Lease:      p.lease,
 			Limit:      p.batch,
 			IgnoreWait: o.RetryNow,
+
+			AfterEventID: afterEvent,
+			AfterID:      afterID,
 		})
 		if err != nil {
 			return fmt.Errorf("claiming deliveries: %w", err)
 		}
 		for _, d := range rows {
+			if d.EventID > afterEvent || d.EventID == afterEvent && d.ID > afterID {
+				afterEvent, afterID = d.EventID, d.ID
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -290,6 +298,7 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) 
 	if p.indexer == nil {
 		return nil
 	}
+	var after int64
 	for {
 		items, err := p.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{
 			ProjectID:  p.project,
@@ -297,11 +306,13 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) 
 			Lease:      p.lease,
 			Limit:      p.batch,
 			IgnoreWait: o.RetryNow,
+			AfterID:    after,
 		})
 		if err != nil {
 			return fmt.Errorf("claiming index items: %w", err)
 		}
 		for _, it := range items {
+			after = max(after, it.ID)
 			if err := ctx.Err(); err != nil {
 				return err
 			}

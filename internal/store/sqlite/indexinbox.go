@@ -37,7 +37,7 @@ func (s *Store) ClaimIndexItems(ctx context.Context, o store.ClaimIndexOptions) 
 		out = out[:0]
 		rows, err := tx.q.QueryContext(ctx,
 			`SELECT id, project_id, owner_kind, owner_id, queued_at, attempts, last_error, next_attempt_at, claimed_until
-			 FROM index_inbox WHERE project_id = ? ORDER BY id`, o.ProjectID)
+			 FROM index_inbox WHERE project_id = ? AND id > ? ORDER BY id`, o.ProjectID, o.AfterID)
 		if err != nil {
 			return err
 		}
