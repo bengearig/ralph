@@ -58,7 +58,17 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 	}
 	const refused = http.StatusConflict
 	alpha := "/v1/projects/alpha"
+	initiative := alpha + "/initiatives/I-1"
 	routes := map[string]call{
+		"GET /v1/projects/{slug}/initiatives":         {alpha + "/initiatives", "", http.StatusOK},
+		"POST /v1/projects/{slug}/initiatives":        {alpha + "/initiatives", `{"title":"Next"}`, refused},
+		"GET /v1/projects/{slug}/initiatives/{id}":    {initiative, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}/initiatives/{id}":  {initiative, `{"title":"Renamed"}`, refused},
+		"DELETE /v1/projects/{slug}/initiatives/{id}": {initiative, "", refused},
+		"POST /v1/projects/{slug}/initiatives/{id}/archive": {
+			initiative + "/archive", `{}`, refused,
+		},
+		"POST /v1/projects/{slug}/initiatives/{id}/unarchive": {initiative + "/unarchive", "", refused},
 		healthRoute:                             {"/v1/health", "", http.StatusOK},
 		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
 		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
@@ -109,13 +119,15 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			t.Parallel()
 			f := newArchiveFixture(t)
 			f.server.healthy = healthy
+			w := f.do(http.MethodPost, alpha+"/initiatives", `{"title":"Shop"}`)
+			decoded[service.InitiativeView](t, w, http.StatusCreated)
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")
 			if c.target == "/v1/keys/BOB/revoke" {
 				c.target = "/v1/keys/" + f.bobPrefix + "/revoke"
 			}
 
-			w := f.do(method, c.target, c.body)
+			w = f.do(method, c.target, c.body)
 			if c.status != refused {
 				if w.Code != c.status {
 					t.Errorf("got %d %s, want %d", w.Code, w.Body, c.status)

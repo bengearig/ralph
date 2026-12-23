@@ -87,6 +87,7 @@ func newServer(opts Options) *server {
 	s.principalRoutes()
 	s.keyRoutes()
 	s.grantRoutes()
+	s.initiativeRoutes()
 	return s
 }
 

@@ -353,13 +353,13 @@ func TestProjectRouteWithoutAService(t *testing.T) {
 func TestProjectRoutesServeTheirOwnProject(t *testing.T) {
 	t.Parallel()
 	f := newAccessFixture(t, nil)
-	f.server.handleProject(http.MethodPost, "/initiatives", domain.RoleWrite, nil, false, func(w http.ResponseWriter, r *http.Request) {
+	f.server.handleProject(http.MethodPost, "/drafts", domain.RoleWrite, nil, false, func(w http.ResponseWriter, r *http.Request) {
 		svc, _ := requestService(r.Context())
 		if _, err := svc.CreateInitiative(r.Context(), service.InitiativeInput{Title: "Shared", Brief: r.PathValue("slug")}); err != nil {
 			f.server.fail(w, r, err)
 		}
 	})
-	f.server.handleProject(http.MethodGet, "/initiatives/{id}", domain.RoleRead, nil, false, func(w http.ResponseWriter, r *http.Request) {
+	f.server.handleProject(http.MethodGet, "/drafts/{id}", domain.RoleRead, nil, false, func(w http.ResponseWriter, r *http.Request) {
 		svc, _ := requestService(r.Context())
 		id, err := domain.ParseID(domain.KindInitiative, r.PathValue("id"))
 		var view service.InitiativeView
@@ -375,16 +375,16 @@ func TestProjectRoutesServeTheirOwnProject(t *testing.T) {
 	p, as := f.user("alice", false)
 	for _, slug := range []string{"alpha", "beta"} {
 		f.grant(p, f.project(slug), domain.RoleWrite)
-		if w := f.request(http.MethodPost, "/v1/projects/"+slug+"/initiatives", as); w.Code != http.StatusOK {
+		if w := f.request(http.MethodPost, "/v1/projects/"+slug+"/drafts", as); w.Code != http.StatusOK {
 			t.Fatalf("create in %s: %d %s", slug, w.Code, w.Body)
 		}
 	}
 
-	if w := f.request(http.MethodGet, "/v1/projects/alpha/initiatives/I-1", as); w.Body.String() != "shared alpha" {
+	if w := f.request(http.MethodGet, "/v1/projects/alpha/drafts/I-1", as); w.Body.String() != "shared alpha" {
 		t.Errorf("own initiative: %d %s", w.Code, w.Body)
 	}
-	other := wantError(t, f.request(http.MethodGet, "/v1/projects/alpha/initiatives/I-2", as), http.StatusNotFound, codeNotFound)
-	missing := wantError(t, f.request(http.MethodGet, "/v1/projects/alpha/initiatives/I-9", as), http.StatusNotFound, codeNotFound)
+	other := wantError(t, f.request(http.MethodGet, "/v1/projects/alpha/drafts/I-2", as), http.StatusNotFound, codeNotFound)
+	missing := wantError(t, f.request(http.MethodGet, "/v1/projects/alpha/drafts/I-9", as), http.StatusNotFound, codeNotFound)
 	if other.Message != "initiative 2: not found" || missing.Message != "initiative 9: not found" {
 		t.Errorf("messages %q and %q tell them apart", other.Message, missing.Message)
 	}

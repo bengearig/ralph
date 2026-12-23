@@ -48,7 +48,9 @@ func requestService(ctx context.Context) (*service.Service, bool) {
 // handleProject registers a route of one project, at path below projectPath, for
 // principals whose grant gives the required access. It panics unless that is
 // domain.RoleRead or domain.RoleWrite.
-func (s *server) handleProject(method, path string, access domain.Role, query queryParams, takesBody bool, h http.HandlerFunc) {
+func (s *server) handleProject(method, path string, access domain.Role, query queryParams, takesBody bool, h http.HandlerFunc,
+	options ...routeOption,
+) {
 	pattern := method + " " + projectPath + path
 	if access != domain.RoleRead && access != domain.RoleWrite {
 		panic(fmt.Sprintf("api: route %q requires access %q, which is not a role", pattern, access))
@@ -56,7 +58,7 @@ func (s *server) handleProject(method, path string, access domain.Role, query qu
 	if access.AllowsWrite() {
 		h = s.refuseArchived(h)
 	}
-	s.register(pattern, s.withProject(access, validated(query, takesBody, h)))
+	s.register(pattern, s.withProject(access, validated(query, takesBody, h, options...)))
 }
 
 // refuseArchived stops a route that changes an archived project, whether or not
