@@ -10,6 +10,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/identity"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
@@ -64,6 +65,7 @@ var errorMappings = []struct {
 	{ErrUnauthenticated, http.StatusUnauthorized, codeUnauthenticated, http.Header{"Www-Authenticate": {"Bearer"}}},
 	{ErrForbidden, http.StatusForbidden, codeForbidden, nil},
 	{store.ErrNotFound, http.StatusNotFound, codeNotFound, nil},
+	{issuetracker.ErrNotFound, http.StatusNotFound, codeNotFound, nil},
 	{domain.ErrMissingRequirement, http.StatusBadRequest, codeInvalid, nil},
 	{domain.ErrInvalidTransition, http.StatusConflict, codeInvalidTransition, nil},
 	{domain.ErrInvalid, http.StatusBadRequest, codeInvalid, nil},
@@ -77,6 +79,7 @@ var errorMappings = []struct {
 	{store.ErrBusy, http.StatusServiceUnavailable, codeBusy, http.Header{"Retry-After": {"1"}}},
 	{embed.ErrUnavailable, http.StatusServiceUnavailable, codeUnavailable, nil},
 	{search.ErrNotIndexed, http.StatusServiceUnavailable, codeUnavailable, nil},
+	{issuetracker.ErrUnavailable, http.StatusServiceUnavailable, codeUnavailable, nil},
 }
 
 // fail writes the response for an error met while serving r. Errors without a

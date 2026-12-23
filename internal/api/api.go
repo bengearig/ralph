@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/identity"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/webhook"
 )
@@ -41,6 +43,9 @@ type Options struct {
 	Sender *webhook.Sender
 	// Env looks up the secrets of webhooks. When nil no variable is set.
 	Env func(name string) (string, bool)
+	// Tracker builds the tracker that issues are read from, for each request
+	// that needs one. Nil means no tracker is configured.
+	Tracker func() (issuetracker.Tracker, error)
 }
 
 type server struct {
@@ -54,6 +59,7 @@ type server struct {
 	now            func() time.Time
 	sender         *webhook.Sender
 	env            func(name string) (string, bool)
+	tracker        func() (issuetracker.Tracker, error)
 	mux            *http.ServeMux
 	// patterns are the registered routes, so that tests can require each to be
 	// accounted for.
@@ -79,6 +85,7 @@ func newServer(opts Options) *server {
 		now:            opts.Now,
 		sender:         opts.Sender,
 		env:            opts.Env,
+		tracker:        opts.Tracker,
 		mux:            http.NewServeMux(),
 	}
 	if s.log == nil {
@@ -96,6 +103,9 @@ func newServer(opts Options) *server {
 	if s.env == nil {
 		s.env = func(string) (string, bool) { return "", false }
 	}
+	if s.tracker == nil {
+		s.tracker = noTracker
+	}
 	s.register(healthRoute, s.health)
 	s.projectRoutes()
 	s.repositoryRoutes()
@@ -111,7 +121,14 @@ func newServer(opts Options) *server {
 	s.searchRoutes()
 	s.eventRoutes()
 	s.webhookRoutes()
+	s.sourceRoutes()
 	return s
+}
+
+func noTracker() (issuetracker.Tracker, error) {
+	return issuetracker.Require(&config.Config{
+		IssueTracker: config.IssueTrackerConfig{Provider: config.IssueTrackerNone},
+	}, nil)
 }
 
 func (s *server) handler() http.Handler {

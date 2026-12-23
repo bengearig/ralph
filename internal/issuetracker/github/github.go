@@ -122,7 +122,7 @@ func (t *Tracker) Read(ctx context.Context, ref issuetracker.Ref) (issuetracker.
 		PullRequest json.RawMessage `json:"pull_request"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return issuetracker.Issue{}, fmt.Errorf("github: GET %s: decode response: %w", path, err)
+		return issuetracker.Issue{}, unavailable(fmt.Errorf("github: GET %s: decode response: %w", path, err))
 	}
 	if len(payload.PullRequest) > 0 && string(payload.PullRequest) != "null" {
 		return issuetracker.Issue{}, fmt.Errorf("%w: %s is a pull request, not an issue", domain.ErrInvalid, ref)
@@ -188,7 +188,7 @@ func (t *Tracker) findComment(ctx context.Context, ref issuetracker.Ref, line st
 		}
 		var comments []comment
 		if err := json.Unmarshal(data, &comments); err != nil {
-			return nil, fmt.Errorf("github: GET %s: decode response: %w", path, err)
+			return nil, unavailable(fmt.Errorf("github: GET %s: decode response: %w", path, err))
 		}
 		for i := range comments {
 			if strings.Contains(comments[i].Body, line) {

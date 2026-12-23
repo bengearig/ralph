@@ -319,3 +319,63 @@ func TestServeSignsWebhookTestsFromItsEnvironment(t *testing.T) {
 		t.Errorf("the secret leaked: %s %s %s", added, tested, log)
 	}
 }
+
+func TestServeBuildsTheTrackerFromItsSettings(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		environ []string
+		message string
+	}{
+		"no provider": {nil, "issue_tracker.provider"},
+		"no token": {
+			[]string{"RALPH_ISSUE_TRACKER__PROVIDER=github"}, "issue_tracker.github.token_env",
+		},
+		// A bare number is refused by the tracker, which needed the token.
+		"configured": {
+			[]string{"RALPH_ISSUE_TRACKER__PROVIDER=github", "RALPH_GITHUB_TOKEN=hush"}, "<owner>/<repo>#<number>",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			db := filepath.Join(dir, "server.db")
+			run := serverCommands(t, dir, db)
+			run("project", "create", "Alpha", "--slug", "alpha")
+			run("principal", "add", "root", "--admin")
+			run("grant", "set", "root", "alpha", "write")
+			var k identity.NewKey
+			if err := json.Unmarshal([]byte(run("key", "create", "root", "--name", "test", "--json")), &k); err != nil {
+				t.Fatal(err)
+			}
+			address, _ := startServe(t, dir, db, tt.environ...)
+
+			ctx, cancel := context.WithTimeout(t.Context(), serveWait)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+				"http://"+address+"/v1/projects/alpha/initiatives/from-issue", strings.NewReader(`{"issue":"1"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+k.Secret)
+			req.Header.Set("Content-Type", "application/json")
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(res.Body)
+			if err := errors.Join(err, res.Body.Close()); err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				Error struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(data, &body); err != nil || res.StatusCode != http.StatusBadRequest ||
+				body.Error.Code != "invalid" || !strings.Contains(body.Error.Message, tt.message) {
+				t.Errorf("got %d %s, %v; want invalid naming %s", res.StatusCode, data, err, tt.message)
+			}
+		})
+	}
+}

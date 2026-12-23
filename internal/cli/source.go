@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -78,7 +77,7 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 				}
 				v, err := svc.AcceptSource(ctx, target.InitiativeID, tracker, b.now())
 				if err != nil {
-					return targetError(target, err)
+					return target.Rename(err)
 				}
 				if a.json {
 					return writeJSON(a.rt.Out, struct {
@@ -116,7 +115,7 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 				}
 				res, err := svc.RefreshSourceKeepingBrief(ctx, target.InitiativeID, tracker, b.now())
 				if err != nil {
-					return targetError(target, err)
+					return target.Rename(err)
 				}
 				if target.TaskID != 0 {
 					return a.printOneOffRefresh(ctx, target, res)
@@ -164,16 +163,6 @@ func (a *app) printOneOffRefresh(ctx context.Context, target service.SourceTarge
 	return err
 }
 
-// targetError names a one-off by its task ID in place of the hidden
-// initiative that holds its link.
-func targetError(t service.SourceTarget, err error) error {
-	if t.TaskID == 0 {
-		return err
-	}
-	hidden := domain.FormatID(domain.KindInitiative, t.InitiativeID)
-	return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), hidden, t.Display))
-}
-
 func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bool, now time.Time) error {
 	svc := a.svc.WithImplicit()
 	var targets []service.SourceTarget
@@ -217,7 +206,7 @@ func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bo
 			return ctx.Err()
 		}
 		if err != nil {
-			err = targetError(target, err)
+			err = target.Rename(err)
 			if len(args) == 1 {
 				return err
 			}

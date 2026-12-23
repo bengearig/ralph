@@ -9,7 +9,10 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/issuetracker"
+	"github.com/bengearig/ralph/internal/issuetracker/fake"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/webhook"
 )
 
@@ -65,6 +68,30 @@ func (f *archiveFixture) archive(slug string) service.ProjectView {
 func (f *archiveFixture) unarchive(slug string) service.ProjectView {
 	f.t.Helper()
 	return decoded[service.ProjectView](f.t, f.do(http.MethodPost, "/v1/projects/"+slug+"/unarchive", ""), http.StatusOK)
+}
+
+// linkSources gives I-1 and the one-off a source issue, and the server a
+// tracker that has it.
+func (f *archiveFixture) linkSources() {
+	f.t.Helper()
+	tracker := fake.New()
+	ref := issuetracker.Ref{Provider: tracker.Name(), Namespace: "o", Repository: "r", Number: 1}
+	tracker.Set(ref, issuetracker.Issue{Title: "Issue", Body: "text"})
+	f.server.tracker = func() (issuetracker.Tracker, error) { return tracker, nil }
+	hidden, err := f.store.ListInitiatives(f.t.Context(),
+		store.InitiativeFilter{ProjectID: f.alpha.ID, Implicit: store.ImplicitOnly})
+	if err != nil || len(hidden) != 1 {
+		f.t.Fatalf("hidden initiatives = %v, %v", hidden, err)
+	}
+	for _, id := range []int64{1, hidden[0].ID} {
+		src := domain.InitiativeSource{
+			InitiativeID: id, Provider: ref.Provider, Namespace: ref.Namespace, Repository: ref.Repository,
+			IssueNumber: ref.Number, CheckedAt: f.clock.Now(),
+		}
+		if err := f.store.CreateInitiativeSource(f.t.Context(), &src); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 }
 
 const archivedMessage = `project "alpha" is archived; an admin must unarchive it first (ralph server project unarchive alpha)`
@@ -128,6 +155,20 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"POST /v1/projects/{slug}/documents/{id}/promote":   {document + "/promote", `{}`, refused},
 		// D-2 is promoted, so that it can be returned.
 		"POST /v1/projects/{slug}/documents/{id}/return": {alpha + "/documents/D-2/return", `{}`, refused},
+		"POST /v1/projects/{slug}/initiatives/from-issue": {
+			alpha + "/initiatives/from-issue", `{"issue":"o/r#1"}`, refused,
+		},
+		"POST /v1/projects/{slug}/one-off-tasks/from-issue": {
+			alpha + "/one-off-tasks/from-issue", `{"issue":"o/r#1"}`, refused,
+		},
+		"GET /v1/projects/{slug}/initiatives/{id}/source":          {initiative + "/source", "", http.StatusOK},
+		"POST /v1/projects/{slug}/initiatives/{id}/source/check":   {initiative + "/source/check", "", refused},
+		"POST /v1/projects/{slug}/initiatives/{id}/source/accept":  {initiative + "/source/accept", "", refused},
+		"POST /v1/projects/{slug}/initiatives/{id}/source/refresh": {initiative + "/source/refresh", "", refused},
+		"GET /v1/projects/{slug}/tasks/{id}/source":                {oneOff + "/source", "", http.StatusOK},
+		"POST /v1/projects/{slug}/tasks/{id}/source/check":         {oneOff + "/source/check", "", refused},
+		"POST /v1/projects/{slug}/tasks/{id}/source/accept":        {oneOff + "/source/accept", "", refused},
+		"POST /v1/projects/{slug}/tasks/{id}/source/refresh":       {oneOff + "/source/refresh", "", refused},
 		healthRoute:                             {"/v1/health", "", http.StatusOK},
 		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
 		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
@@ -218,6 +259,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 				`{"name":"hook","url":"https://example.invalid/hook","secret_env":"S"}`)
 			decoded[service.WebhookView](t, w, http.StatusCreated)
 			f.failDelivery("hook", 1)
+			f.linkSources()
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")
 			if c.target == "/v1/keys/BOB/revoke" {

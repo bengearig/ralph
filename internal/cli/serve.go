@@ -15,6 +15,7 @@ import (
 	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
 )
@@ -87,6 +88,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 	if newHandler == nil {
 		newHandler = api.New
 	}
+	env := func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) }
 	handler := newHandler(api.Options{
 		Logger:         log,
 		MaxBodyBytes:   cfg.Server.MaxBodyBytes,
@@ -96,7 +98,8 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		Services:       appservice.NewFactory(st, cfg, log),
 		Administration: st,
 		Sender:         b.sender,
-		Env:            func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) },
+		Env:            env,
+		Tracker:        func() (issuetracker.Tracker, error) { return issuetracker.Require(cfg, env) },
 	})
 	if b.wrapHandler != nil {
 		handler = b.wrapHandler(handler)

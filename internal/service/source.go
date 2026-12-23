@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -494,6 +495,27 @@ type SourceTarget struct {
 	TaskID       int64
 	Display      string
 }
+
+// Rename returns err naming a one-off by its task ID in place of the hidden
+// initiative that holds its link. It matches what err matches. A tracker's
+// error is left alone: it names no initiative, but its repository may look like
+// one.
+func (t SourceTarget) Rename(err error) error {
+	if err == nil || t.TaskID == 0 ||
+		errors.Is(err, issuetracker.ErrNotFound) || errors.Is(err, issuetracker.ErrUnavailable) {
+		return err
+	}
+	hidden := regexp.MustCompile(`\b` + domain.FormatID(domain.KindInitiative, t.InitiativeID) + `\b`)
+	return renamedError{hidden.ReplaceAllString(err.Error(), t.Display), err}
+}
+
+type renamedError struct {
+	msg string
+	err error
+}
+
+func (e renamedError) Error() string { return e.msg }
+func (e renamedError) Unwrap() error { return e.err }
 
 // ResolveSource turns "I-n" or "T-n" into the owner of a source link. A hidden
 // initiative is store.ErrNotFound, and a task of a real milestone is refused

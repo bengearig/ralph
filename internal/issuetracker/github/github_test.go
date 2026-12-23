@@ -244,3 +244,69 @@ func TestRegisteredAsGitHub(t *testing.T) {
 		t.Errorf("tracker %#v, asked %v", tr, asked)
 	}
 }
+
+func TestErrorsSayWhatWentWrong(t *testing.T) {
+	t.Parallel()
+	sentinels := []error{issuetracker.ErrNotFound, issuetracker.ErrUnavailable, domain.ErrInvalid}
+	answer := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = fmt.Fprint(w, body)
+		}
+	}
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"missing", 404, `{}`, issuetracker.ErrNotFound},
+		{"gone", 410, `{}`, issuetracker.ErrNotFound},
+		{"unauthorized", 401, `{}`, issuetracker.ErrUnavailable},
+		{"forbidden", 403, `{}`, issuetracker.ErrUnavailable},
+		{"rate limited", 429, `{}`, issuetracker.ErrUnavailable},
+		{"server error", 502, `{}`, issuetracker.ErrUnavailable},
+		{"not JSON", 200, `<html>`, issuetracker.ErrUnavailable},
+		{"oversized", 200, strings.Repeat(" ", maxResponseBody+1), issuetracker.ErrUnavailable},
+		{"other status", 422, `{}`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := newTestTracker(t, answer(tt.status, tt.body), 5*time.Second).Read(context.Background(), ref12)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			for _, sentinel := range sentinels {
+				if got := errors.Is(err, sentinel); got != errors.Is(tt.want, sentinel) {
+					t.Errorf("errors.Is(%v, %v) = %t", err, sentinel, got)
+				}
+			}
+		})
+	}
+
+	c, err := NewClient("GH_TOKEN", time.Second, lookup, nil, "http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(c).Read(context.Background(), ref12); !errors.Is(err, issuetracker.ErrUnavailable) {
+		t.Errorf("unreachable: %v", err)
+	}
+	_, err = NewClient("UNSET", time.Second, lookup, nil, "")
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("missing token: %v", err)
+	}
+}
+
+func TestShortenedErrorsHoldNoPartOfTheToken(t *testing.T) {
+	t.Parallel()
+	body := strings.Repeat("x", maxBodySnippet-4) + testToken
+	tr := newTestTracker(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(500)
+		_, _ = fmt.Fprint(w, body)
+	}, time.Second)
+	_, err := tr.Read(context.Background(), ref12)
+	if err == nil || strings.Contains(err.Error(), testToken[:4]) {
+		t.Errorf("err = %v", err)
+	}
+}
