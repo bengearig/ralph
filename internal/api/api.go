@@ -91,6 +91,7 @@ func newServer(opts Options) *server {
 	s.milestoneRoutes()
 	s.taskRoutes()
 	s.oneOffRoutes()
+	s.documentRoutes()
 	s.statusRoutes()
 	return s
 }

@@ -62,6 +62,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 	milestone := alpha + "/milestones/M-1"
 	task := alpha + "/tasks/T-1"
 	oneOff := alpha + "/tasks/T-2"
+	document := alpha + "/documents/D-1"
 	routes := map[string]call{
 		"GET /v1/projects/{slug}/initiatives":         {alpha + "/initiatives", "", http.StatusOK},
 		"POST /v1/projects/{slug}/initiatives":        {alpha + "/initiatives", `{"title":"Next"}`, refused},
@@ -69,7 +70,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"PATCH /v1/projects/{slug}/initiatives/{id}":  {initiative, `{"title":"Renamed"}`, refused},
 		"DELETE /v1/projects/{slug}/initiatives/{id}": {initiative + "?force=true", "", refused},
 		"POST /v1/projects/{slug}/initiatives/{id}/archive": {
-			initiative + "/archive", `{}`, refused,
+			initiative + "/archive", `{"promote":"none"}`, refused,
 		},
 		"POST /v1/projects/{slug}/initiatives/{id}/unarchive": {initiative + "/unarchive", "", refused},
 		"GET /v1/projects/{slug}/milestones":                  {alpha + "/milestones", "", http.StatusOK},
@@ -96,6 +97,18 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			alpha + "/one-off-tasks", `{"title":"Next"}`, refused,
 		},
 		"POST /v1/projects/{slug}/tasks/{id}/convert": {oneOff + "/convert", "", refused},
+		"GET /v1/projects/{slug}/documents":           {alpha + "/documents", "", http.StatusOK},
+		"POST /v1/projects/{slug}/documents": {
+			alpha + "/documents", `{"kind":"note","title":"Next"}`, refused,
+		},
+		"GET /v1/projects/{slug}/documents/{id}":            {document, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}/documents/{id}":          {document, `{"title":"Renamed"}`, refused},
+		"DELETE /v1/projects/{slug}/documents/{id}":         {document, "", refused},
+		"POST /v1/projects/{slug}/documents/{id}/archive":   {document + "/archive", "", refused},
+		"POST /v1/projects/{slug}/documents/{id}/unarchive": {document + "/unarchive", "", refused},
+		"POST /v1/projects/{slug}/documents/{id}/promote":   {document + "/promote", `{}`, refused},
+		// D-2 is promoted, so that it can be returned.
+		"POST /v1/projects/{slug}/documents/{id}/return": {alpha + "/documents/D-2/return", `{}`, refused},
 		healthRoute:                             {"/v1/health", "", http.StatusOK},
 		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
 		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
@@ -159,6 +172,13 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			decoded[service.TaskView](t, w, http.StatusCreated)
 			w = f.do(http.MethodPost, alpha+"/one-off-tasks", `{"title":"Fix"}`)
 			decoded[service.TaskView](t, w, http.StatusCreated)
+			for _, title := range []string{"Design", "Shared"} {
+				w = f.do(http.MethodPost, alpha+"/documents",
+					`{"initiative_id":"I-1","kind":"design","title":"`+title+`"}`)
+				decoded[service.DocumentView](t, w, http.StatusCreated)
+			}
+			w = f.do(http.MethodPost, alpha+"/documents/D-2/promote", `{}`)
+			decoded[service.DocumentView](t, w, http.StatusOK)
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")
 			if c.target == "/v1/keys/BOB/revoke" {
