@@ -1,6 +1,6 @@
 # Data model
 
-The data model, including the search, integration, and hosted entities. An entity is a table of the SQLite schema, under the name given in Groups where the two differ; what is marked future is not in the schema.
+The data model, including the search, integration, and hosted entities. An entity is a table of the SQLite schema, under the name given in Groups where the two differ; what is marked future is not in the schema. The planned Postgres store has the same entities, and differs where marked.
 
 ```mermaid
 erDiagram
@@ -133,17 +133,18 @@ erDiagram
     }
 
     %% Search
+    %% Postgres (planned): no FTS table; a full-text index covers CHUNK text. Embeddings are in one untyped pgvector column, with an HNSW cosine index on embedding::vector(N) where dims = N for each length N in storage.postgres.vector_dimensions.
     CHUNK {
         int id PK
         string owner_kind "initiative, milestone, task, document; the owner gives the project"
         int owner_id
         int initiative_id "for filtering"
         int seq
-        string text
+        string text "keyword search: FTS5 table chunks_fts; Postgres (planned): full-text index"
         string content_hash
         string model "embedding model identity"
         int dims
-        blob embedding
+        blob embedding "Postgres (planned): pgvector vector, indexed per configured length"
     }
     INDEX_INBOX {
         int id PK
@@ -362,12 +363,12 @@ erDiagram
 ## Groups
 
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
-- Search: CHUNK, with its full-text table `chunks_fts`, and INDEX_INBOX.
+- Search: CHUNK, with its full-text table `chunks_fts` in SQLite (a full-text index and no FTS table in Postgres), and INDEX_INBOX.
 - Integrations: CARD, INITIATIVE_SOURCE, EVENT, EVENT_CONSUMER, EVENT_DELIVERY, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
 - Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS, CARD_JOB. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 
-Table names are the entity names in lower case and plural, such as `task_notes` and `api_keys`, except for IMPORT_RECORD (`imports`), IMPORT_LINK (`import_documents`), and STORE_META, PROJECT_ACCESS, PLAN_SYNC_BASE and INDEX_INBOX, which are named as written in lower case.
+Table names are the entity names in lower case and plural, such as `task_notes` and `api_keys`, except for IMPORT_RECORD (`imports`), IMPORT_LINK (`import_documents`), and STORE_META, PROJECT_ACCESS, PLAN_SYNC_BASE and INDEX_INBOX, which are named as written in lower case. The Postgres schema also has a table that records its version.
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
 

@@ -45,7 +45,7 @@ flowchart TB
         direction TB
         subgraph storeport["Store"]
             sqlite["SQLite"]
-            postgres["Postgres (planned)"]
+            postgres["Postgres with pgvector (planned)"]
         end
         subgraph embedport["Embedder"]
             ollama["Local model"]
@@ -184,7 +184,7 @@ flowchart LR
     end
     subgraph hosted["Hosted"]
         h1["API server<br/>(HTTP MCP planned)"]
-        h2["SQLite on the server's disk<br/>(Postgres planned)"]
+        h2["SQLite on the server's disk"]
         h3["Local embeddings model or none<br/>(GCP embeddings planned)"]
         h4["Loop in a hosted worker<br/>(future)"]
     end
@@ -192,6 +192,13 @@ flowchart LR
         m1["Any adapter from either side,<br/>chosen in configuration"]
     end
     local --- mixed --- hosted
+    pg[("Postgres with pgvector (planned)<br/>one database, several projects")]
+    l1 -. "direct (planned): one machine,<br/>or people who coordinate" .-> pg
+    h1 -. "server (planned)" .-> pg
+    migrate["ralph db migrate (planned)<br/>creates the extension and schema, applies migrations,<br/>builds vector indexes; never run on open"] -.-> pg
+    l2 -.-> copy["ralph db copy (planned)<br/>copies a whole SQLite database into a<br/>migrated Postgres database with no project"]
+    h2 -.-> copy
+    copy -.-> pg
 ```
 
 Every feature on either side is optional. Both sides run the same application services, with adapters chosen in

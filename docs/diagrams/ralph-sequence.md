@@ -122,7 +122,7 @@ sequenceDiagram
     participant API as API server (HTTP MCP planned)
     participant Au as Identity and access
     participant A as Application services
-    participant S as SQLite store (Postgres planned)
+    participant S as Store: SQLite (Postgres planned)
     participant G as Local git
     participant R as Pull request host
 

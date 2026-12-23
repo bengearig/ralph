@@ -9,11 +9,13 @@ flowchart TD
     end
 
     g6 --> eff["Effective configuration, strictly decoded and validated"]
-    secrets["Environment variables named by configuration: tokens and API keys"] --> comp
+    secrets["Environment variables named by configuration: tokens, API keys<br/>and the Postgres connection URL (planned)"] --> comp
     eff --> comp["Composition root builds the application from the adapters it names"]
 
     subgraph select["Each feature selects its adapter by name"]
-        st["Store: SQLite, at storage.path<br/>(Postgres planned)"]
+        st{"Store: storage.driver<br/>(setting planned)"}
+        st -- "sqlite (default)" --> s1["SQLite file at storage.path"]
+        st -. "postgres (planned)" .-> s2["PostgreSQL 16+ with pgvector 0.8+, several projects per database<br/>storage.postgres.url_env: variable holding the URL (default RALPH_POSTGRES_URL), which is never printed<br/>storage.postgres.project: slug of the checkout's project (no default)<br/>storage.postgres.vector_dimensions: embedding lengths to index (default 768)"]
         em{"Embedder"}
         em -- ollama --> a3["Local embedding model"]
         em -. "planned" .-> a4["GCP embeddings"]
@@ -35,6 +37,13 @@ flowchart TD
     select --> check{"An operation needs an adapter: is it reachable, with its credentials present?"}
     check -- yes --> run["The operation runs"]
     check -- no --> fail["Fail fast with a clear error and no silent fallback"]
+
+    s2 -.-> open{"Postgres (planned): a command opens the store.<br/>Is it usable?"}
+    open -- yes --> run
+    open -- "URL variable unset, server unreachable,<br/>or server or pgvector too old" --> fail
+    open -- "schema behind" --> behind["Fail naming ralph db migrate"]
+    open -- "schema ahead" --> ahead["Fail asking to upgrade ralph"]
+    open -- "checkout's project setting empty,<br/>or no such project (except ralph init,<br/>which creates a missing one)" --> noproject["Fail naming storage.postgres.project"]
 ```
 
 ## Storage and plan settings

@@ -26,13 +26,24 @@ flowchart TD
     subgraph search["Search"]
         q1["Query with optional kind and initiative filters"] --> q0{"Embedder is none?"}
         q0 -- yes --> k1["Keyword search over the chunk text"]
+        k1 --> k2{"Which store matches the words?"}
+        k2 -- SQLite --> k3["FTS5"]
+        k2 -. "Postgres (planned)" .-> k4["Full-text index: runs of letters and digits, stemmed, no stop words dropped"]
+        k3 --> k5["Score with BM25 over the searching project's chunks (code shared by both stores once Postgres exists)"]
+        k4 -.-> k5
         q0 -- no --> q2["Embed the query with the configured model, adding the query prefix"]
         q2 --> q3{"Embedder reachable?"}
         q3 -- no --> q4["Fail with a clear error"]
-        q3 -- yes --> q5["Load chunks embedded with the configured model, in this project, leaving out archived items"]
-        q5 --> q6["Score each chunk by similarity to the query"]
-        q6 --> q7["Keep each resource's best chunk and annotate it with titles"]
-        k1 --> q7
+        q3 -- yes --> q5["Similarity search over chunks embedded with the configured model, in this project, leaving out archived items"]
+        q5 --> q6{"Which store? (similarity search in the store port is planned; today the chunks are loaded and scored outside it)"}
+        q6 -- SQLite --> v1["Scan and score each chunk"]
+        q6 -. "Postgres (planned)" .-> v2{"Vector length in storage.postgres.vector_dimensions?"}
+        v2 -- yes --> v3["pgvector HNSW cosine index with iterative scans: approximate"]
+        v2 -- no --> v4["Exact pgvector scan"]
+        v1 --> q7["Keep each resource's best chunk and annotate it with titles"]
+        v3 --> q7
+        v4 --> q7
+        k5 --> q7
         q7 --> q8["Return the hits and the number of items still queued"]
     end
 

@@ -7,7 +7,7 @@ flowchart TB
     subgraph hostedroute["Hosted ralph"]
         ha["Clone A in remote mode (planned)"] --> hapi["Hosted API with API keys"]
         hb["Clone B in remote mode (planned)"] --> hapi
-        hapi --> hpg[("SQLite on the server's disk (Postgres planned): one plan for the project")]
+        hapi --> hpg[("SQLite on the server's disk, or a Postgres database holding several projects (planned): one plan per project")]
     end
 
     subgraph exportroute["Committed export"]
@@ -44,6 +44,11 @@ flowchart TB
         pdb --- pscope["For several checkouts on one machine. A network share or synced folder is refused with an explanation"]
         pdb --- pid["The store identifier is checked when a checkout opens the file"]
         pdb --- pl["File locking keeps concurrent use safe, and the loop lock lives with the database"]
+
+        pc["Clone A"] -. "planned" .-> pgdb[("One shared Postgres database, several projects")]
+        pd["Clone B"] -. "planned" .-> pgdb
+        pgdb --- pgscope["Each checkout names its project with storage.postgres.project. For one machine or people who coordinate"]
+        pgdb --- pglock["A database lock serializes writes. The loop lock is a file in the .ralph directory and does not stop a second machine"]
     end
 
     ids["IDs stay distinguishable: the store identifier on each database, a stable unique ID on every exported resource, and the origin ID recorded on an imported resource"]
