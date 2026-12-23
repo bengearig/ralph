@@ -103,9 +103,7 @@ func (t Task) Validate() error {
 // Validate returns the first problem with n as an error wrapping ErrInvalid.
 func (n TaskNote) Validate() error {
 	var kind error
-	switch n.Kind {
-	case NoteGeneral, NoteKickback, NoteIteration:
-	default:
+	if !slices.Contains(NoteKinds(), n.Kind) {
 		kind = fmt.Errorf("%w: Kind %q is not a note kind", ErrInvalid, n.Kind)
 	}
 	return firstError(kind, RequireText("Body", n.Body))

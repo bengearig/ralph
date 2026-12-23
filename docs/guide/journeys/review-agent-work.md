@@ -15,7 +15,8 @@ ralph milestone show M-1
 ```
 
 This gives the branch and each task's status. Look for tasks that are not `DONE`, and for `PROPOSED` tasks the agent
-added for things it noticed. Until you articulate or cancel those, the milestone is not finished.
+added because the milestone requires them. Until you articulate or cancel those, the milestone is not finished. Go
+through the run's [suggestions](../systems/loop.md#suggestions) too; they are optional work that the agent left to you.
 
 ## Read the commits
 

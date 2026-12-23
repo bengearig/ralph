@@ -3,6 +3,7 @@ package loop
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,17 +74,27 @@ func TestDefaultPromptHasFastCheckGuidance(t *testing.T) {
 	}
 }
 
-func TestDefaultPromptDiscoveredWork(t *testing.T) {
+func TestDefaultPromptOtherWork(t *testing.T) {
 	t.Parallel()
+	shared := []string{
+		"Take on other work only as",
+		"A requirement or a genuine bug that needs no discussion or approval, and fits in this iteration",
+		"fix it now, verify it, and say so with `task_add_note` (kind NOTE) on T-7.",
+		"Something that needs discussion or approval, without which this task cannot be finished",
+		"with a reason that states what has to be decided. Blocking is available to you for exactly this, and is better than deciding it yourself or working around it.",
+		"add a note of kind SUGGESTION to T-7 with `task_add_note`, saying what, where and why. Create no task for it.",
+		"a decision that blocks nothing",
+	}
 	milestone := []string{
-		"create it with `task_create` in M-1 (it starts PROPOSED), whether or not it\nis related to this task",
-		"mark this task BLOCKED with\nthat reason",
+		"Work M-1 requires that needs no discussion, but does not fit in this iteration",
+		"create it with `task_create` in M-1 (it starts PROPOSED)",
+		"This is the only case in which you create a task.",
+		"a bug too big to fix now that the milestone does not require",
 		"Never create one-off tasks, milestones or initiatives, or tasks in another milestone.",
 	}
 	oneOff := []string{
-		"There is no milestone to add it to",
-		"mark this task BLOCKED with that reason",
-		"record it with `task_add_note` on T-7 and mention\nit in your final reply",
+		"Work this task requires that needs no discussion, but does not fit in this iteration:** mark this task BLOCKED",
+		"a bug too big to fix now that this task does not require",
 		"Create no tasks, milestones or initiatives.",
 	}
 	for _, c := range []struct {
@@ -91,21 +102,23 @@ func TestDefaultPromptDiscoveredWork(t *testing.T) {
 		oneOff    bool
 		want, bad []string
 	}{
-		{"milestone", false, milestone, []string{"task_add_note` on", "Create no tasks"}},
-		{"one-off", true, oneOff, []string{"task_create", "another milestone"}},
+		{"milestone", false, milestone, []string{"Create no tasks,"}},
+		{"one-off", true, oneOff, []string{"task_create", "another milestone", "M-1 requires"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			data := promptData(baseTask())
 			data.OneOff = c.oneOff
 			out := render(t, newEnv(t), data)
-			for _, want := range c.want {
-				if !strings.Contains(out, want) {
+			flat := strings.Join(strings.Fields(out), " ")
+			for _, want := range append(slices.Clone(shared), c.want...) {
+				if !strings.Contains(flat, want) {
 					t.Errorf("prompt lacks %q:\n%s", want, out)
 				}
 			}
-			for _, bad := range c.bad {
-				if strings.Contains(out, bad) {
+			bads := []string{"If you discover additional work", "Implement only this task", "whether or not it is related to this task, and do not"}
+			for _, bad := range append(bads, c.bad...) {
+				if strings.Contains(flat, bad) {
 					t.Errorf("prompt has %q:\n%s", bad, out)
 				}
 			}

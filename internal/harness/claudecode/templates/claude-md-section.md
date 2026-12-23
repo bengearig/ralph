@@ -17,6 +17,8 @@ request → **H**uman review. The plan lives in ralph's store, reached through t
 - Kick work back instead of guessing: `BLOCKED` (with a reason) when stuck, `PROPOSED` when it needs
   re-articulation. Drop planned work with `CANCELLED`; delete only items created by mistake, and only with the user's
   agreement.
+- After running or checking a loop, present its suggestions (`SUGGESTION` notes) and the reasons of any `BLOCKED` tasks
+  to the person, and agree with them what to do. Do not turn a suggestion into work without their agreement.
 - Search the store (`search`) before writing new documents or tasks.
 - Archived initiatives and documents are hidden from lists, status, and search unless `include_archived` is set. An
   archived initiative, and everything under it, must be unarchived before it can be changed. Archiving an initiative that

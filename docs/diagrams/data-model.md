@@ -90,7 +90,7 @@ erDiagram
         int id PK
         int task_id FK
         string stable_id UK
-        string kind "NOTE, ITERATION, KICKBACK"
+        string kind "NOTE, ITERATION, KICKBACK, SUGGESTION"
         string body
         datetime created_at
     }

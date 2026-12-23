@@ -8,7 +8,7 @@ import (
 
 func TestParseNoteKind(t *testing.T) {
 	t.Parallel()
-	for _, want := range []NoteKind{NoteGeneral, NoteKickback, NoteIteration} {
+	for _, want := range []NoteKind{NoteGeneral, NoteKickback, NoteIteration, NoteSuggestion} {
 		name := string(want)
 		for _, in := range []string{name, strings.ToLower(name), "  " + name[:1] + strings.ToLower(name[1:]) + " "} {
 			got, err := ParseNoteKind(in)
@@ -21,7 +21,7 @@ func TestParseNoteKind(t *testing.T) {
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("error %v does not wrap ErrInvalid", err)
 	}
-	for _, name := range []NoteKind{NoteGeneral, NoteKickback, NoteIteration} {
+	for _, name := range NoteKinds() {
 		if !strings.Contains(err.Error(), string(name)) {
 			t.Errorf("error %q does not list %s", err, name)
 		}

@@ -889,7 +889,7 @@ func TestDescribedValues(t *testing.T) {
 		"ErrorCode":       slices.Compact(codes),
 		"TaskStatus":      names(domain.Statuses()),
 		"MilestoneStatus": domain.MilestoneStatuses(),
-		"NoteKind":        names([]domain.NoteKind{domain.NoteGeneral, domain.NoteKickback, domain.NoteIteration}),
+		"NoteKind":        names(domain.NoteKinds()),
 		"DocumentKind":    names(domain.DocKinds()),
 		"ResourceKind":    names(domain.Kinds()),
 		"CardKind":        names([]domain.Kind{domain.KindInitiative, domain.KindMilestone, domain.KindTask}),

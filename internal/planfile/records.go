@@ -227,7 +227,7 @@ func (r Note) validate() error {
 	if err := checkStableID("task", r.Task, false); err != nil {
 		return err
 	}
-	if !slices.Contains([]domain.NoteKind{domain.NoteGeneral, domain.NoteKickback, domain.NoteIteration}, r.NoteKind) {
+	if !slices.Contains(domain.NoteKinds(), r.NoteKind) {
 		return fieldErr("kind", "unknown note kind %q", r.NoteKind)
 	}
 	return nil

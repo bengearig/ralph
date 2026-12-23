@@ -51,7 +51,8 @@ flowchart TD
 
         local --> session["Fresh headless harness session: read the task and documents, edit, run the tests"]
         hosted -.-> session
-        session --> verified{"Acceptance criteria verified and task marked DONE?"}
+        session --> suggest["Read the task's notes and report each new SUGGESTION; warn if they cannot be read"]
+        suggest --> verified{"Acceptance criteria verified and task marked DONE?"}
         verified -- yes --> commit["Commit with the task trailer and record the commit and branch head"]
         verified -- no --> fail["Return the task to TODO, add one to its failure count, add an iteration note, and stash unfinished changes"]
     end
@@ -66,8 +67,30 @@ flowchart TD
     limit -- no --> pick
     block --> finish
     halt --> finish
-    finish["Return to the starting branch, release the lock, and report"]
+    finish["Return to the starting branch, release the lock, and report, listing the run's suggestions"]
 ```
+
+A run that ends early, such as an interrupted one or one whose session cannot reach ralph's tools, lists its suggestions too.
+
+## Work a session finds
+
+The iteration prompt tells a session what to do with work beyond its task.
+
+```mermaid
+flowchart TD
+    found(["A session finds other work"]) --> fix{"A requirement or genuine bug, needing no discussion, that fits this iteration?"}
+    fix -- yes --> now["Fix and verify it, and say so in a NOTE on the task"]
+    fix -- no --> required{"Required, needing no discussion, but too big?"}
+    required -- yes --> oneoff{"One-off loop?"}
+    oneoff -- no --> create["Create a task in the looped milestone, and block the current task if it cannot finish without it"]
+    oneoff -- yes --> blocked["Mark the current task BLOCKED"]
+    required -- no --> decide{"Needs discussion or approval, and the current task cannot finish without it?"}
+    decide -- yes --> blocked2["Mark the current task BLOCKED, stating what has to be decided"]
+    decide -- no --> suggestion["Add a SUGGESTION note to the current task, and create nothing"]
+    suggestion --> person(["The loop reports it for a person to go through"])
+```
+
+"Required" means required by the looped milestone, or by the task in a one-off loop.
 
 ## What a session may create
 
