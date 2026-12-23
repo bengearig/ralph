@@ -64,6 +64,7 @@ var errorMappings = []struct {
 	{ErrUnauthenticated, http.StatusUnauthorized, codeUnauthenticated, http.Header{"Www-Authenticate": {"Bearer"}}},
 	{ErrForbidden, http.StatusForbidden, codeForbidden, nil},
 	{store.ErrNotFound, http.StatusNotFound, codeNotFound, nil},
+	{domain.ErrMissingRequirement, http.StatusBadRequest, codeInvalid, nil},
 	{domain.ErrInvalidTransition, http.StatusConflict, codeInvalidTransition, nil},
 	{domain.ErrInvalid, http.StatusBadRequest, codeInvalid, nil},
 	{service.ErrArchived, http.StatusConflict, codeArchived, nil},

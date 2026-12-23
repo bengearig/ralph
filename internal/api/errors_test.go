@@ -44,6 +44,8 @@ func TestErrorMapping(t *testing.T) {
 		{"invalid transition", domain.ErrInvalidTransition, 409, "invalid_transition"},
 		{"invalid transition wrapped as invalid",
 			fmt.Errorf("%w: %w", domain.ErrInvalid, domain.ErrInvalidTransition), 409, "invalid_transition"},
+		{"missing requirement", domain.Task{Status: domain.StatusProposed}.CheckTransition(domain.StatusTodo, ""),
+			400, "invalid"},
 		{"invalid", domain.ErrInvalid, 400, "invalid"},
 		{"archived", service.ErrArchived, 409, "archived"},
 		{"needs force", service.ErrNeedsForce, 409, "needs_force"},
