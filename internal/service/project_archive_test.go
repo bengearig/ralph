@@ -332,6 +332,12 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 		_, _, err := w.svc.PullRequestLink(ctx, w.milestone)
 		return err
 	},
+	"ListCardRecords": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ListCardRecords(ctx, ""))
+	},
+	"ResourceCardRecords": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ResourceCardRecords(ctx, domain.KindTask, w.task))
+	},
 	"CardKey": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.CardKey(ctx, domain.KindTask, w.task))
 	},

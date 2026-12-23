@@ -181,6 +181,10 @@ func (n *tenant) reads(t *testing.T) map[string]string {
 	add("CardRequest", v19.Request, err)
 	v20, err := s.CardKey(ctx, domain.KindTask, n.task)
 	add("CardKey", v20, err)
+	v22, err := s.ListCardRecords(ctx, "")
+	add("ListCardRecords", v22, err)
+	v23, err := s.ResourceCardRecords(ctx, domain.KindTask, n.task)
+	add("ResourceCardRecords", v23, err)
 	return out
 }
 
@@ -301,6 +305,9 @@ func byID(t *testing.T, s *Service, target tenant) map[string]func() error {
 		domain.KindInitiative: in, domain.KindMilestone: ms, domain.KindTask: task,
 		domain.KindNote: target.note, domain.KindDocument: doc,
 	} {
+		if kind == domain.KindInitiative || kind == domain.KindMilestone || kind == domain.KindTask {
+			ops["ResourceCardRecords "+string(kind)] = func() error { return errOf(s.ResourceCardRecords(ctx, kind, id)) }
+		}
 		ops["PreviewDelete "+string(kind)] = func() error { return errOf(s.PreviewDelete(ctx, kind, id, true)) }
 	}
 	return ops
