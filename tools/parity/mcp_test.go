@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 func buildFakeMCP(t *testing.T) string {
@@ -40,7 +42,7 @@ func writeScript(t *testing.T, name, body string) string {
 		t.Skip("needs a shell")
 	}
 	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+	if err := testexec.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path

@@ -109,6 +109,9 @@ package is only compared with itself run the same way.
   with `gittest.NewTemplate`, and restore a copy per test, instead of running the same `git init`, `git config` and
   commit commands in each test. Keep `git` calls in helpers to what the assertion needs, because every call is a
   process start.
+- **Write a file that will be executed with `testexec.WriteFile`** (`internal/testexec`), whether the test runs it or a
+  child such as git or a shell script does, because a parallel test that forks while the file is open for writing makes
+  running it fail with `text file busy`.
 - **Keep a test that asserts a timeout on its own short timeout.** Other tests set a short timeout only as a backstop,
   so one test sets a small timeout against a server that stalls and asserts the command returns promptly. That keeps
   the configured timeout covered without every test paying for it.

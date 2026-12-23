@@ -22,6 +22,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 const repoRemoteURL = "https://github.com/acme/widgets.git"
@@ -471,7 +472,7 @@ func TestOpenFailedPushNeedsHuman(t *testing.T) {
 	t.Parallel()
 	e := newOpenEnv(t, openOpts{})
 	hook := filepath.Join(e.origin, "hooks", "pre-receive")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := testexec.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_, err := e.open(t, Options{})

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 func readFile(t *testing.T, path string) []byte {
@@ -115,7 +117,7 @@ func TestCutoverScript(t *testing.T) {
 		}},
 		{"not the new binary", func(t *testing.T, f *cutoverFixture) string {
 			path := filepath.Join(t.TempDir(), "old-ralph")
-			if err := os.WriteFile(path, []byte("#!/bin/sh\necho \"unknown command\" >&2\nexit 1\n"), 0o755); err != nil {
+			if err := testexec.WriteFile(path, []byte("#!/bin/sh\necho \"unknown command\" >&2\nexit 1\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			return path
@@ -160,7 +162,7 @@ func TestCutoverScript(t *testing.T) {
 		t.Parallel()
 		f := newCutoverFixture(t, fixtureOptions{emptyConfig: true})
 		path := filepath.Join(t.TempDir(), "old-ralph")
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		if err := testexec.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		res := f.runScript(t, script, "--repo", f.repo, "--new", path)

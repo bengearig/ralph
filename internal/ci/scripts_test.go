@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 func TestConventionsScript(t *testing.T) {
@@ -120,7 +122,7 @@ func runSlowestTests(t *testing.T, goExit int, args ...string) (string, int, str
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "args")
 	fake := "#!/bin/sh\necho \"$*\" >>'" + argsFile + "'\ncat <<'EOF'\n" + fakeGoJSON + "EOF\nexit " + strconv.Itoa(goExit) + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(fake), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "go"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), "sh", append([]string{script}, args...)...)

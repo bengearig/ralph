@@ -14,6 +14,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/harness"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 func TestLaunchArgvIsInteractiveWithPrompt(t *testing.T) {
@@ -44,7 +45,7 @@ func TestLaunchStreamsAreAttached(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\npwd >&2\nprintf '%s\\n' \"$1\"\ncat\nexit 7\n"
-	if err := writeExecutable(bin, script); err != nil {
+	if err := testexec.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	work := t.TempDir()

@@ -9,28 +9,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/harness"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 const (
 	initOK     = `{"type":"system","subtype":"init","session_id":"s1","mcp_servers":[{"name":"other","status":"failed"},{"name":"` + names.MCPServerName + `","status":"connected"}]}`
 	initFailed = `{"type":"system","subtype":"init","session_id":"s1","mcp_servers":[{"name":"` + names.MCPServerName + `","status":"failed"}]}`
 )
-
-// writeExecutable holds syscall.ForkLock while the file is open for writing, so
-// no concurrent test forks a child that inherits the descriptor, which would
-// fail a later exec of the file with "text file busy".
-func writeExecutable(path, script string) error {
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	return os.WriteFile(path, []byte(script), 0o755)
-}
 
 // fakeClaude writes an executable script that records its stdin, args, and
 // working directory into dir, then runs body.
@@ -43,7 +34,7 @@ func fakeClaude(t *testing.T, body string) (bin, dir string) {
 		"printf '%s\\n' \"$@\" > '" + dir + "/args.txt'\n" +
 		"pwd > '" + dir + "/pwd.txt'\n" +
 		body + "\n"
-	if err := writeExecutable(bin, script); err != nil {
+	if err := testexec.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin, dir
@@ -265,7 +256,7 @@ func TestRunUnreadLargePromptDoesNotHang(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\nprintf '%s\\n' '" + `{"type":"result","subtype":"success"}` + "'\n"
-	if err := writeExecutable(bin, script); err != nil {
+	if err := testexec.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()

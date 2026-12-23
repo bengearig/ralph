@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 // newRepo creates a repository with one commit on main and an isolated
@@ -232,8 +233,11 @@ func TestCommitHookFailureIsReported(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	r := newRepo(t)
-	write(t, r.Dir, ".git/hooks/pre-commit", "#!/bin/sh\necho 'lint failed' >&2\nexit 1\n")
-	if err := os.Chmod(filepath.Join(r.Dir, ".git/hooks/pre-commit"), 0o755); err != nil {
+	hooks := filepath.Join(r.Dir, ".git", "hooks")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testexec.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho 'lint failed' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write(t, r.Dir, "b.txt", "b\n")

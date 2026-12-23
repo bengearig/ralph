@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 func readTestdata(t *testing.T, name string) string {
@@ -201,7 +203,7 @@ func TestInventoryFakeCLI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(broken, data, 0o755); err != nil {
+		if err := testexec.WriteFile(broken, data, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		_, err = collectInventory(context.Background(), broken, parent)

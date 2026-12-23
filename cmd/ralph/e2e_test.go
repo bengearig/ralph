@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 // fakeClaude is a POSIX stand-in for the claude CLI: it reads the prompt,
@@ -112,7 +113,7 @@ func newE2EProject(t *testing.T) *e2eProject {
 	}
 	claude := filepath.Join(root, "claude")
 	script := fmt.Sprintf(fakeClaude, names.MCPServerName, bin, p.hold, p.marker)
-	if err := os.WriteFile(claude, []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(claude, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(p.dir, 0o755); err != nil {
