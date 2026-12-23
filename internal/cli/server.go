@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -41,6 +42,9 @@ func (b *builder) openServerDatabase(ctx context.Context, cfg *config.Config) (*
 // adminRun is what a server administration command works with.
 type adminRun struct {
 	*identity.Admin
+	st   *sqlite.Store
+	cfg  *config.Config
+	log  *slog.Logger
 	rt   Runtime
 	json bool
 }
@@ -61,8 +65,9 @@ func (b *builder) withAdmin(cmd *cobra.Command, fn func(ctx context.Context, a a
 		return err
 	}
 	defer func() { err = errors.Join(err, st.Close()) }()
-	admin := identity.New(identity.Options{Store: st, Log: newLogger(b.rt.Err, loaded.Config.Log), Now: b.clock})
-	return fn(ctx, adminRun{Admin: admin, rt: b.rt, json: asJSON})
+	log := newLogger(b.rt.Err, loaded.Config.Log)
+	admin := identity.New(identity.Options{Store: st, Log: log, Now: b.clock})
+	return fn(ctx, adminRun{Admin: admin, st: st, cfg: loaded.Config, log: log, rt: b.rt, json: asJSON})
 }
 
 // write writes v as JSON, or else as text writes it.
@@ -77,9 +82,9 @@ func (b *builder) serverCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Administer a server's database",
-		Long: `Administers the principals, API keys, grants and projects in the database that
-"` + names.Binary + ` serve" serves, by opening it directly. It works while the server is
-running, and a change applies to the next request.
+		Long: `Administers the principals, API keys, grants, projects and search index in the
+database that "` + names.Binary + ` serve" serves, by opening it directly. It works while the
+server is running, and a change applies to the next request.
 
 The database is chosen as "` + names.Binary + ` serve" chooses it: by --db or storage.path, with
 no default, and it is created or migrated as needed. No project config file is
@@ -90,7 +95,8 @@ the API's rule that a usable administrator key must remain, so they are how to
 recover access.`,
 	}
 	cmd.PersistentFlags().String("db", "", "database file (overrides storage.path)")
-	cmd.AddCommand(b.serverPrincipalCommand(), b.serverKeyCommand(), b.serverGrantCommand(), b.serverProjectCommand())
+	cmd.AddCommand(b.serverPrincipalCommand(), b.serverKeyCommand(), b.serverGrantCommand(), b.serverProjectCommand(),
+		b.serverReindexCommand())
 	return cmd
 }
 

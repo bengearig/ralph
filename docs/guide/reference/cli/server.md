@@ -15,9 +15,9 @@ Administer a server's database
 ralph server [flags]
 ```
 
-Administers the principals, API keys, grants and projects in the database that
-"ralph serve" serves, by opening it directly. It works while the server is
-running, and a change applies to the next request.
+Administers the principals, API keys, grants, projects and search index in the
+database that "ralph serve" serves, by opening it directly. It works while the
+server is running, and a change applies to the next request.
 
 The database is chosen as "ralph serve" chooses it: by --db or storage.path, with
 no default, and it is created or migrated as needed. No project config file is
@@ -53,6 +53,7 @@ Subcommands:
 - [ralph server project delete](#ralph-server-project-delete): Delete an archived project and everything in it
 - [ralph server project list](#ralph-server-project-list): List the projects
 - [ralph server project unarchive](#ralph-server-project-unarchive): Make an archived project writable again
+- [ralph server reindex](#ralph-server-reindex): Rebuild the search index and queue its text for embedding
 
 ## ralph server grant
 
@@ -315,4 +316,25 @@ Unarchive a project, restoring it as it was. Unarchiving an active project chang
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
+| `--db` |  | string |  | database file (overrides storage.path) |
+
+## ralph server reindex
+
+Rebuild the search index and queue its text for embedding
+
+```text
+ralph server reindex [project-slug] [flags]
+```
+
+Rewrites the search chunks of one project, or of every project with --all,
+archived ones included, and queues everything that is searched for the processor
+of "ralph serve" to embed. It embeds nothing itself. Run it after changing the
+embedding model or the chunking settings.
+
+With embeddings.provider none it rebuilds the chunks and queues nothing. Run it
+with the settings "ralph serve" runs with.
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--all` |  | bool | `false` | reindex every project |
 | `--db` |  | string |  | database file (overrides storage.path) |

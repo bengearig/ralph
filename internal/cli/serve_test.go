@@ -36,6 +36,7 @@ type runningServe struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 	err      error
+	log      *lineWriter
 }
 
 // startServe runs serve on a free loopback port and returns once it has logged its address.
@@ -49,7 +50,7 @@ func startServe(t *testing.T, rt Runtime, mod func(*builder), args ...string) *r
 		mod(b)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &runningServe{t: t, cancel: cancel, done: make(chan struct{})}
+	s := &runningServe{t: t, cancel: cancel, done: make(chan struct{}), log: log}
 	go func() {
 		s.err = b.execute(ctx, append([]string{"serve", "--listen", "127.0.0.1:0"}, args...))
 		close(s.done)

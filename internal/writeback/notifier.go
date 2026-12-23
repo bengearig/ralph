@@ -134,8 +134,9 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 	if err := tracker.UpsertStatusComment(ctx, ref, comment.Marker, comment.Body); err != nil {
 		return fmt.Errorf("update the status comment of %s on %s: %w", name, ref, err)
 	}
-	// The comment is current, so a failed check only retries the check.
-	if _, err := n.Source.CheckSource(ctx, id, tracker, n.Now()); err != nil {
+	// The comment is current, so a failed check only retries the check. An
+	// archived project cannot record one.
+	if _, err := n.Source.CheckSource(ctx, id, tracker, n.Now()); err != nil && !errors.Is(err, service.ErrArchived) {
 		return fmt.Errorf("check the source of %s for drift: %w", name, err)
 	}
 	if e.Type != event.MilestoneMerged && e.Type != event.TaskMerged {

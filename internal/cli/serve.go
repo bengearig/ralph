@@ -37,12 +37,18 @@ is taken from the working directory. It is created or migrated as needed.
 Every request but GET /v1/health needs an API key, sent as
 "Authorization: Bearer <key>".
 
+While it serves, it also does the work of "` + names.Binary + ` process" for every
+project: every processor.interval it delivers recorded events to webhooks, Jira
+cards and issue write-back and embeds queued text, as the server's configuration
+says. Every project shares those settings, and the environment of serve must
+hold the secrets they name.
+
 The server listens on server.listen. An address that is not loopback is refused
 without --allow-non-loopback; TLS must then be provided by a reverse proxy.
 
-On SIGINT or SIGTERM it stops accepting requests, gives those in flight up to
-server.shutdown_timeout to finish and exits 0. If any had to be cut off, it
-exits 1.`,
+On SIGINT or SIGTERM it stops processing and accepting requests, gives those in
+flight up to server.shutdown_timeout to finish and exits 0. If any had to be cut
+off, it exits 1.`,
 		Example:     "  " + names.Binary + " serve --db /var/lib/" + names.Binary + "/server.db",
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{annotationSkipAuto: "true"},
@@ -89,13 +95,15 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		newHandler = api.New
 	}
 	env := func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) }
+	services := appservice.NewFactory(st, cfg, log)
+	proc := b.newServerProcessor(st, cfg, log, services)
 	handler := newHandler(api.Options{
 		Logger:         log,
 		MaxBodyBytes:   cfg.Server.MaxBodyBytes,
 		Healthy:        storeHealth(st),
 		Identity:       st,
 		Projects:       st,
-		Services:       appservice.NewFactory(st, cfg, log),
+		Services:       proc.registering(ctx, services),
 		Administration: st,
 		Sender:         b.sender,
 		Env:            env,
@@ -112,6 +120,17 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		IdleTimeout:       cfg.Server.IdleTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	procCtx, stopProcessor := context.WithCancel(ctx)
+	processed := make(chan struct{})
+	go func() {
+		defer close(processed)
+		proc.run(procCtx)
+	}()
+	// Before the store closes.
+	defer func() {
+		stopProcessor()
+		<-processed
+	}()
 	return serveUntilDone(ctx, srv, ln, cfg.Server.ShutdownTimeout)
 }
 

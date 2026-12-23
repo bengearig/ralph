@@ -99,6 +99,18 @@ counts the deliveries newly queued.
 
 A failed item stays queued and does not make the command fail. An error from the database does.
 
+## On a server
+
+[`ralph serve`](../reference/cli/serve.md) processes every project in its database, so there is no `ralph process` to
+run. Every `processor.interval` it makes a pass for each project, including ones created since it started, and projects
+are processed side by side so that a slow receiver does not hold up the others. Archived projects are processed too.
+Every project uses the server's settings, and the environment of `ralph serve` must hold the secrets they name. Failures
+are logged with the project's slug and retried as below.
+
+After you change the embedding model or the chunking settings, run
+[`ralph server reindex`](../reference/cli/server.md#ralph-server-reindex) with one project's slug or `--all`. It rebuilds
+the search text and leaves the embedding to the server.
+
 ## Retries
 
 The first retry is due 30 seconds after a failure. The wait doubles with each further failure, up to one hour. A retry
@@ -134,7 +146,7 @@ subscription you disable is different: it misses the events delivered while it i
 
 | Key | Default | Environment variable | Meaning |
 |---|---|---|---|
-| `processor.interval` | `5s` | `RALPH_PROCESSOR__INTERVAL` | Wait between passes of `ralph process`; must be positive. |
+| `processor.interval` | `5s` | `RALPH_PROCESSOR__INTERVAL` | Wait between passes of `ralph process` and `ralph serve`; must be positive. |
 | `processor.auto` | `true` | `RALPH_PROCESSOR__AUTO` | Make a pass before commands. |
 | `processor.auto_timeout` | `5s` | `RALPH_PROCESSOR__AUTO_TIMEOUT` | Longest an automatic pass may take; must be positive. |
 

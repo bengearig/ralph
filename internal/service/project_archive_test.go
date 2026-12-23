@@ -287,6 +287,9 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 		return err
 	},
 	"Reindex": func(ctx context.Context, w planWorld) error { return ignore(w.svc.Reindex(ctx, true, nil)) },
+	"QueueReindex": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.QueueReindex(ctx))
+	},
 	"ListImports": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ListImports(ctx, nil))
 	},

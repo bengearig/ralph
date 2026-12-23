@@ -208,8 +208,8 @@ search:
   # Maximum results a search returns when no limit is given.
   limit: 10
 processor:
-  # How often `ralph process` looks for queued work when it runs in the
-  # background.
+  # How often `ralph process` and `ralph serve` look for queued work while
+  # they keep running.
   interval: 5s
   # Make one processing pass before every command that opens the project,
   # except `ralph process` and `ralph mcp`, so queued embeddings are done

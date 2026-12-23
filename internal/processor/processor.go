@@ -63,8 +63,11 @@ func DefaultBackoff(attempts int) time.Duration {
 }
 
 // PassOptions tunes one pass. RetryNow delivers rows that are not yet due.
+// OneBatch stops after one batch of index items and one of deliveries, so that
+// processors sharing a worker take turns.
 type PassOptions struct {
 	RetryNow bool
+	OneBatch bool
 }
 
 // Result counts what a pass did.
@@ -72,6 +75,8 @@ type Result struct {
 	Dispatched, Delivered, Failed int
 	// Embedded counts index inbox owners embedded; an owner whose embedding failed counts in Failed.
 	Embedded int
+	// More is set when a OneBatch pass filled a batch, so that rows may be left.
+	More bool
 }
 
 func (r Result) String() string {
@@ -148,6 +153,40 @@ func New(o Options) (*Processor, error) {
 	return p, nil
 }
 
+// Register marks each handler that is new to the project as caught up, so that
+// it receives the events recorded from now on. A pass does the same, but only
+// for events recorded after it.
+func (p *Processor) Register(ctx context.Context) error {
+	for _, h := range p.handlers {
+		name := h.Name()
+		_, found, err := p.st.ConsumerMark(ctx, p.project, name)
+		if err == nil && !found {
+			err = p.st.InTx(ctx, func(tx store.Store) error {
+				_, err := p.consumerMark(ctx, tx, name)
+				return err
+			})
+		}
+		if err != nil {
+			return fmt.Errorf("registering %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// consumerMark returns the consumer's mark, setting that of a new consumer to
+// the highest event ID.
+func (p *Processor) consumerMark(ctx context.Context, tx store.Store, name string) (int64, error) {
+	mark, found, err := tx.ConsumerMark(ctx, p.project, name)
+	if err != nil || found {
+		return mark, err
+	}
+	highest, err := tx.MaxEventID(ctx, p.project)
+	if err != nil {
+		return 0, err
+	}
+	return highest, tx.SetConsumerMark(ctx, p.project, name, highest)
+}
+
 // Once makes one pass: it dispatches new events, drains the index inbox, then
 // delivers what is due.
 func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
@@ -208,16 +247,9 @@ func (p *Processor) dispatch(ctx context.Context, h Handler) (int, error) {
 		var created, listed int
 		err := p.st.InTx(ctx, func(tx store.Store) error {
 			created, listed = 0, 0
-			mark, found, err := tx.ConsumerMark(ctx, p.project, name)
+			mark, err := p.consumerMark(ctx, tx, name)
 			if err != nil {
 				return err
-			}
-			if !found {
-				max, err := tx.MaxEventID(ctx, p.project)
-				if err != nil {
-					return err
-				}
-				return tx.SetConsumerMark(ctx, p.project, name, max)
 			}
 			events, err := tx.ListEvents(ctx, p.project, event.Filter{AfterID: mark, Limit: p.batch})
 			if err != nil {
@@ -291,6 +323,10 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 		if len(rows) < p.batch {
 			return nil
 		}
+		if o.OneBatch {
+			res.More = true
+			return nil
+		}
 	}
 }
 
@@ -323,13 +359,17 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) 
 		if len(items) < p.batch {
 			return nil
 		}
+		if o.OneBatch {
+			res.More = true
+			return nil
+		}
 	}
 }
 
 func (p *Processor) indexOne(ctx context.Context, it store.IndexItem, res *Result) error {
 	_, ierr := p.embed(ctx, it.Owner)
 	if ierr == nil || errors.Is(ierr, store.ErrNotFound) {
-		if err := p.st.CompleteIndexItem(ctx, it.ID); err != nil {
+		if err := p.ignoreReplaced(ctx, p.st.CompleteIndexItem(ctx, it.ID)); err != nil {
 			return fmt.Errorf("completing index item %d: %w", it.ID, err)
 		}
 		if ierr == nil {
@@ -337,13 +377,28 @@ func (p *Processor) indexOne(ctx context.Context, it store.IndexItem, res *Resul
 		}
 		return nil
 	}
-	p.log.Warn("indexing failed", "owner", domain.FormatID(it.Owner.Kind, it.Owner.ID), "error", ierr)
 	next := p.clock().Add(p.backoff(it.Attempts))
-	if err := p.st.FailIndexItem(ctx, it.ID, truncate(ierr.Error(), maxErrorLength), next); err != nil {
+	err := p.st.FailIndexItem(ctx, it.ID, truncate(ierr.Error(), maxErrorLength), next)
+	// A row that is gone went with its project or was queued afresh.
+	if !errors.Is(err, store.ErrNotFound) {
+		p.log.Warn("indexing failed", "owner", domain.FormatID(it.Owner.Kind, it.Owner.ID), "error", ierr)
+	}
+	if err := p.ignoreReplaced(ctx, err); err != nil {
 		return fmt.Errorf("recording failure of index item %d: %w", it.ID, err)
 	}
 	res.Failed++
 	return nil
+}
+
+// ignoreReplaced drops the error for an index row that was queued afresh while
+// it was in hand. The row of a deleted project stays an error.
+func (p *Processor) ignoreReplaced(ctx context.Context, err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		if _, perr := p.st.GetProject(ctx, p.project); perr == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 func (p *Processor) embed(ctx context.Context, owner store.Owner) (n int, err error) {
@@ -364,10 +419,13 @@ func (p *Processor) deliverOne(ctx context.Context, h Handler, d event.Delivery,
 		res.Delivered++
 		return nil
 	}
-	msg := truncate(herr.Error(), maxErrorLength)
-	p.log.Warn("event delivery failed", "consumer", d.Consumer, "event", d.EventID, "error", herr)
 	next := p.clock().Add(p.backoff(d.Attempts))
-	if err := p.st.FailDelivery(ctx, d.ID, msg, next); err != nil {
+	err := p.st.FailDelivery(ctx, d.ID, truncate(herr.Error(), maxErrorLength), next)
+	// A delivery that is gone went with its project.
+	if !errors.Is(err, store.ErrNotFound) {
+		p.log.Warn("event delivery failed", "consumer", d.Consumer, "event", d.EventID, "error", herr)
+	}
+	if err != nil {
 		return fmt.Errorf("recording failure of delivery %d: %w", d.ID, err)
 	}
 	res.Failed++

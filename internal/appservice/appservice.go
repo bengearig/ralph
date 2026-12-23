@@ -53,6 +53,9 @@ func NewFactory(st store.Store, cfg *config.Config, log *slog.Logger) *Factory {
 	return &Factory{store: st, opts: Options(cfg, log)}
 }
 
+// Index is the search index the factory's services share.
+func (f *Factory) Index() *search.Index { return f.opts.Index }
+
 // Service returns a new Service for the project, acting for by. The zero
 // Principal records no actor.
 func (f *Factory) Service(projectID int64, by domain.Principal) (*service.Service, error) {

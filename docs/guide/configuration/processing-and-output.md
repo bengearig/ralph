@@ -14,7 +14,7 @@ The processor does the queued work: embeddings, and delivery to webhooks, cards 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `processor.interval` | `5s` | How often `ralph process` looks for work while it keeps running. A positive duration. |
+| `processor.interval` | `5s` | How often `ralph process` and `ralph serve` look for work while they keep running. A positive duration. |
 | `processor.auto` | `true` | `true` or `false`. `true` makes one pass before every command that opens the project, except `ralph process` and `ralph mcp`. A failure only warns. |
 | `processor.auto_timeout` | `5s` | The longest a pass before a command may take; the rest stays queued. A positive duration. |
 

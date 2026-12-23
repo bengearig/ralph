@@ -516,6 +516,23 @@ func TestPassChecksDrift(t *testing.T) {
 	}
 }
 
+func TestArchivedProjectSkipsTheDriftCheck(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	before := w.source(t, in).CheckedAt
+	if err := w.st.SetProjectArchived(t.Context(), w.project, t0); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(time.Hour)
+	w.notify(t, w.last(t, event.MilestoneCreated))
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+	if got := w.source(t, in).CheckedAt; !got.Equal(before) {
+		t.Errorf("CheckedAt = %v, want the check skipped and %v kept", got, before)
+	}
+}
+
 func TestPassFlagsDriftWhenIssueChanged(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
