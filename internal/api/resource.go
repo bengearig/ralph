@@ -44,6 +44,28 @@ func (id *bodyID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// parseBodyIDs reads a list of IDs in a request body; empty, never nil.
+func parseBodyIDs(kind domain.Kind, raw []bodyID) ([]int64, error) {
+	ids := make([]int64, 0, len(raw))
+	for _, r := range raw {
+		id, err := domain.ParseID(kind, string(r))
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// queryID reads a filter by ID, 0 when absent.
+func queryID(r *http.Request, name string, kind domain.Kind) (int64, error) {
+	query := r.URL.Query()
+	if !query.Has(name) {
+		return 0, nil
+	}
+	return domain.ParseID(kind, query.Get(name))
+}
+
 // resource is a kind of resource that is read, changed and deleted by ID. get is
 // what a GET of one sends, and so what its ETag covers.
 type resource[T any] struct {

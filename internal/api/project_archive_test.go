@@ -59,29 +59,38 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 	const refused = http.StatusConflict
 	alpha := "/v1/projects/alpha"
 	initiative := alpha + "/initiatives/I-1"
+	milestone := alpha + "/milestones/M-1"
 	routes := map[string]call{
 		"GET /v1/projects/{slug}/initiatives":         {alpha + "/initiatives", "", http.StatusOK},
 		"POST /v1/projects/{slug}/initiatives":        {alpha + "/initiatives", `{"title":"Next"}`, refused},
 		"GET /v1/projects/{slug}/initiatives/{id}":    {initiative, "", http.StatusOK},
 		"PATCH /v1/projects/{slug}/initiatives/{id}":  {initiative, `{"title":"Renamed"}`, refused},
-		"DELETE /v1/projects/{slug}/initiatives/{id}": {initiative, "", refused},
+		"DELETE /v1/projects/{slug}/initiatives/{id}": {initiative + "?force=true", "", refused},
 		"POST /v1/projects/{slug}/initiatives/{id}/archive": {
 			initiative + "/archive", `{}`, refused,
 		},
 		"POST /v1/projects/{slug}/initiatives/{id}/unarchive": {initiative + "/unarchive", "", refused},
-		healthRoute:                             {"/v1/health", "", http.StatusOK},
-		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
-		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
-		"GET /v1/admin/projects/{slug}":         {"/v1/admin/projects/alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}":               {alpha, "", http.StatusOK},
-		"PATCH /v1/projects/{slug}":             {alpha, `{"name":"Renamed"}`, refused},
-		"POST /v1/projects/{slug}/archive":      {alpha + "/archive", "", http.StatusOK},
-		"POST /v1/projects/{slug}/unarchive":    {alpha + "/unarchive", "", http.StatusOK},
-		"DELETE /v1/projects/{slug}":            {alpha + "?confirm=alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}/probe":         {alpha + "/probe", "", http.StatusNoContent},
-		"POST /v1/projects/{slug}/probe":        {alpha + "/probe", "", refused},
-		"POST /v1/projects/{slug}/probe-admin":  {alpha + "/probe-admin", "", refused},
-		"POST /v1/projects/{slug}/repositories": {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"GET /v1/projects/{slug}/milestones":                  {alpha + "/milestones", "", http.StatusOK},
+		"POST /v1/projects/{slug}/milestones": {
+			alpha + "/milestones", `{"initiative_id":"I-1","title":"Next"}`, refused,
+		},
+		"GET /v1/projects/{slug}/milestones/{id}":    {milestone, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}/milestones/{id}":  {milestone, `{"title":"Renamed"}`, refused},
+		"DELETE /v1/projects/{slug}/milestones/{id}": {milestone, "", refused},
+		"GET /v1/projects/{slug}/status":             {alpha + "/status", "", http.StatusOK},
+		healthRoute:                                  {"/v1/health", "", http.StatusOK},
+		"GET /v1/projects":                           {"/v1/projects", "", http.StatusOK},
+		"POST /v1/projects":                          {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
+		"GET /v1/admin/projects/{slug}":              {"/v1/admin/projects/alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}":                    {alpha, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}":                  {alpha, `{"name":"Renamed"}`, refused},
+		"POST /v1/projects/{slug}/archive":           {alpha + "/archive", "", http.StatusOK},
+		"POST /v1/projects/{slug}/unarchive":         {alpha + "/unarchive", "", http.StatusOK},
+		"DELETE /v1/projects/{slug}":                 {alpha + "?confirm=alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}/probe":              {alpha + "/probe", "", http.StatusNoContent},
+		"POST /v1/projects/{slug}/probe":             {alpha + "/probe", "", refused},
+		"POST /v1/projects/{slug}/probe-admin":       {alpha + "/probe-admin", "", refused},
+		"POST /v1/projects/{slug}/repositories":      {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
 		"PATCH /v1/projects/{slug}/repositories/{id}": {
 			alpha + "/repositories/R-2", `{"base_branch":"trunk"}`, http.StatusOK,
 		},
@@ -121,6 +130,8 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			f.server.healthy = healthy
 			w := f.do(http.MethodPost, alpha+"/initiatives", `{"title":"Shop"}`)
 			decoded[service.InitiativeView](t, w, http.StatusCreated)
+			w = f.do(http.MethodPost, alpha+"/milestones", `{"initiative_id":"I-1","title":"First"}`)
+			decoded[service.MilestoneView](t, w, http.StatusCreated)
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")
 			if c.target == "/v1/keys/BOB/revoke" {
