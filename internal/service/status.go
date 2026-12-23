@@ -95,6 +95,26 @@ func (s *Service) Status(ctx context.Context, initiativeID int64, opts ListOptio
 	return view, nil
 }
 
+// ListOneOffTasks returns the one-off tasks, without notes, in ID order. Those
+// of archived initiatives are listed only with opts.IncludeArchived.
+func (s *Service) ListOneOffTasks(ctx context.Context, opts ListOptions) ([]TaskView, error) {
+	views, err := s.oneOffTasks(ctx, !opts.IncludeArchived)
+	if err != nil {
+		return nil, err
+	}
+	cards := s.newCardReader(true)
+	for i := range views {
+		id, err := domain.ParseID(domain.KindTask, views[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		if views[i].Card, err = cards.view(ctx, domain.KindTask, id); err != nil {
+			return nil, err
+		}
+	}
+	return views, nil
+}
+
 // oneOffTasks lists the one-off tasks, without notes, in ID order.
 func (s *Service) oneOffTasks(ctx context.Context, excludeArchived bool) ([]TaskView, error) {
 	tasks, err := s.store.ListTasks(ctx, store.TaskFilter{ProjectID: s.projectID, ExcludeArchived: excludeArchived, Implicit: store.ImplicitOnly})

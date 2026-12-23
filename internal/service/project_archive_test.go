@@ -250,7 +250,10 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	},
 	"GetTask":   func(ctx context.Context, w planWorld) error { return ignore(w.svc.GetTask(ctx, w.task)) },
 	"ListTasks": func(ctx context.Context, w planWorld) error { return ignore(w.svc.ListTasks(ctx, TaskFilter{})) },
-	"NextTask":  func(ctx context.Context, w planWorld) error { return ignore(w.svc.NextTask(ctx, w.milestone)) },
+	"ListOneOffTasks": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ListOneOffTasks(ctx, ListOptions{}))
+	},
+	"NextTask": func(ctx context.Context, w planWorld) error { return ignore(w.svc.NextTask(ctx, w.milestone)) },
 	"GetDocument": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.GetDocument(ctx, w.projectDoc))
 	},

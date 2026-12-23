@@ -173,6 +173,8 @@ func (n *tenant) reads(t *testing.T) map[string]string {
 	add("SourceInitiatives", v17, err)
 	v18, err := s.SourceOneOffs(ctx)
 	add("SourceOneOffs", v18, err)
+	v21, err := s.ListOneOffTasks(ctx, all)
+	add("ListOneOffTasks", v21, err)
 	v19, err := s.CardRequest(ctx, domain.KindTask, n.task)
 	v19.Request.StoreID = ""
 	add("CardRequest", v19.Request, err)

@@ -61,6 +61,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 	initiative := alpha + "/initiatives/I-1"
 	milestone := alpha + "/milestones/M-1"
 	task := alpha + "/tasks/T-1"
+	oneOff := alpha + "/tasks/T-2"
 	routes := map[string]call{
 		"GET /v1/projects/{slug}/initiatives":         {alpha + "/initiatives", "", http.StatusOK},
 		"POST /v1/projects/{slug}/initiatives":        {alpha + "/initiatives", `{"title":"Next"}`, refused},
@@ -90,19 +91,24 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"POST /v1/projects/{slug}/tasks/{id}/status":        {task + "/status", `{"status":"IN_PROGRESS"}`, refused},
 		"POST /v1/projects/{slug}/tasks/{id}/notes":         {task + "/notes", `{"body":"More"}`, refused},
 		"DELETE /v1/projects/{slug}/notes/{id}":             {alpha + "/notes/N-1", "", refused},
-		healthRoute:                                         {"/v1/health", "", http.StatusOK},
-		"GET /v1/projects":                                  {"/v1/projects", "", http.StatusOK},
-		"POST /v1/projects":                                 {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
-		"GET /v1/admin/projects/{slug}":                     {"/v1/admin/projects/alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}":                           {alpha, "", http.StatusOK},
-		"PATCH /v1/projects/{slug}":                         {alpha, `{"name":"Renamed"}`, refused},
-		"POST /v1/projects/{slug}/archive":                  {alpha + "/archive", "", http.StatusOK},
-		"POST /v1/projects/{slug}/unarchive":                {alpha + "/unarchive", "", http.StatusOK},
-		"DELETE /v1/projects/{slug}":                        {alpha + "?confirm=alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}/probe":                     {alpha + "/probe", "", http.StatusNoContent},
-		"POST /v1/projects/{slug}/probe":                    {alpha + "/probe", "", refused},
-		"POST /v1/projects/{slug}/probe-admin":              {alpha + "/probe-admin", "", refused},
-		"POST /v1/projects/{slug}/repositories":             {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"GET /v1/projects/{slug}/one-off-tasks":             {alpha + "/one-off-tasks", "", http.StatusOK},
+		"POST /v1/projects/{slug}/one-off-tasks": {
+			alpha + "/one-off-tasks", `{"title":"Next"}`, refused,
+		},
+		"POST /v1/projects/{slug}/tasks/{id}/convert": {oneOff + "/convert", "", refused},
+		healthRoute:                             {"/v1/health", "", http.StatusOK},
+		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
+		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
+		"GET /v1/admin/projects/{slug}":         {"/v1/admin/projects/alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}":               {alpha, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}":             {alpha, `{"name":"Renamed"}`, refused},
+		"POST /v1/projects/{slug}/archive":      {alpha + "/archive", "", http.StatusOK},
+		"POST /v1/projects/{slug}/unarchive":    {alpha + "/unarchive", "", http.StatusOK},
+		"DELETE /v1/projects/{slug}":            {alpha + "?confirm=alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}/probe":         {alpha + "/probe", "", http.StatusNoContent},
+		"POST /v1/projects/{slug}/probe":        {alpha + "/probe", "", refused},
+		"POST /v1/projects/{slug}/probe-admin":  {alpha + "/probe-admin", "", refused},
+		"POST /v1/projects/{slug}/repositories": {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
 		"PATCH /v1/projects/{slug}/repositories/{id}": {
 			alpha + "/repositories/R-2", `{"base_branch":"trunk"}`, http.StatusOK,
 		},
@@ -150,6 +156,8 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			w = f.do(http.MethodPost, task+"/status", `{"status":"TODO"}`)
 			decoded[service.TaskView](t, w, http.StatusOK)
 			w = f.do(http.MethodPost, task+"/notes", `{"body":"Seen"}`)
+			decoded[service.TaskView](t, w, http.StatusCreated)
+			w = f.do(http.MethodPost, alpha+"/one-off-tasks", `{"title":"Fix"}`)
 			decoded[service.TaskView](t, w, http.StatusCreated)
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")

@@ -90,6 +90,7 @@ func newServer(opts Options) *server {
 	s.initiativeRoutes()
 	s.milestoneRoutes()
 	s.taskRoutes()
+	s.oneOffRoutes()
 	s.statusRoutes()
 	return s
 }
