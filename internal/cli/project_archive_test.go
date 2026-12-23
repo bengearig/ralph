@@ -89,7 +89,7 @@ func TestLocalCommandsOnAnArchivedProject(t *testing.T) {
 	e := newTaskEnv(t)
 	e.mustRun("task", "create", "M-1", "Do it")
 	srv, ping := newPingReceiver(t, 204, "")
-	e.rt.Environ = []string{"PING_SECRET=s3cret"}
+	e.rt.Environ = []string{"PING_SECRET=s3cret", "RALPH_EMBEDDINGS__PROVIDER=none"}
 	e.mustRun("webhook", "add", "alerts", srv.URL, "--secret-env", "PING_SECRET")
 	src := migratetest.PoCDatabase(t, migratetest.SeedPlan)
 	e.mustRun("plan", "export")
