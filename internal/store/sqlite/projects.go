@@ -110,6 +110,7 @@ const countContents = `SELECT
 		JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?1),
 	(SELECT COUNT(*) FROM documents WHERE project_id = ?1),
 	(SELECT COUNT(*) FROM imports WHERE project_id = ?1),
+	(SELECT COUNT(*) FROM card_jobs WHERE project_id = ?1),
 	(SELECT COUNT(*) FROM initiative_sources s JOIN initiatives i ON i.id = s.initiative_id WHERE i.project_id = ?1),
 	(SELECT COUNT(*) FROM events WHERE project_id = ?1),
 	(SELECT COUNT(*) FROM webhook_subscriptions WHERE project_id = ?1),
@@ -128,7 +129,7 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) (store.ProjectConte
 	var c store.ProjectContents
 	err := s.inTx(ctx, func(tx *Store) error {
 		if err := tx.q.QueryRowContext(ctx, countContents, id).Scan(&c.Repositories, &c.Initiatives, &c.Milestones,
-			&c.Tasks, &c.Notes, &c.Documents, &c.Imports, &c.Sources, &c.Events, &c.Webhooks, &c.Grants); err != nil {
+			&c.Tasks, &c.Notes, &c.Documents, &c.Imports, &c.CardJobs, &c.Sources, &c.Events, &c.Webhooks, &c.Grants); err != nil {
 			return fmt.Errorf("%s: counting: %w", what, err)
 		}
 		// Cards and origin IDs have no foreign key, so they go while the rows

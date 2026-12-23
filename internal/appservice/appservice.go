@@ -30,13 +30,14 @@ func Options(cfg *config.Config, log *slog.Logger) service.Options {
 		cardProvider = cfg.TaskManager.Provider
 	}
 	return service.Options{
-		Log:            log,
-		StallThreshold: cfg.Loop.StallThreshold,
-		Index:          idx,
-		SearchLimit:    cfg.Search.Limit,
-		CardProvider:   cardProvider,
-		CardKinds:      cfg.TaskManager.CardKinds,
-		StoreID:        cfg.TaskManager.StoreID,
+		Log:                log,
+		StallThreshold:     cfg.Loop.StallThreshold,
+		Index:              idx,
+		SearchLimit:        cfg.Search.Limit,
+		CardProvider:       cardProvider,
+		CardKinds:          cfg.TaskManager.CardKinds,
+		CardCanceledStatus: cfg.TaskManager.Jira.CanceledStatus,
+		StoreID:            cfg.TaskManager.StoreID,
 	}
 }
 

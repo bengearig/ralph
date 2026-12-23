@@ -169,6 +169,7 @@ func fillProject(t *testing.T, s *Store, project domain.Project, principal domai
 	for kind, id := range resources {
 		must(s.SaveOriginIDs(ctx, []store.OriginID{{Kind: kind, EntityID: id, StoreID: "other", Display: 1}}))
 	}
+	must(s.CreateCardJob(ctx, &taskmanager.Job{ProjectID: project.ID, Kind: taskmanager.JobSync, RequestedBy: principal.ID}))
 	must(s.SetGrant(ctx, &domain.Grant{PrincipalID: principal.ID, ProjectID: project.ID, Role: domain.RoleWrite}))
 }
 
@@ -215,7 +216,7 @@ func TestDeleteProjectLeavesNoRowBehind(t *testing.T) {
 	}
 	want := store.ProjectContents{
 		Repositories: 1, Initiatives: 1, Milestones: 2, Tasks: 2, Notes: 1, Documents: 3,
-		Imports: 1, Sources: 1, Cards: 4, Events: 2, Webhooks: 1, Grants: 1,
+		Imports: 1, Sources: 1, Cards: 4, CardJobs: 1, Events: 2, Webhooks: 1, Grants: 1,
 	}
 	if got != want {
 		t.Errorf("removed %+v, want %+v", got, want)

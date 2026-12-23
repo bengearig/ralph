@@ -26,10 +26,12 @@ type Service struct {
 	now            func() time.Time
 	cardProvider   string
 	cardKinds      map[domain.Kind]bool
-	storeID        string
-	takenStoreIDs  func() (map[string]bool, error)
-	newStoreID     func() (string, error)
-	loopScope      *LoopScope
+	// cardCanceledStatus is where a reconcile moves orphans.
+	cardCanceledStatus string
+	storeID            string
+	takenStoreIDs      func() (map[string]bool, error)
+	newStoreID         func() (string, error)
+	loopScope          *LoopScope
 	// implicitOK lets the own* checks see implicit initiatives and their
 	// milestones; see WithImplicit.
 	implicitOK bool
@@ -72,6 +74,9 @@ type Options struct {
 	CardProvider string
 	// CardKinds lists the kinds that get a card.
 	CardKinds []string
+	// CardCanceledStatus is task_manager.jira.canceled_status, which applying a
+	// reconcile needs.
+	CardCanceledStatus string
 	// StoreID is task_manager.store_id, already normalised; empty falls back
 	// to the identifier kept in the store.
 	StoreID string
@@ -104,21 +109,22 @@ func New(st store.Store, opts Options) (*Service, error) {
 		cardKinds[domain.Kind(k)] = true
 	}
 	return &Service{
-		store:          st,
-		log:            log,
-		projectID:      opts.ProjectID,
-		actor:          opts.Actor,
-		stallThreshold: opts.StallThreshold,
-		loopGuard:      opts.LoopGuard,
-		index:          opts.Index,
-		searchLimit:    opts.SearchLimit,
-		now:            now,
-		cardProvider:   opts.CardProvider,
-		cardKinds:      cardKinds,
-		storeID:        opts.StoreID,
-		takenStoreIDs:  opts.TakenStoreIDs,
-		newStoreID:     opts.GenerateStoreID,
-		loopScope:      opts.LoopScope,
+		store:              st,
+		log:                log,
+		projectID:          opts.ProjectID,
+		actor:              opts.Actor,
+		stallThreshold:     opts.StallThreshold,
+		loopGuard:          opts.LoopGuard,
+		index:              opts.Index,
+		searchLimit:        opts.SearchLimit,
+		now:                now,
+		cardProvider:       opts.CardProvider,
+		cardKinds:          cardKinds,
+		cardCanceledStatus: opts.CardCanceledStatus,
+		storeID:            opts.StoreID,
+		takenStoreIDs:      opts.TakenStoreIDs,
+		newStoreID:         opts.GenerateStoreID,
+		loopScope:          opts.LoopScope,
 	}, nil
 }
 

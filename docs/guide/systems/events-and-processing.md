@@ -107,14 +107,19 @@ are processed side by side so that a slow receiver does not hold up the others. 
 Every project uses the server's settings, and the environment of `ralph serve` must hold the secrets they name. Failures
 are logged with the project's slug and retried as below.
 
-`ralph serve --no-processor`, or `server.processor: false`, turns this off. Nothing is delivered or embedded, and the
-work stays queued until `ralph serve` runs with processing on again. `ralph process` cannot do it instead, since it
-does not work a database with several projects.
+The server also runs the [card syncs and reconciles](../integrations/task-manager.md#sync) requested through its API, one
+at a time for each project and apart from the passes, so a long one holds up no delivery. A job is run once: one with a
+failed item ends as failed, with its report. One interrupted by a restart is run again. A reconcile leaves the cards of
+the server's other projects alone and out of its report.
 
-When the server stops it starts no new delivery or embedding. Those in hand have
-[`server.shutdown_timeout`](../configuration/server.md#server-settings) to finish. Any still running then are cut off,
-`ralph serve` exits 1, and they are tried again after a restart. A cut-off delivery may already have reached its
-destination, so it can arrive twice.
+`ralph serve --no-processor`, or `server.processor: false`, turns this off. Nothing is delivered or embedded and no
+card job is run; the work stays queued until `ralph serve` runs with processing on again. `ralph process` cannot do it
+instead, since it does not work a database with several projects.
+
+When the server stops it starts no new delivery, embedding or card; a card job with work left is queued again. What is
+in hand has [`server.shutdown_timeout`](../configuration/server.md#server-settings) to finish. Anything still running
+then is cut off, `ralph serve` exits 1, and it is tried again after a restart. A cut-off delivery may already have
+reached its destination, so it can arrive twice.
 
 After you change the embedding model or the chunking settings, run
 [`ralph server reindex`](../reference/cli/server.md#ralph-server-reindex) with one project's slug or `--all`. It rebuilds

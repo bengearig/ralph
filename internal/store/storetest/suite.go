@@ -45,6 +45,7 @@ var registry = []group{
 	{"events", eventCases},
 	{"webhooks", webhookCases},
 	{"cards", cardCases},
+	{"card jobs", cardJobCases},
 	{"initiative sources", sourceCases},
 	{"plan sync base", syncBaseCases},
 	{"origin ids", originIDCases},

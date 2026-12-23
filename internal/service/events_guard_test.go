@@ -83,6 +83,7 @@ func isStoreReceiver(x ast.Expr) bool {
 // recordsNothing lists the writes that deliberately record no event.
 var recordsNothing = map[string]string{
 	"applyplan_delete.go:deleteCard":   "cards carry no events",
+	"cardjob.go:queueCardJob":          "card jobs are requests to the processor, not resources with events",
 	"applyplan_slugs.go:writeSlug":     "a placeholder is not a change, and the final write of a slug records it",
 	"applyplan_write.go:updateNote":    "notes carry no events",
 	"applyplan_write.go:updateSource":  "a new check or creation time alone is not an event; a change of the link goes through saveSource, which records initiative.source_updated",

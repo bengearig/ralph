@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/issuetracker/fake"
 	_ "github.com/bengearig/ralph/internal/pr/github"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/webhook"
 )
 
@@ -224,6 +225,12 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"RefreshSourceKeepingBrief": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.RefreshSourceKeepingBrief(ctx, w.initiative, w.tracker, time.Now()))
 	},
+	"QueueCardSync": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.QueueCardSync(ctx, CardSyncInput{}))
+	},
+	"QueueCardReconcile": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.QueueCardReconcile(ctx, CardReconcileInput{}))
+	},
 	"AddWebhook": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.AddWebhook(ctx, AddWebhookInput{Name: "new", URL: "https://example.com", SecretEnv: "SECRET"}))
 	},
@@ -334,6 +341,19 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"PullRequestLink": func(ctx context.Context, w planWorld) error {
 		_, _, err := w.svc.PullRequestLink(ctx, w.milestone)
 		return err
+	},
+	"ListCardJobs": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ListCardJobs(ctx, 0, 0))
+	},
+	"GetCardJob": func(ctx context.Context, w planWorld) error {
+		job := taskmanager.Job{ProjectID: w.svc.projectID, Kind: taskmanager.JobSync}
+		if err := w.svc.store.CreateCardJob(ctx, &job); err != nil {
+			return err
+		}
+		return ignore(w.svc.GetCardJob(ctx, job.ID))
+	},
+	"InAnotherProject": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.InAnotherProject(ctx, domain.KindTask, w.task))
 	},
 	"ListCardRecords": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ListCardRecords(ctx, ""))

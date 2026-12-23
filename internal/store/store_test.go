@@ -57,6 +57,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"CreateWebhook", "GetWebhookByName", "ListWebhooks", "SetWebhookActive", "DeleteWebhook",
 		"GetWebhookDelivery", "SaveWebhookDelivery", "ListWebhookDeliveries",
 		"GetCard", "SaveCard", "ListCards", "ListProjectCards", "DeleteCard", "ClaimCard",
+		"CreateCardJob", "GetCardJob", "ListCardJobs", "ClaimCardJob", "RenewCardJob", "ReleaseCardJob", "FinishCardJob",
 		"ReplaceMilestoneMerged", "SetCreatedAt", "SetInitiativeImplicit", "SetInitiativeSourceCreatedAt",
 		"SetMilestoneInitiative", "SetTaskMilestone", "UpdateTaskNote",
 		"ListSyncBase", "SaveSyncBase", "DeleteSyncBase", "ListOriginIDs", "ListOriginIDsByProject", "SaveOriginIDs", "DeleteOriginIDs", "GetInitiativeSource", "CreateInitiativeSource", "UpdateInitiativeSource", "ListInitiativeSources", "ListInitiativeSourcesByIssue",

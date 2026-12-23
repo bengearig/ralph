@@ -30,17 +30,19 @@ Every request but GET /v1/health needs an API key, sent as
 While it serves, it also does the work of "ralph process" for every
 project: every processor.interval it delivers recorded events to webhooks, Jira
 cards and issue write-back and embeds queued text, as the server's configuration
-says. Every project shares those settings, and the environment of serve must
-hold the secrets they name. With --no-processor or server.processor false it
-does none of that work, which stays queued.
+says. It also runs the card syncs and reconciles requested through the API. Every
+project shares those settings, and the environment of serve must hold the
+secrets they name. With --no-processor or server.processor false it does none of
+that work, which stays queued.
 
 The server listens on server.listen. An address that is not loopback is refused
 without --allow-non-loopback; TLS must then be provided by a reverse proxy.
 
-On SIGINT or SIGTERM it stops accepting requests and starting deliveries and
-embeddings, gives those in flight up to server.shutdown_timeout to finish and
-exits 0. If any had to be cut off, it exits 1; a delivery or embedding cut off is
-tried again after a restart.
+On SIGINT or SIGTERM it stops accepting requests and starting deliveries,
+embeddings and cards, gives those in flight up to server.shutdown_timeout to
+finish and exits 0. If any had to be cut off, it exits 1; a delivery or embedding
+cut off is tried again after a restart. A card sync or reconcile that did not
+finish is queued again.
 
 Examples:
 

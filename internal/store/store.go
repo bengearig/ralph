@@ -163,7 +163,7 @@ type KeywordHit struct {
 // and Milestones leave out the implicit ones, which only hold a one-off task.
 type ProjectContents struct {
 	Repositories, Initiatives, Milestones, Tasks, Notes, Documents int
-	Imports, Sources, Cards, Events, Webhooks, Grants              int
+	Imports, Sources, Cards, CardJobs, Events, Webhooks, Grants    int
 }
 
 // Store is the persistence port. Unless stated otherwise: a create validates
@@ -520,6 +520,30 @@ type Store interface {
 	// stale, setting AttemptedAt to now, and returns true. It returns false for
 	// every other record, including every record that has a key.
 	ClaimCard(ctx context.Context, kind domain.Kind, entityID int64, provider string, now time.Time, stale time.Duration) (bool, error)
+
+	// CreateCardJob stores a queued job from the project, kind, parameters and
+	// requester. It sets ID, State and CreatedAt, keeping a non-zero CreatedAt.
+	CreateCardJob(ctx context.Context, j *taskmanager.Job) error
+	// GetCardJob returns one of the project's jobs.
+	GetCardJob(ctx context.Context, projectID, id int64) (taskmanager.Job, error)
+	// ListCardJobs returns the project's jobs, newest first. The result is
+	// never nil.
+	ListCardJobs(ctx context.Context, projectID int64, f taskmanager.JobFilter) ([]taskmanager.Job, error)
+	// ClaimCardJob atomically takes the project's oldest job that is queued, or
+	// running with an expired claim. It sets it running and started at now,
+	// claimed until now plus lease, and adds 1 to its attempts. It takes none,
+	// and returns false, while a job of the project has a live claim.
+	ClaimCardJob(ctx context.Context, projectID int64, now time.Time, lease time.Duration) (taskmanager.Job, bool, error)
+	// RenewCardJob extends the claim of a running job. Like ReleaseCardJob and
+	// FinishCardJob it returns ErrNotFound unless the job is running and attempts
+	// is that of its latest claim.
+	RenewCardJob(ctx context.Context, id int64, attempts int, until time.Time) error
+	// ReleaseCardJob queues a running job again, clearing its claim and start.
+	ReleaseCardJob(ctx context.Context, id int64, attempts int) error
+	// FinishCardJob writes the state, which is done or failed, the report, the
+	// error and the finish time of the job with j's ID and attempts, and clears
+	// its claim.
+	FinishCardJob(ctx context.Context, j taskmanager.Job) error
 
 	// ListSyncBase returns the project's plan sync base rows ordered by kind
 	// then key. The result is never nil.

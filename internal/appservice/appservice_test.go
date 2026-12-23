@@ -33,9 +33,11 @@ func TestOptionsComeFromTheConfiguration(t *testing.T) {
 	cfg.TaskManager.Provider = config.TaskManagerNone
 	cfg.TaskManager.CardKinds = []string{"task"}
 	cfg.TaskManager.StoreID = "abc"
+	cfg.TaskManager.Jira.CanceledStatus = "Cancelled"
 
 	got := appservice.Options(cfg, nil)
 	if got.StallThreshold != 7 || got.SearchLimit != 4 || got.StoreID != "abc" || got.CardProvider != "" ||
+		got.CardCanceledStatus != "Cancelled" ||
 		!slices.Equal(got.CardKinds, []string{"task"}) {
 		t.Errorf("Options = %+v", got)
 	}

@@ -123,6 +123,7 @@ func newServer(opts Options) *server {
 	s.webhookRoutes()
 	s.sourceRoutes()
 	s.cardRoutes()
+	s.cardJobRoutes()
 	return s
 }
 

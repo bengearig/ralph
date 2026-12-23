@@ -667,7 +667,8 @@ func projectDeleteView(id int64, c store.ProjectContents) service.DeleteView {
 	deleted := map[string]int{
 		"repositories": c.Repositories, "initiatives": c.Initiatives, "milestones": c.Milestones, "tasks": c.Tasks,
 		"notes": c.Notes, "documents": c.Documents, "imports": c.Imports, "sources": c.Sources, "cards": c.Cards,
-		"events": c.Events, "webhooks": c.Webhooks, "grants": c.Grants,
+		"card_jobs": c.CardJobs,
+		"events":    c.Events, "webhooks": c.Webhooks, "grants": c.Grants,
 	}
 	maps.DeleteFunc(deleted, func(_ string, n int) bool { return n == 0 })
 	return service.DeleteView{

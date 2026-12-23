@@ -42,6 +42,10 @@ type Finder interface {
 type Reconciler struct {
 	Engine *Engine
 	Finder Finder
+	// Elsewhere, when set, reports whether work belongs to another project
+	// sharing the store. The cards of such work are left alone and out of the
+	// report.
+	Elsewhere func(ctx context.Context, kind domain.Kind, id int64) (bool, error)
 }
 
 // ReconcileOptions selects what a reconcile covers and whether it changes
@@ -54,6 +58,9 @@ type ReconcileOptions struct {
 	Apply bool
 	// OnItem, when set, is called with each item as it is handled.
 	OnItem func(ReconcileItem)
+	// Stop, when closed, ends the reconcile before its next card with
+	// ErrStopped.
+	Stop <-chan struct{}
 }
 
 // ReconcileItem is the outcome for one candidate card. Store is the stamp
@@ -122,9 +129,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, o ReconcileOptions) (Reconci
 	}
 	report := ReconcileReport{Items: []ReconcileItem{}}
 	for _, c := range found {
-		it, err := r.classify(ctx, c, own, recorded)
+		if stopped(o.Stop) {
+			return report, ErrStopped
+		}
+		it, foreign, err := r.classify(ctx, c, own, recorded)
 		if err != nil {
 			return report, err
+		}
+		if foreign {
+			continue
 		}
 		if it.Outcome == ReconcileOrphan && o.Apply {
 			if err := p.SetStatus(ctx, c.Key, cancelledCard); err != nil {
@@ -151,10 +164,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, o ReconcileOptions) (Reconci
 	return report, nil
 }
 
-// recordedKeys maps each card key recorded for the provider to the display ID
-// of its resource.
-func (r *Reconciler) recordedKeys(ctx context.Context) (map[string]string, error) {
-	keys := map[string]string{}
+type resourceRef struct {
+	kind domain.Kind
+	id   int64
+}
+
+// recordedKeys maps each card key recorded for the provider to its resource.
+func (r *Reconciler) recordedKeys(ctx context.Context) (map[string]resourceRef, error) {
+	keys := map[string]resourceRef{}
 	for _, kind := range []domain.Kind{domain.KindInitiative, domain.KindMilestone, domain.KindTask} {
 		recs, err := r.Engine.Store.ListCards(ctx, r.Engine.ProviderName, kind)
 		if err != nil {
@@ -162,27 +179,34 @@ func (r *Reconciler) recordedKeys(ctx context.Context) (map[string]string, error
 		}
 		for _, rec := range recs {
 			if rec.Key != "" {
-				keys[rec.Key] = domain.FormatID(kind, rec.EntityID)
+				keys[rec.Key] = resourceRef{kind, rec.EntityID}
 			}
 		}
 	}
 	return keys, nil
 }
 
-// classify applies the first matching rule to the candidate.
-func (r *Reconciler) classify(ctx context.Context, c taskmanager.CardCandidate, own string, recorded map[string]string) (ReconcileItem, error) {
-	it := ReconcileItem{Key: c.Key, URL: c.URL, Summary: c.Summary, Status: c.Status}
-	skip := func(reason string) (ReconcileItem, error) {
+// classify applies the first matching rule to the candidate. foreign reports a
+// card of another project's work.
+func (r *Reconciler) classify(ctx context.Context, c taskmanager.CardCandidate, own string, recorded map[string]resourceRef) (
+	it ReconcileItem, foreign bool, err error,
+) {
+	it = ReconcileItem{Key: c.Key, URL: c.URL, Summary: c.Summary, Status: c.Status}
+	skip := func(reason string) (ReconcileItem, bool, error) {
 		it.Outcome, it.Reason = ReconcileSkipped, reason
-		return it, nil
+		return it, false, nil
 	}
 	m := summaryID.FindStringSubmatch(c.Summary)
 	if m != nil {
 		it.Store, it.ID = m[1], m[2]
 	}
+	if ref, ok := recorded[c.Key]; ok {
+		if foreign, err = r.elsewhere(ctx, ref.kind, ref.id); err != nil || foreign {
+			return it, foreign, err
+		}
+		return skip("card of " + domain.FormatID(ref.kind, ref.id))
+	}
 	switch {
-	case recorded[c.Key] != "":
-		return skip("card of " + recorded[c.Key])
 	case m == nil:
 		return skip("summary has no ralph ID")
 	case it.Store != "" && it.Store != own:
@@ -196,12 +220,26 @@ func (r *Reconciler) classify(ctx context.Context, c taskmanager.CardCandidate, 
 	exists, err := r.exists(ctx, kind, n)
 	switch {
 	case err != nil:
-		return it, err
+		return it, false, err
 	case exists:
 		return skip(it.ID + " exists in ralph without this card")
 	}
+	if foreign, err = r.elsewhere(ctx, kind, n); err != nil || foreign {
+		return it, foreign, err
+	}
 	it.Outcome = ReconcileOrphan
-	return it, nil
+	return it, false, nil
+}
+
+func (r *Reconciler) elsewhere(ctx context.Context, kind domain.Kind, id int64) (bool, error) {
+	if r.Elsewhere == nil {
+		return false, nil
+	}
+	other, err := r.Elsewhere(ctx, kind, id)
+	if err != nil {
+		return false, fmt.Errorf("look up %s: %w", domain.FormatID(kind, id), err)
+	}
+	return other, nil
 }
 
 // exists reports whether the work is in ralph, archived and cancelled work

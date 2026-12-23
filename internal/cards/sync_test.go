@@ -404,3 +404,30 @@ func TestSyncItemsOmitInSyncUnlessAsked(t *testing.T) {
 		t.Errorf("report = %+v, want 3 in-sync items", r)
 	}
 }
+
+func TestSyncStopsBeforeTheNextItem(t *testing.T) {
+	t.Parallel()
+	for _, after := range []string{"I-1", "M-1", "T-1"} {
+		t.Run(after, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, allKinds...)
+			m := w.milestone(t, w.initiative(t, "Init"), "Mile")
+			w.task(t, m, "One")
+			w.task(t, m, "Two")
+			stop := make(chan struct{})
+
+			r, err := w.syncer(t).Sync(t.Context(), cards.SyncOptions{Stop: stop, Progress: func(it cards.SyncItem) {
+				if it.ID == after {
+					close(stop)
+				}
+			}})
+
+			if !errors.Is(err, cards.ErrStopped) {
+				t.Fatalf("err = %v, want ErrStopped", err)
+			}
+			if last := r.Items[len(r.Items)-1]; last.ID != after || r.Created != len(r.Items) {
+				t.Errorf("report = %+v, want it to end at %s", r, after)
+			}
+		})
+	}
+}

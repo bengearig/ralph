@@ -67,6 +67,8 @@ type builder struct {
 	sender *webhook.Sender
 	// cardProvider replaces the task manager provider's builder; nil means the default.
 	cardProvider func() (taskmanager.Provider, error)
+	// cardJobLease replaces how long the server claims a card job; tests set it.
+	cardJobLease time.Duration
 	// tracker replaces the issue tracker; nil means the configured one.
 	tracker issuetracker.Tracker
 	// writeBackTracker replaces the builder of the issues notifier's tracker; nil means the configured one.

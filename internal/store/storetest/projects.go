@@ -272,6 +272,7 @@ var projectDeleteCases = []Case{
 				r := newRepository(t, st, p.ID)
 				m := newMilestone(t, st, newInitiative(t, st, p.ID).ID, 1)
 				task := newTask(t, st, m.ID, 1)
+				newCardJob(t, st, p.ID)
 				return r, task, newNote(t, st, task.ID), newDocument(t, st, p.ID, nil)
 			}
 			gone, kept := newProject(t, st), newProject(t, st)
@@ -281,7 +282,7 @@ var projectDeleteCases = []Case{
 			got, err := st.DeleteProject(t.Context(), gone.ID)
 			noErr(t, "DeleteProject", err)
 			want := store.ProjectContents{
-				Repositories: 1, Initiatives: 1, Milestones: 1, Tasks: 1, Notes: 1, Documents: 1,
+				Repositories: 1, Initiatives: 1, Milestones: 1, Tasks: 1, Notes: 1, Documents: 1, CardJobs: 1,
 			}
 			if got != want {
 				t.Fatalf("removed %+v, want %+v", got, want)

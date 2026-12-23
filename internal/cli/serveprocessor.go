@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,17 +23,22 @@ import (
 // serverPassLimit is how many projects are processed at once.
 const serverPassLimit = 8
 
-// serverProcessor runs the processor of every project of a server's database.
+// serverProcessor runs the processor and the card jobs of every project of a
+// server's database.
 type serverProcessor struct {
 	st       store.Store
 	log      *slog.Logger
 	interval time.Duration
 	// build makes the processor of one project.
-	build func(p domain.Project) (*processor.Processor, error)
+	build func(p domain.Project) (*projectProcessor, error)
 	// slots bounds the passes running at once. Waiting senders are served in
 	// order, so projects take turns.
 	slots  chan struct{}
 	passes sync.WaitGroup
+	// jobSlots bounds the card jobs running at once, apart from the passes so
+	// that a long job delays no delivery.
+	jobSlots chan struct{}
+	jobLease time.Duration
 
 	mu         sync.Mutex
 	processors map[int64]*projectProcessor
@@ -43,8 +49,10 @@ type serverProcessor struct {
 
 type projectProcessor struct {
 	proc *processor.Processor
-	// busy is guarded by serverProcessor.mu; a project has one pass at a time.
-	busy bool
+	app  *app
+	// busy and jobBusy are guarded by serverProcessor.mu; a project has one
+	// pass and one card job at a time.
+	busy, jobBusy bool
 }
 
 func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *slog.Logger, services *appservice.Factory) *serverProcessor {
@@ -53,7 +61,7 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 		st:       st,
 		log:      log,
 		interval: cfg.Processor.Interval,
-		build: func(p domain.Project) (*processor.Processor, error) {
+		build: func(p domain.Project) (*projectProcessor, error) {
 			svc, err := services.Service(p.ID, domain.Principal{})
 			if err != nil {
 				return nil, err
@@ -65,16 +73,23 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 			for _, o := range b.appOptions() {
 				o(a)
 			}
-			return a.newProcessor(services.Index())
+			proc, err := a.newProcessor(services.Index())
+			if err != nil {
+				return nil, err
+			}
+			return &projectProcessor{proc: proc, app: a}, nil
 		},
 		slots:      make(chan struct{}, serverPassLimit),
+		jobSlots:   make(chan struct{}, serverPassLimit),
+		jobLease:   cmp.Or(b.cardJobLease, defaultCardJobLease),
 		processors: map[int64]*projectProcessor{},
 	}
 }
 
-// run processes every project each interval until ctx is done. No item is
-// started after that; those in hand have grace to finish before they are cut
-// off, which is an error. It returns only once every pass has.
+// run processes every project and its card jobs each interval until ctx is
+// done. No item is started after that; those in hand have grace to finish
+// before they are cut off, which is an error. It returns only once every pass
+// and job has.
 func (s *serverProcessor) run(ctx context.Context, grace time.Duration) error {
 	work, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
@@ -129,18 +144,21 @@ func (s *serverProcessor) startPasses(ctx, work context.Context) {
 			continue
 		}
 		s.mu.Lock()
-		idle := !entry.busy
-		entry.busy = true
+		idle, noJob := !entry.busy, !entry.jobBusy
+		entry.busy, entry.jobBusy = true, true
 		s.mu.Unlock()
 		if idle {
 			s.passes.Go(func() { s.process(ctx, work, p, entry) })
+		}
+		if noJob {
+			s.passes.Go(func() { s.runCardJobs(ctx, work, p, entry) })
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id := range s.processors {
 		// register may add one the list predates, which is then built again.
-		if !listed[id] && !s.processors[id].busy {
+		if !listed[id] && !s.processors[id].busy && !s.processors[id].jobBusy {
 			delete(s.processors, id)
 		}
 	}
@@ -153,11 +171,10 @@ func (s *serverProcessor) processor(p domain.Project) (*projectProcessor, error)
 	if entry, ok := s.processors[p.ID]; ok {
 		return entry, nil
 	}
-	proc, err := s.build(p)
+	entry, err := s.build(p)
 	if err != nil {
 		return nil, err
 	}
-	entry := &projectProcessor{proc: proc}
 	s.processors[p.ID] = entry
 	return entry, nil
 }

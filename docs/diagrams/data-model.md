@@ -220,6 +220,22 @@ erDiagram
         datetime updated_at
     }
 
+    CARD_JOB {
+        int id PK
+        int project_id FK
+        string kind "sync or reconcile"
+        string params "JSON"
+        string state "queued, running, done or failed"
+        string report "JSON; empty without one"
+        string error
+        int requested_by FK "principal"
+        int attempts "claims so far"
+        datetime created_at
+        datetime started_at
+        datetime finished_at
+        datetime claimed_until
+    }
+
     %% Hosted
     PRINCIPAL {
         int id PK
@@ -279,6 +295,7 @@ erDiagram
     PROJECT ||--o{ PLAN_SYNC_BASE : "keeps the last synced plan"
     PROJECT ||--o{ WEBHOOK_SUBSCRIPTION : "has"
     PROJECT ||--o{ PROJECT_ACCESS : "grants"
+    PROJECT ||--o{ CARD_JOB : "queues"
     INITIATIVE ||--o{ MILESTONE : "has"
     REPOSITORY ||--o{ MILESTONE : "hosts the branch of"
     MILESTONE ||--o{ TASK : "orders"
@@ -302,6 +319,7 @@ erDiagram
     PRINCIPAL ||--o{ API_KEY : "authenticates with"
     PRINCIPAL ||--o{ PROJECT_ACCESS : "holds"
     PRINCIPAL |o--o{ EVENT : "is the actor of"
+    PRINCIPAL |o--o{ CARD_JOB : "requested"
     ORGANIZATION |o--o{ PROJECT : "future: owns"
     USER_ACCOUNT |o--o{ PRINCIPAL : "future: acts as"
     ORGANIZATION ||--o{ ORGANIZATION_MEMBER : "future: has"
@@ -313,7 +331,7 @@ erDiagram
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
 - Search: CHUNK.
 - Integrations: CARD, INITIATIVE_SOURCE, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
-- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
+- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS, CARD_JOB. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.

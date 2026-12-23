@@ -30,7 +30,7 @@ export RALPH_SERVER__LISTEN=127.0.0.1:9000
 | `server.idle_timeout` | `120s` | How long an idle keep-alive connection stays open. A positive duration. |
 | `server.shutdown_timeout` | `15s` | How long requests, deliveries and embeddings in flight may take to finish when the server stops. Any still running are then cut off, and `ralph serve` exits 1. A positive duration. |
 | `server.max_body_bytes` | `4194304` | The largest request body, in bytes. At least 1. |
-| `server.processor` | `true` | `true` or `false`. `false` delivers no events and embeds nothing while serving; the work stays [queued](../systems/events-and-processing.md#on-a-server). |
+| `server.processor` | `true` | `true` or `false`. `false` delivers no events, embeds nothing and runs no card jobs while serving; the work stays [queued](../systems/events-and-processing.md#on-a-server). |
 
 ## Flags and the database
 

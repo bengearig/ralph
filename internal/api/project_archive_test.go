@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/issuetracker/fake"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/webhook"
 )
 
@@ -173,19 +175,23 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"GET /v1/projects/{slug}/initiatives/{id}/cards":           {initiative + "/cards", "", http.StatusOK},
 		"GET /v1/projects/{slug}/milestones/{id}/cards":            {milestone + "/cards", "", http.StatusOK},
 		"GET /v1/projects/{slug}/tasks/{id}/cards":                 {task + "/cards", "", http.StatusOK},
-		healthRoute:                             {"/v1/health", "", http.StatusOK},
-		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
-		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
-		"GET /v1/admin/projects/{slug}":         {"/v1/admin/projects/alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}":               {alpha, "", http.StatusOK},
-		"PATCH /v1/projects/{slug}":             {alpha, `{"name":"Renamed"}`, refused},
-		"POST /v1/projects/{slug}/archive":      {alpha + "/archive", "", http.StatusOK},
-		"POST /v1/projects/{slug}/unarchive":    {alpha + "/unarchive", "", http.StatusOK},
-		"DELETE /v1/projects/{slug}":            {alpha + "?confirm=alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}/probe":         {alpha + "/probe", "", http.StatusNoContent},
-		"POST /v1/projects/{slug}/probe":        {alpha + "/probe", "", refused},
-		"POST /v1/projects/{slug}/probe-admin":  {alpha + "/probe-admin", "", refused},
-		"POST /v1/projects/{slug}/repositories": {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"POST /v1/projects/{slug}/card-jobs/sync":                  {alpha + "/card-jobs/sync", `{}`, refused},
+		"POST /v1/projects/{slug}/card-jobs/reconcile":             {alpha + "/card-jobs/reconcile", `{}`, refused},
+		"GET /v1/projects/{slug}/card-jobs":                        {alpha + "/card-jobs", "", http.StatusOK},
+		"GET /v1/projects/{slug}/card-jobs/{id}":                   {alpha + "/card-jobs/1", "", http.StatusOK},
+		healthRoute:                                                {"/v1/health", "", http.StatusOK},
+		"GET /v1/projects":                                         {"/v1/projects", "", http.StatusOK},
+		"POST /v1/projects":                                        {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
+		"GET /v1/admin/projects/{slug}":                            {"/v1/admin/projects/alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}":                                  {alpha, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}":                                {alpha, `{"name":"Renamed"}`, refused},
+		"POST /v1/projects/{slug}/archive":                         {alpha + "/archive", "", http.StatusOK},
+		"POST /v1/projects/{slug}/unarchive":                       {alpha + "/unarchive", "", http.StatusOK},
+		"DELETE /v1/projects/{slug}":                               {alpha + "?confirm=alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}/probe":                            {alpha + "/probe", "", http.StatusNoContent},
+		"POST /v1/projects/{slug}/probe":                           {alpha + "/probe", "", refused},
+		"POST /v1/projects/{slug}/probe-admin":                     {alpha + "/probe-admin", "", refused},
+		"POST /v1/projects/{slug}/repositories":                    {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
 		"PATCH /v1/projects/{slug}/repositories/{id}": {
 			alpha + "/repositories/R-2", `{"base_branch":"trunk"}`, http.StatusOK,
 		},
@@ -239,6 +245,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			t.Parallel()
 			f := newArchiveFixture(t)
 			f.server.healthy = healthy
+			f.server.services = appservice.NewFactory(f.store, jiraConfig(t), nil)
 			w := f.do(http.MethodPost, alpha+"/initiatives", `{"title":"Shop"}`)
 			decoded[service.InitiativeView](t, w, http.StatusCreated)
 			w = f.do(http.MethodPost, alpha+"/milestones", `{"initiative_id":"I-1","title":"First"}`)
@@ -264,6 +271,10 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			decoded[service.WebhookView](t, w, http.StatusCreated)
 			f.failDelivery("hook", 1)
 			f.linkSources()
+			job := taskmanager.Job{ProjectID: f.alpha.ID, Kind: taskmanager.JobSync}
+			if err := f.store.CreateCardJob(t.Context(), &job); err != nil {
+				t.Fatal(err)
+			}
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")
 			if c.target == "/v1/keys/BOB/revoke" {
