@@ -132,7 +132,7 @@ func (w *world) setStatus(t *testing.T, task int64, to domain.Status) {
 
 func (w *world) events(t *testing.T) []event.Event {
 	t.Helper()
-	es, err := w.st.ListEvents(t.Context(), w.project, 0, 0)
+	es, err := w.st.ListEvents(t.Context(), w.project, event.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}

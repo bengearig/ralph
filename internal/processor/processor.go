@@ -219,7 +219,7 @@ func (p *Processor) dispatch(ctx context.Context, h Handler) (int, error) {
 				}
 				return tx.SetConsumerMark(ctx, p.project, name, max)
 			}
-			events, err := tx.ListEvents(ctx, p.project, mark, p.batch)
+			events, err := tx.ListEvents(ctx, p.project, event.Filter{AfterID: mark, Limit: p.batch})
 			if err != nil {
 				return err
 			}

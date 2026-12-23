@@ -896,7 +896,7 @@ var identityCases = []Case{
 				expected.Actor = want[i].Name
 				sameValue(t, what, got, expected)
 			}
-			listed, err := st.ListEvents(t.Context(), p.ID, 0, 0)
+			listed, err := st.ListEvents(t.Context(), p.ID, event.Filter{})
 			noErr(t, "ListEvents", err)
 			claimed := claim(t, st, claimOptions(p.ID, "webhooks"))
 			queued, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{})
@@ -920,7 +920,7 @@ var identityCases = []Case{
 			e := eventValue(p.ID)
 			e.ActorID = missingID
 			wantErr(t, "AppendEvent", st.AppendEvent(t.Context(), &e), store.ErrNotFound)
-			got, err := st.ListEvents(t.Context(), p.ID, 0, 0)
+			got, err := st.ListEvents(t.Context(), p.ID, event.Filter{})
 			noErr(t, "ListEvents", err)
 			if len(got) != 0 {
 				t.Fatalf("%d events after a refused append, want 0", len(got))

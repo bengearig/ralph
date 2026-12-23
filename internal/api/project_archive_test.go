@@ -129,6 +129,8 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"DELETE /v1/projects/{slug}/repositories/{id}":       {alpha + "/repositories/R-2", "", http.StatusNoContent},
 		"GET /v1/projects/{slug}/search":                     {alpha + "/search?query=shop", "", http.StatusOK},
 		"GET /v1/projects/{slug}/index":                      {alpha + "/index", "", http.StatusOK},
+		"GET /v1/projects/{slug}/events":                     {alpha + "/events", "", http.StatusOK},
+		"GET /v1/projects/{slug}/events/{id}":                {alpha + "/events/1", "", http.StatusOK},
 		"GET /v1/principals":                                 {"/v1/principals", "", http.StatusOK},
 		"POST /v1/principals":                                {"/v1/principals", `{"name":"carol"}`, http.StatusCreated},
 		"GET /v1/principals/{name}":                          {"/v1/principals/bob", "", http.StatusOK},

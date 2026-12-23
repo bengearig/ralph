@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/issuetracker/fake"
 	_ "github.com/bengearig/ralph/internal/pr/github"
@@ -238,7 +239,15 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"WithImplicit": func(_ context.Context, w planWorld) error { w.svc.WithImplicit(); return nil },
 	"CheckReceive": func(_ context.Context, w planWorld) error { return w.svc.CheckReceive(false) },
 	"GetProject":   func(ctx context.Context, w planWorld) error { return ignore(w.svc.GetProject(ctx)) },
-	"IndexStatus":  func(ctx context.Context, w planWorld) error { return ignore(w.svc.IndexStatus(ctx)) },
+	"ListEvents":   func(ctx context.Context, w planWorld) error { return ignore(w.svc.ListEvents(ctx, event.Filter{})) },
+	"GetEvent": func(ctx context.Context, w planWorld) error {
+		events, err := w.svc.store.ListEvents(ctx, w.svc.projectID, event.Filter{Limit: 1})
+		if err != nil {
+			return err
+		}
+		return ignore(w.svc.GetEvent(ctx, events[0].ID))
+	},
+	"IndexStatus": func(ctx context.Context, w planWorld) error { return ignore(w.svc.IndexStatus(ctx)) },
 	"GetInitiative": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.GetInitiative(ctx, w.initiative))
 	},
@@ -295,7 +304,7 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	},
 	"WorkOf": func(ctx context.Context, w planWorld) error { return ignore(w.svc.WorkOf(ctx, w.milestone)) },
 	"InitiativeOf": func(ctx context.Context, w planWorld) error {
-		events, err := w.svc.store.ListEvents(ctx, w.svc.projectID, 0, 1)
+		events, err := w.svc.store.ListEvents(ctx, w.svc.projectID, event.Filter{Limit: 1})
 		if err != nil {
 			return err
 		}
@@ -370,7 +379,7 @@ func projectRows(t *testing.T, svc *Service) []any {
 	mustCreate(t, err)
 	webhooks, err := st.ListWebhooks(ctx, pid, false)
 	mustCreate(t, err)
-	events, err := st.ListEvents(ctx, pid, 0, 0)
+	events, err := st.ListEvents(ctx, pid, event.Filter{})
 	mustCreate(t, err)
 	return []any{initiatives, milestones, tasks, notes, documents, imports, sources, webhooks, events}
 }

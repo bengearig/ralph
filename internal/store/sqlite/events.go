@@ -72,17 +72,42 @@ func (s *Store) AppendEvent(ctx context.Context, e *event.Event) error {
 	return nil
 }
 
-// ListEvents returns the project's events after afterID, oldest first.
-func (s *Store) ListEvents(ctx context.Context, projectID, afterID int64, limit int) ([]event.Event, error) {
-	const what = "listing events"
-	if limit < 0 {
-		return nil, fmt.Errorf("%s: negative limit %d: %w", what, limit, domain.ErrInvalid)
+// GetEvent returns one of the project's events.
+func (s *Store) GetEvent(ctx context.Context, projectID, id int64) (event.Event, error) {
+	e, err := scanEvent(s.q.QueryRowContext(ctx,
+		`SELECT `+eventColumns+` FROM events e WHERE e.project_id = ? AND e.id = ?`, projectID, id))
+	if err != nil {
+		return event.Event{}, mapError(err, fmt.Sprintf("getting event %d", id), false)
 	}
-	query := `SELECT ` + eventColumns + ` FROM events e WHERE e.project_id = ? AND e.id > ? ORDER BY e.id`
-	args := []any{projectID, afterID}
-	if limit > 0 {
+	return e, nil
+}
+
+// ListEvents returns the project's events that pass the filter, oldest first.
+func (s *Store) ListEvents(ctx context.Context, projectID int64, f event.Filter) ([]event.Event, error) {
+	const what = "listing events"
+	if f.Limit < 0 {
+		return nil, fmt.Errorf("%s: negative limit %d: %w", what, f.Limit, domain.ErrInvalid)
+	}
+	query := `SELECT ` + eventColumns + ` FROM events e WHERE e.project_id = ? AND e.id > ?`
+	args := []any{projectID, f.AfterID}
+	if len(f.Types) > 0 {
+		query += ` AND e.type IN (` + strings.TrimSuffix(strings.Repeat("?, ", len(f.Types)), ", ") + `)`
+		for _, t := range f.Types {
+			args = append(args, string(t))
+		}
+	}
+	if f.Kind != "" {
+		query += ` AND e.kind = ?`
+		args = append(args, string(f.Kind))
+	}
+	if f.ResourceID != 0 {
+		query += ` AND e.resource_id = ?`
+		args = append(args, f.ResourceID)
+	}
+	query += ` ORDER BY e.id`
+	if f.Limit > 0 {
 		query += ` LIMIT ?`
-		args = append(args, limit)
+		args = append(args, f.Limit)
 	}
 	rows, err := s.q.QueryContext(ctx, query, args...)
 	if err != nil {

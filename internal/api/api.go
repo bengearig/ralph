@@ -94,6 +94,7 @@ func newServer(opts Options) *server {
 	s.documentRoutes()
 	s.statusRoutes()
 	s.searchRoutes()
+	s.eventRoutes()
 	return s
 }
 

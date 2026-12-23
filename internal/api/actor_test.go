@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -44,7 +45,7 @@ func TestConcurrentRequestsRecordTheirOwnActors(t *testing.T) {
 	}
 	done.Wait()
 
-	events, err := f.store.ListEvents(t.Context(), alpha.ID, 0, 0)
+	events, err := f.store.ListEvents(t.Context(), alpha.ID, event.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}

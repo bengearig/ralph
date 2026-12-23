@@ -129,6 +129,17 @@ type Event struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Filter selects a project's events with an ID above AfterID, of any of Types
+// (empty means every type). An empty Kind and a zero ResourceID match every
+// resource. A Limit of 0 means no limit.
+type Filter struct {
+	AfterID    int64
+	Types      []Type
+	Kind       domain.Kind
+	ResourceID int64
+	Limit      int
+}
+
 // Delivery is one event owed to one consumer, with its retry state.
 type Delivery struct {
 	ID            int64

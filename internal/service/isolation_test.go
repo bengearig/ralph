@@ -12,6 +12,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed/fake"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/search"
@@ -85,7 +86,7 @@ func seedTenant(t *testing.T, st *sqlite.Store, ix *search.Index, marker string)
 	mustCreate(t, err)
 	n.repo = numericID(t, domain.KindRepository, extra.ID)
 
-	events, err := st.ListEvents(ctx, p.ID, 0, 1)
+	events, err := st.ListEvents(ctx, p.ID, event.Filter{Limit: 1})
 	mustCreate(t, err)
 	for _, name := range []string{"shared", "only-" + marker} {
 		_, err = svc.AddWebhook(ctx, AddWebhookInput{Name: name, URL: "https://example.com/" + marker, SecretEnv: "SECRET"})
@@ -328,7 +329,7 @@ func TestProjectsShareADatabaseInIsolation(t *testing.T) {
 			}
 
 			before := b.reads(t)
-			events, err := st.ListEvents(ctx, b.svc.projectID, 0, 0)
+			events, err := st.ListEvents(ctx, b.svc.projectID, event.Filter{})
 			mustCreate(t, err)
 
 			for name, got := range a.reads(t) {
@@ -414,7 +415,7 @@ func TestProjectsShareADatabaseInIsolation(t *testing.T) {
 				t.Errorf("depending on another project's milestone: %v", err)
 			}
 
-			own, err := st.ListEvents(ctx, a.svc.projectID, 0, 0)
+			own, err := st.ListEvents(ctx, a.svc.projectID, event.Filter{})
 			mustCreate(t, err)
 			for _, e := range own {
 				if strings.Contains(string(e.Payload), b.marker) {
@@ -433,7 +434,7 @@ func TestProjectsShareADatabaseInIsolation(t *testing.T) {
 					t.Errorf("%s of the other project changed:\n%s\n%s", name, was, after[name])
 				}
 			}
-			later, err := st.ListEvents(ctx, b.svc.projectID, 0, 0)
+			later, err := st.ListEvents(ctx, b.svc.projectID, event.Filter{})
 			mustCreate(t, err)
 			if len(later) != len(events) {
 				t.Errorf("the other project has %d events, had %d", len(later), len(events))

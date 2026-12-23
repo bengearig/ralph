@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/event"
 )
 
 func TestMigrationLeavesExistingEventsWithoutAnActor(t *testing.T) {
@@ -40,7 +42,7 @@ func TestMigrationLeavesExistingEventsWithoutAnActor(t *testing.T) {
 	}
 
 	s := openStore(t, path)
-	got, err := s.ListEvents(t.Context(), 1, 0, 0)
+	got, err := s.ListEvents(t.Context(), 1, event.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,8 @@ func errCursor() error {
 }
 
 // pageOf returns the requested page of items, which are the whole list in its
-// order. key identifies an item for as long as it is listed.
+// order, or a part of it that starts no later than the cursor's item and
+// reaches past the page. key identifies an item for as long as it is listed.
 func pageOf[T any](p pageRequest, items []T, key func(T) string) (page[T], error) {
 	if p.after != nil {
 		i := slices.IndexFunc(items, func(item T) bool { return key(item) == *p.after })

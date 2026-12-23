@@ -397,9 +397,13 @@ type Store interface {
 	// names no principal, returns ErrNotFound. Actor is ignored: reads return the
 	// principal's current name.
 	AppendEvent(ctx context.Context, e *event.Event) error
-	// ListEvents returns the project's events with an ID above afterID, oldest
-	// first. A limit of 0 means no limit. The result is never nil.
-	ListEvents(ctx context.Context, projectID, afterID int64, limit int) ([]event.Event, error)
+	// GetEvent returns the project's event with the ID; an unknown ID or another
+	// project's event returns ErrNotFound.
+	GetEvent(ctx context.Context, projectID, id int64) (event.Event, error)
+	// ListEvents returns the project's events that pass the filter, oldest first.
+	// A negative limit returns an error wrapping domain.ErrInvalid. The result
+	// is never nil.
+	ListEvents(ctx context.Context, projectID int64, f event.Filter) ([]event.Event, error)
 	// MaxEventID returns the highest event ID of the project, or 0 when it has none.
 	MaxEventID(ctx context.Context, projectID int64) (int64, error)
 	// ConsumerMark returns the last event ID the named consumer has processed in
