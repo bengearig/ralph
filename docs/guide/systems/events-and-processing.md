@@ -101,11 +101,11 @@ A failed item stays queued and does not make the command fail. An error from the
 
 ## On a server
 
-[`ralph serve`](../reference/cli/serve.md) processes every project in its database, so there is no `ralph process` to
-run. Every `processor.interval` it makes a pass for each project, including ones created since it started, and projects
-are processed side by side so that a slow receiver does not hold up the others. Archived projects are processed too.
-Every project uses the server's settings, and the environment of `ralph serve` must hold the secrets they name. Failures
-are logged with the project's slug and retried as below.
+On a [hosted server](../operating/hosted-server.md), [`ralph serve`](../reference/cli/serve.md) processes every project
+in its database, so there is no `ralph process` to run. Every `processor.interval` it makes a pass for each project,
+including ones created since it started, and projects are processed side by side so that a slow receiver does not hold
+up the others. Archived projects are processed too. Every project uses the server's settings, and the environment of
+`ralph serve` must hold the secrets they name. Failures are logged with the project's slug and retried as below.
 
 The server also runs the [card syncs and reconciles](../integrations/task-manager.md#sync) requested through its API, one
 at a time for each project and apart from the passes, so a long one holds up no delivery. A job is run once: one with a

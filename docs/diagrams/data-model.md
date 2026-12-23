@@ -1,6 +1,6 @@
 # Data model
 
-The full intended data model, including the search, integration, and hosted entities.
+The data model, including the search, integration, and hosted entities. An entity is a table of the SQLite schema, under the name given in Groups where the two differ; what is marked future is not in the schema.
 
 ```mermaid
 erDiagram
@@ -114,17 +114,18 @@ erDiagram
         string path UK "project-relative path"
         string content "snapshot when queued"
         string content_hash
-        int size_bytes
+        int size
         string status "pending, done, skipped, deferred"
+        string last_done_hash "hash of the content last processed"
         string note
+        datetime queued_at
         datetime processed_at
-        datetime created_at
-        datetime updated_at
     }
     IMPORT_LINK {
         int import_record_id PK, FK
         int document_id PK, FK
         string relation PK "created, updated, decision"
+        datetime created_at
     }
     STORE_META {
         string key PK
@@ -134,16 +135,26 @@ erDiagram
     %% Search
     CHUNK {
         int id PK
-        int project_id FK
-        string owner_kind "initiative, milestone, task, document"
+        string owner_kind "initiative, milestone, task, document; the owner gives the project"
         int owner_id
         int initiative_id "for filtering"
-        int sequence
+        int seq
         string text
         string content_hash
         string model "embedding model identity"
-        int dimensions
+        int dims
         blob embedding
+    }
+    INDEX_INBOX {
+        int id PK
+        int project_id FK
+        string owner_kind "one row per resource waiting to be embedded"
+        int owner_id
+        datetime queued_at
+        int attempts
+        string last_error
+        datetime next_attempt_at
+        datetime claimed_until
     }
 
     %% Integrations
@@ -194,11 +205,26 @@ erDiagram
         int project_id FK
         string type
         int version
-        string resource_kind
-        string resource_id
+        string kind "resource kind"
+        int resource_id
         string payload "json"
         int actor_id FK "principal who made the change; null for local changes"
         datetime created_at
+    }
+    EVENT_CONSUMER {
+        int project_id PK, FK
+        string name PK
+        int last_event_id "the outbox is queued for it up to here"
+    }
+    EVENT_DELIVERY {
+        int id PK
+        int event_id FK "one row per event and consumer"
+        string consumer
+        int attempts
+        string last_error
+        datetime next_attempt_at
+        datetime claimed_until
+        datetime delivered_at
     }
     WEBHOOK_SUBSCRIPTION {
         int id PK
@@ -292,6 +318,8 @@ erDiagram
     PROJECT ||--o{ DOCUMENT : "owns"
     PROJECT ||--o{ IMPORT_RECORD : "owns"
     PROJECT ||--o{ EVENT : "emits"
+    PROJECT ||--o{ EVENT_CONSUMER : "registers"
+    PROJECT ||--o{ INDEX_INBOX : "queues"
     PROJECT ||--o{ PLAN_SYNC_BASE : "keeps the last synced plan"
     PROJECT ||--o{ WEBHOOK_SUBSCRIPTION : "has"
     PROJECT ||--o{ PROJECT_ACCESS : "grants"
@@ -310,10 +338,15 @@ erDiagram
     MILESTONE ||..o{ CHUNK : "indexed as"
     TASK ||..o{ CHUNK : "indexed as"
     DOCUMENT ||..o{ CHUNK : "indexed as"
+    INITIATIVE ||..o| INDEX_INBOX : "waits in"
+    MILESTONE ||..o| INDEX_INBOX : "waits in"
+    TASK ||..o| INDEX_INBOX : "waits in"
+    DOCUMENT ||..o| INDEX_INBOX : "waits in"
     INITIATIVE ||..o{ CARD : "has"
     MILESTONE ||..o{ CARD : "has"
     TASK ||..o{ CARD : "has"
     INITIATIVE ||--o| INITIATIVE_SOURCE : "has at most one"
+    EVENT ||--o{ EVENT_DELIVERY : "is queued as"
     EVENT ||--o{ WEBHOOK_DELIVERY : "is delivered as"
     WEBHOOK_SUBSCRIPTION ||--o{ WEBHOOK_DELIVERY : "receives"
     PRINCIPAL ||--o{ API_KEY : "authenticates with"
@@ -329,10 +362,12 @@ erDiagram
 ## Groups
 
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
-- Search: CHUNK.
-- Integrations: CARD, INITIATIVE_SOURCE, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
+- Search: CHUNK, with its full-text table `chunks_fts`, and INDEX_INBOX.
+- Integrations: CARD, INITIATIVE_SOURCE, EVENT, EVENT_CONSUMER, EVENT_DELIVERY, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
 - Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS, CARD_JOB. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
+
+Table names are the entity names in lower case and plural, such as `task_notes` and `api_keys`, except for IMPORT_RECORD (`imports`), IMPORT_LINK (`import_documents`), and STORE_META, PROJECT_ACCESS, PLAN_SYNC_BASE and INDEX_INBOX, which are named as written in lower case.
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
 

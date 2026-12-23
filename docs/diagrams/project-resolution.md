@@ -1,6 +1,6 @@
 # Project resolution
 
-How a request becomes a project: local use, a hosted request, and remote mode.
+How a request becomes a project: local use, a hosted request, and remote mode. Remote mode and MCP over HTTP are planned and not built. Administration routes of the API act on the server and need an administrator, not a grant.
 
 ```mermaid
 flowchart TD
@@ -12,19 +12,19 @@ flowchart TD
         l4 --> l5
     end
 
-    subgraph hosted["Hosted: an API or HTTP MCP request"]
-        h1["Request to /projects/{slug}/... with an API key"] --> h2{"API key valid?"}
+    subgraph hosted["Hosted: an API request"]
+        h1["Request to /v1/projects/{slug}/... with an API key"] --> h2{"API key valid?"}
         h2 -- no --> h3["Reject: unauthenticated"]
         h2 -- yes --> h4["Resolve the key to its principal"]
         h4 --> h5{"Principal has access to the project named in the path?"}
-        h5 -- no --> h6["Reject: no such project or no access"]
+        h5 -- no --> h6["Reject: not found, the same for no project and no grant"]
         h5 -- yes --> h7["Use that project"]
     end
 
-    subgraph remote["Remote mode: a local clone bound to a hosted project"]
+    subgraph remote["Remote mode (planned): a local clone bound to a hosted project"]
         r1["Command or stdio MCP started in the clone"] --> r2["Read the hosted URL, the project slug, and the API key variable name from local configuration"]
         r2 --> r3["Read the API key from that environment variable"]
-        r3 --> r4["Call the hosted API at /projects/{slug}/..."]
+        r3 --> r4["Call the hosted API at /v1/projects/{slug}/..."]
     end
 
     r4 --> h1

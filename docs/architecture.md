@@ -5,6 +5,9 @@ interfaces over a single application layer. Everything that touches the outside 
 adapter can be swapped by configuration. The written description of each system is in ralph's architecture document. For
 using ralph, see the [user guide](guide/README.md).
 
+The diagrams here show the whole design and mark what is not built yet: "planned" is work still to be done, and "future"
+is outside the current plans.
+
 ## System overview
 
 ```mermaid
@@ -12,17 +15,17 @@ flowchart TB
     subgraph clients["Clients"]
         person["Person"]
         harness["Agent harness<br/>(Claude Code first)"]
-        external["External systems<br/>(a future task manager app)"]
+        external["External systems and scripts<br/>(such as a future task manager app)"]
     end
 
     subgraph interfaces["Interfaces: thin adapters, no business rules"]
         cli["CLI"]
         mcpstdio["MCP server<br/>(stdio)"]
-        mcphttp["MCP server<br/>(HTTP)"]
+        mcphttp["MCP server<br/>(HTTP, planned)"]
         api["API server<br/>(HTTP)"]
     end
 
-    auth["Identity and access<br/>(hosted only)"]
+    auth["Identity and access<br/>(server only)"]
 
     subgraph core["Application core"]
         svc["Application services<br/>(use cases shared by every interface)"]
@@ -35,22 +38,23 @@ flowchart TB
         workflows["Workflow library<br/>(Receive, Articulate, ...)"]
         planshare["Plan sharing<br/>export, import and rebuild over plan files,<br/>shared database path"]
         events["Events<br/>domain events and outbox"]
+        identityadmin["Identity administration<br/>principals, keys, grants, projects<br/>(server only)"]
     end
 
     subgraph ports["Ports and their adapters"]
         direction TB
         subgraph storeport["Store"]
             sqlite["SQLite"]
-            postgres["Postgres"]
+            postgres["Postgres (planned)"]
         end
         subgraph embedport["Embedder"]
             ollama["Local model"]
-            gcp["GCP embeddings"]
+            gcp["GCP embeddings (planned)"]
             noembed["None: keyword search only"]
         end
         subgraph harnessport["Harness"]
             claude["Claude Code"]
-            otherharness["More harnesses"]
+            otherharness["More harnesses (future)"]
         end
         subgraph execport["Loop executor"]
             localexec["Local process<br/>(from the CLI)"]
@@ -58,11 +62,11 @@ flowchart TB
         end
         subgraph vcsport["Source control and hosting"]
             git["git"]
-            prhosts["Pull request hosts<br/>(GitHub, Bitbucket, ...)"]
+            prhosts["Pull request hosts<br/>(GitHub, Bitbucket Cloud)"]
         end
         subgraph notifyport["Notifier"]
             webhooks["Webhooks"]
-            trackers["Task manager sync<br/>(Jira, ...)"]
+            trackers["Task manager sync<br/>(Jira)"]
         end
         subgraph issueport["Issue tracker"]
             ghissues["GitHub Issues"]
@@ -73,6 +77,7 @@ flowchart TB
 
     person --> cli
     person --> harness
+    person --> api
     harness --> mcpstdio
     harness --> mcphttp
     external --> api
@@ -81,11 +86,15 @@ flowchart TB
     cli --> svc
     cli --> planshare
     mcpstdio --> svc
-    cli -. "remote mode" .-> api
-    mcpstdio -. "remote mode" .-> api
+    cli -. "remote mode (planned)" .-> api
+    mcpstdio -. "remote mode (planned)" .-> api
     mcphttp --> auth
     api --> auth
     auth --> svc
+    auth --> storeport
+    cli -- "ralph server" --> identityadmin
+    api --> identityadmin
+    identityadmin --> storeport
 
     svc --> projects
     svc --> planning
@@ -139,6 +148,16 @@ The loop marks each agent session's environment with the store and the milestone
 limits what such a session may create in that store, so the MCP server and the CLI behave alike. See the
 [loop flow](diagrams/loop-flow.md#what-a-session-may-create) diagram.
 
+`ralph serve` serves the HTTP API, in `internal/api`, from a database of its own that holds any number of projects. The
+store is the same SQLite store that local use has, with the principals, API keys and grants in it too. Routes are under
+`/v1`: a project's plan is under `/v1/projects/{slug}/...`, and administration covers `/v1/principals`, `/v1/keys`,
+`/v1/grants` and the projects and their repository records. Every request but `GET /v1/health` and
+`GET /v1/openapi.yaml` carries an API key, which names a principal; a grant gives that principal read or write access to
+a project, and each event records who made the change. The [OpenAPI description](../internal/api/openapi.yaml) lists the
+routes, the [hosted request flow](diagrams/hosted-request-flow.md) shows how a request is checked, and the
+[guide to running a server](guide/operating/hosted-server.md) covers operating it. The CLI cannot connect to a server
+yet, and the server does nothing that needs a checkout.
+
 Local commands and the API server build the application services in `internal/appservice`, so both take the same settings
 from configuration. The server builds one for the project of each request, over one store and search index.
 
@@ -147,6 +166,7 @@ project has at most one pass running, a bounded number of passes run at once, an
 project's turn. A project's consumers are registered before its first request is served, so nothing written through the
 API counts as history. That holds with the processor turned off too. On shutdown a pass starts no further item, the items
 in hand have the shutdown timeout to finish, and the claims of those not finished are given back before the store closes.
+The same process runs the card syncs and reconciles requested through the API, apart from the passes.
 
 Administering a server's principals, API keys, grants and projects lives in `internal/identity`. `ralph server` runs it
 over the database directly, and the API's administration routes run the same operations for the calling principal. Only
@@ -163,9 +183,9 @@ flowchart LR
         l4["Loop in a local process"]
     end
     subgraph hosted["Hosted"]
-        h1["API and HTTP MCP"]
-        h2["Postgres"]
-        h3["GCP embeddings"]
+        h1["API server<br/>(HTTP MCP planned)"]
+        h2["SQLite on the server's disk<br/>(Postgres planned)"]
+        h3["Local embeddings model or none<br/>(GCP embeddings planned)"]
         h4["Loop in a hosted worker<br/>(future)"]
     end
     subgraph mixed["In between"]
@@ -174,5 +194,5 @@ flowchart LR
     local --- mixed --- hosted
 ```
 
-Every feature on either side is optional. Selecting an adapter in configuration is the only thing that changes between
-profiles.
+Every feature on either side is optional. Both sides run the same application services, with adapters chosen in
+configuration; a hosted deployment is `ralph serve` over its own database.

@@ -6,8 +6,9 @@ placeholder: true
 
 # Hosted MCP
 
-Serving a project's plan to agents over HTTP from a [hosted server](../operating/hosted-server.md) is planned and not
-available yet. ralph's MCP server currently runs on your own machine, started by Claude Code.
+A [hosted server](../operating/hosted-server.md) serves projects over an HTTP API. Serving a project's plan to agents
+over MCP from it is planned and not available yet: ralph's MCP server currently runs on your own machine, started by
+Claude Code.
 
 This page will cover:
 

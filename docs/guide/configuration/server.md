@@ -5,7 +5,8 @@ order: 9
 
 # Server
 
-The settings of [`ralph serve`](../reference/cli/serve.md), which serves the HTTP API.
+The settings of [`ralph serve`](../reference/cli/serve.md), which serves the HTTP API. To run one, see
+[Hosted server](../operating/hosted-server.md).
 
 One server holds any number of projects, and the settings that shape a project's plan, such as `loop.stall_threshold`,
 `search.limit`, `embeddings`, `task_manager` and [`issue_tracker`](issue-tracker.md), apply to every one of them.
