@@ -20,11 +20,11 @@ func (s *Service) refuseInLoop(what string) error {
 	case s.loopScope == nil:
 		return nil
 	case s.loopScope.OneOff:
-		return fmt.Errorf("%w: it cannot create %s; this loop runs a one-off task, so mark that task BLOCKED if it cannot be finished without the work, else record the work with task_add_note",
+		return fmt.Errorf("%w: it cannot create %s; this loop runs a one-off task, so fix required work that fits now, mark that task BLOCKED if it cannot be finished without the rest, and record anything else as a SUGGESTION note with task_add_note",
 			ErrOutsideLoop, what)
 	}
 	m := domain.FormatID(domain.KindMilestone, s.loopScope.MilestoneID)
-	return fmt.Errorf("%w: it cannot create %s; add the work to %s with task_create, or mark the current task BLOCKED if it cannot be finished without it",
+	return fmt.Errorf("%w: it cannot create %s; fix required work that fits now, add required work that does not to %s with task_create, mark the current task BLOCKED if it cannot be finished without it, and record anything else as a SUGGESTION note with task_add_note",
 		ErrOutsideLoop, what, m)
 }
 

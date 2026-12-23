@@ -2616,7 +2616,7 @@ components:
       additionalProperties: {type: integer}
     NoteKind:
       type: string
-      enum: [NOTE, KICKBACK, ITERATION]
+      enum: [NOTE, KICKBACK, ITERATION, SUGGESTION]
     DocumentKind:
       type: string
       enum: [brief, architecture, design, decision, reference, note]

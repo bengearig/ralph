@@ -116,7 +116,7 @@ ralph task note <id> <text> [flags]
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
-| `--kind` |  | string | `NOTE` | NOTE, KICKBACK, or ITERATION |
+| `--kind` |  | string | `NOTE` | NOTE, KICKBACK, ITERATION, or SUGGESTION |
 
 ## ralph task quick
 

@@ -45,6 +45,11 @@ PROPOSED tasks, the iteration limit, an unmerged dependency or a stale base),
 IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts
 to %s/runs/.
 
+Sessions record optional or unrequired work as SUGGESTION notes rather than
+creating tasks for it. Each is reported as it appears, and the run ends by
+listing those it made, for any stop reason; with --json they are in the
+suggestions field. Nothing is created from them.
+
 The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
@@ -198,6 +203,11 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 		if _, err := fmt.Fprintf(a.rt.Out, "%s: %s after %d iteration(s); %d done, %d commit(s), %d blocked, %d proposed, %s\n",
 			out.Milestone, out.StopReason, out.Iterations, len(out.Done), len(out.Commits),
 			len(out.Blocked), len(out.Proposed), loop.FormatCost(out.CostUSD)); err != nil {
+			return out, errors.Join(runErr, err)
+		}
+	}
+	if !a.json && !opts.inChain {
+		if err := loop.WriteSuggestions(a.rt.Out, out.Suggestions); err != nil {
 			return out, errors.Join(runErr, err)
 		}
 	}

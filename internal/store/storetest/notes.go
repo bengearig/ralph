@@ -28,7 +28,7 @@ var noteCases = []Case{
 		Run: func(t *testing.T, st store.Store) {
 			_, _, m := firstMilestone(t, st)
 			task := newTask(t, st, m.ID, 1)
-			for _, kind := range []domain.NoteKind{domain.NoteGeneral, domain.NoteKickback, domain.NoteIteration} {
+			for _, kind := range domain.NoteKinds() {
 				n := noteValue(task.ID)
 				n.Kind = kind
 				noErr(t, "AddTaskNote", st.AddTaskNote(t.Context(), &n))

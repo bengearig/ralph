@@ -29,9 +29,11 @@ type chainDocument struct {
 	Initiative       string      `json:"initiative"`
 	InitiativeBranch string      `json:"initiative_branch"`
 	Steps            []chainTurn `json:"steps"`
-	Result           string      `json:"result"`
-	Reason           string      `json:"reason,omitempty"`
-	Fix              string      `json:"fix,omitempty"`
+	// Suggestions gathers those of every step's run.
+	Suggestions []loop.Suggestion `json:"suggestions"`
+	Result      string            `json:"result"`
+	Reason      string            `json:"reason,omitempty"`
+	Fix         string            `json:"fix,omitempty"`
 }
 
 type chainTurn struct {
@@ -45,9 +47,10 @@ type chainTurn struct {
 // complete or something stops it.
 func (a *app) loopChain(ctx context.Context, id int64, opts loopOptions) error {
 	doc := chainDocument{
-		Initiative: domain.FormatID(domain.KindInitiative, id),
-		Steps:      []chainTurn{},
-		Result:     chainComplete,
+		Initiative:  domain.FormatID(domain.KindInitiative, id),
+		Steps:       []chainTurn{},
+		Suggestions: []loop.Suggestion{},
+		Result:      chainComplete,
 	}
 	err := a.runChain(ctx, id, opts, &doc)
 	if err != nil && ctx.Err() != nil && !errors.Is(err, errs.ErrInterrupted) {
@@ -66,10 +69,19 @@ func (a *app) loopChain(ctx context.Context, id int64, opts loopOptions) error {
 			doc.Reason = strings.TrimPrefix(err.Error(), errs.ErrNeedsHuman.Error()+": ")
 		}
 	}
-	if a.json {
-		if werr := writeJSON(a.rt.Out, doc); werr != nil {
-			return errors.Join(err, werr)
+	for _, turn := range doc.Steps {
+		if turn.Outcome != nil {
+			doc.Suggestions = append(doc.Suggestions, turn.Outcome.Suggestions...)
 		}
+	}
+	var werr error
+	if a.json {
+		werr = writeJSON(a.rt.Out, doc)
+	} else {
+		werr = loop.WriteSuggestions(a.rt.Out, doc.Suggestions)
+	}
+	if werr != nil {
+		return errors.Join(err, werr)
 	}
 	return err
 }

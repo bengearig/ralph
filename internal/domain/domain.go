@@ -4,6 +4,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -171,20 +172,25 @@ type NoteKind string
 
 // The kinds of task note.
 const (
-	NoteGeneral   NoteKind = "NOTE"
-	NoteKickback  NoteKind = "KICKBACK"
-	NoteIteration NoteKind = "ITERATION"
+	NoteGeneral    NoteKind = "NOTE"
+	NoteKickback   NoteKind = "KICKBACK"
+	NoteIteration  NoteKind = "ITERATION"
+	NoteSuggestion NoteKind = "SUGGESTION"
 )
+
+// NoteKinds returns the kinds of task note.
+func NoteKinds() []NoteKind {
+	return []NoteKind{NoteGeneral, NoteKickback, NoteIteration, NoteSuggestion}
+}
 
 // ParseNoteKind parses a note kind, ignoring case and surrounding spaces.
 func ParseNoteKind(s string) (NoteKind, error) {
 	k := NoteKind(strings.ToUpper(strings.TrimSpace(s)))
-	switch k {
-	case NoteGeneral, NoteKickback, NoteIteration:
+	if slices.Contains(NoteKinds(), k) {
 		return k, nil
 	}
-	return "", fmt.Errorf("%w: unknown note kind %q (want %s, %s or %s)",
-		ErrInvalid, s, NoteGeneral, NoteKickback, NoteIteration)
+	return "", fmt.Errorf("%w: unknown note kind %q (want %s, %s, %s or %s)",
+		ErrInvalid, s, NoteGeneral, NoteKickback, NoteIteration, NoteSuggestion)
 }
 
 // TaskNote is a note recorded against a task.

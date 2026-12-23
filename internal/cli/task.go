@@ -375,7 +375,7 @@ func (b *builder) taskNoteCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", string(domain.NoteGeneral),
-		fmt.Sprintf("%s, %s, or %s", domain.NoteGeneral, domain.NoteKickback, domain.NoteIteration))
+		fmt.Sprintf("%s, %s, %s, or %s", domain.NoteGeneral, domain.NoteKickback, domain.NoteIteration, domain.NoteSuggestion))
 	return cmd
 }
 

@@ -123,7 +123,8 @@ ralph loop --milestone M-2
 | What happens | Where to go |
 |---|---|
 | A run ends with a task `BLOCKED` or `PROPOSED` | `ralph task show <task ID>` says why. See [change a plan](change-a-plan.md#a-task-comes-back). |
-| The agent added a `PROPOSED` task for something it noticed | The milestone is not `DONE` until you articulate it and run the loop again, or cancel it. |
+| The run lists suggestions | Nothing was created from them. Decide which to act on; see [suggestions](../systems/loop.md#suggestions). |
+| The agent added a `PROPOSED` task the milestone requires | The milestone is not `DONE` until you articulate it and run the loop again, or cancel it. |
 | The loop refuses to start | [Before the first session](../systems/loop.md#before-the-first-session) lists what it checks. |
 | You want one pull request for the whole feature | Use an [initiative branch](../concepts.md#initiative-branches): `ralph loop --initiative I-1 --merge`. |
 | The requirements change | [Change a plan](change-a-plan.md). |

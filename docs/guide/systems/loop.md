@@ -51,7 +51,8 @@ The `.ralph` directory is never counted as a change, and never committed or stas
 ```mermaid
 flowchart TD
     pick["Take the next task and mark it IN_PROGRESS"] --> session["Fresh Claude Code session"]
-    session --> status{"Status afterwards?"}
+    session --> suggest["Report any new suggestions"]
+    suggest --> status{"Status afterwards?"}
     status -- DONE --> commit["ralph commits the changes"]
     status -- "TODO, or still IN_PROGRESS" --> retry["A failure: TODO, or BLOCKED at the stall threshold"]
     status -- "BLOCKED or PROPOSED" --> keep["Left as the agent set it"]
@@ -77,14 +78,44 @@ cause, commit the changes on the milestone's branch yourself, then
 When the run ends, ralph switches back to the branch you started on. If there are uncommitted changes, it leaves you
 where they are and says so.
 
+## Work a session finds
+
+A session often notices more than its task asks for. Its prompt tells it to take the first of these that fits:
+
+| What it found | What the session does |
+|---|---|
+| A requirement or a real bug that needs no discussion or approval, and fits in this iteration | Fixes and verifies it, and says so in a note on its task. |
+| Work the milestone requires that needs no discussion, but does not fit | Adds a `PROPOSED` task to the milestone, and blocks its task if it cannot finish without the work. For a [one-off task](planning.md#one-off-tasks), it blocks the task instead. |
+| Something that needs discussion or approval, without which its task cannot be finished | Blocks its task, saying what has to be decided. |
+| Anything else: ideas, improvements, optional work, a large bug the milestone does not require, a decision that blocks nothing | Adds a `SUGGESTION` note to its task, saying what, where and why. |
+
+A `PROPOSED` task added this way keeps the milestone from being `DONE`. The run then ends needing you:
+[articulate](planning.md#make-a-plan) the task, or cancel it.
+
+With your own [`loop.prompt_template`](../configuration/loop-and-agent.md#loop), these are the sessions' rules only if
+your template states them.
+
+### Suggestions
+
+The loop reports each new suggestion as soon as its session ends, on a line starting with `◇`. When the run ends, however
+it ends, it lists the suggestions made during that run with their task IDs. With `--initiative --merge` there is one list
+for all the milestones it ran. With `--json`, the `suggestions` field holds them instead.
+
+Nothing is created from a suggestion. Go through the list and decide what, if anything, becomes work. The `CLAUDE.md`
+section that [`ralph init`](../integrations/claude-code.md#set-up-a-project) writes tells an agent that runs or checks a
+loop for you to bring these to you, with the reasons of any blocked tasks. Run `ralph init` again to get that in a project
+set up earlier. A later run does not repeat a suggestion; `ralph task show <task ID>` still shows it.
+
+If the loop cannot read a task's notes, it warns and carries on.
+
 ## What a session may create
 
-Work that a session discovers stays with what you asked it to run:
+ralph limits what a session creates, whatever its prompt says:
 
-| Run | The agent may |
+| Run | The agent may add |
 |---|---|
-| A milestone | Add a `PROPOSED` task to that milestone, or block its task when it cannot finish without the work. |
-| A [one-off task](planning.md#one-off-tasks) | Block the task when it cannot finish without the work, or else add a note to it. |
+| A milestone | Tasks in that milestone, and notes. |
+| A [one-off task](planning.md#one-off-tasks) | Notes. |
 
 ralph enforces this for its MCP tools and its commands alike. In a session it refuses to create initiatives,
 milestones and one-off tasks, to [convert a one-off](planning.md#convert-a-one-off), to receive an issue, and to create
@@ -93,9 +124,6 @@ or import a task anywhere but the milestone being run. Documents, notes, task ed
 The loop marks each session with the `RALPH_LOOP_SESSION` environment variable, which limits only the database the loop
 is running on. So a session can still try ralph out in a temporary repository, and your own shell and Claude Code
 sessions are not limited.
-
-A `PROPOSED` task added this way keeps the milestone from being `DONE`. The run then ends needing you:
-[articulate](planning.md#make-a-plan) the task, or cancel it.
 
 ## Stalls and blocked tasks
 

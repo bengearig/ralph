@@ -426,6 +426,7 @@ func TestTaskNotes(t *testing.T) {
 	for _, body := range []string{
 		`{"body":" first "}`, `{"body":"second","kind":null}`,
 		`{"body":"third","kind":"iteration"}`, `{"body":"fourth","kind":"KICKBACK"}`, `{"body":"fifth","kind":"NOTE"}`,
+		`{"body":"sixth","kind":"SUGGESTION"}`,
 	} {
 		w := f.do(http.MethodPost, target, body)
 		got = decoded[service.TaskView](t, w, http.StatusCreated)
@@ -437,7 +438,7 @@ func TestTaskNotes(t *testing.T) {
 	for _, n := range got.Notes {
 		notes = append(notes, n.Kind+" "+n.Body)
 	}
-	want := []string{"NOTE first", "NOTE second", "ITERATION third", "KICKBACK fourth", "NOTE fifth"}
+	want := []string{"NOTE first", "NOTE second", "ITERATION third", "KICKBACK fourth", "NOTE fifth", "SUGGESTION sixth"}
 	if !slices.Equal(notes, want) {
 		t.Errorf("notes = %v, want %v", notes, want)
 	}

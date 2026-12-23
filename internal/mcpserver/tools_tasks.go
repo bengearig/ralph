@@ -138,7 +138,7 @@ func (t *tools) taskSetStatus(ctx context.Context, _ *mcp.CallToolRequest, in ta
 type taskAddNoteIn struct {
 	ID   string `json:"id" jsonschema:"task ID, for example T-1"`
 	Body string `json:"body" jsonschema:"the note"`
-	Kind string `json:"kind,omitempty" jsonschema:"NOTE (default), ITERATION, or KICKBACK"`
+	Kind string `json:"kind,omitempty" jsonschema:"NOTE (default), ITERATION, KICKBACK, or SUGGESTION"`
 }
 
 func (t *tools) taskAddNote(ctx context.Context, _ *mcp.CallToolRequest, in taskAddNoteIn) (*mcp.CallToolResult, service.TaskView, error) {
@@ -223,7 +223,7 @@ func (t *tools) registerTasks(s *mcp.Server) {
 		Description: "Move a task to a new status. TODO requires a description and acceptance criteria; BLOCKED requires a reason. " +
 			"A failed iteration (IN_PROGRESS to TODO) counts toward the stall threshold, after which the task is BLOCKED automatically."}, t.taskSetStatus)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_add_note", Annotations: write("Add task note"),
-		Description: "Append a note to a task. Use ITERATION notes to leave context for the next loop iteration, KICKBACK to explain a return to articulation."}, t.taskAddNote)
+		Description: "Append a note to a task. Use ITERATION notes to leave context for the next loop iteration, KICKBACK to explain a return to articulation, SUGGESTION for optional or unrequired work to put to a person."}, t.taskAddNote)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_next", Annotations: readOnly("Next task"),
 		Description: "Get the task the loop should work on next in a milestone: an interrupted IN_PROGRESS task, else the first TODO. The task is null, with a message, when nothing is loopable."}, t.taskNext)
 	mcp.AddTool(s, &mcp.Tool{Name: "task_delete", Annotations: destructive("Delete task"),
