@@ -89,7 +89,7 @@ func seedTenant(t *testing.T, st *sqlite.Store, ix *search.Index, marker string)
 	events, err := st.ListEvents(ctx, p.ID, event.Filter{Limit: 1})
 	mustCreate(t, err)
 	for _, name := range []string{"shared", "only-" + marker} {
-		_, err = svc.AddWebhook(ctx, AddWebhookInput{Name: name, URL: "https://example.com/" + marker, SecretEnv: "SECRET"})
+		_, err = svc.AddWebhook(ctx, AddWebhookInput{Name: name, URL: "https://" + marker + ".example.com", SecretEnv: "SECRET"})
 		mustCreate(t, err)
 		w, err := svc.WebhookByName(ctx, name)
 		mustCreate(t, err)

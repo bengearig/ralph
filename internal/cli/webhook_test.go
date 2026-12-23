@@ -38,7 +38,7 @@ func TestWebhookAddAndList(t *testing.T) {
 		}
 	}
 	row := strings.Fields(out)
-	if !strings.Contains(out, "alerts") || !strings.Contains(strings.Join(row, " "), "https://example.com/hook all yes ALERT_SECRET") {
+	if !strings.Contains(out, "alerts") || !strings.Contains(strings.Join(row, " "), "https://example.com/*** all yes ALERT_SECRET") {
 		t.Errorf("list row wrong:\n%s", out)
 	}
 
@@ -62,6 +62,26 @@ func TestWebhookAddAndList(t *testing.T) {
 	e.mustJSON(&v, "webhook", "disable", "set")
 	if v.Active || len(v.Events) != 2 {
 		t.Errorf("disabled = %+v", v)
+	}
+}
+
+func TestWebhookURLsAreMasked(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	const url, masked = "https://example.com:8443/services/k3y-9f", "https://example.com:8443/***"
+	run := func(args ...string) {
+		t.Helper()
+		out := e.mustRun(args...)
+		if !strings.Contains(out, masked) || strings.Contains(out+e.errOut.String(), "k3y-9f") {
+			t.Errorf("%v output:\n%s%s", args, out, e.errOut.String())
+		}
+	}
+	for _, format := range [][]string{nil, {"--json"}} {
+		run(append([]string{"webhook", "add", "alerts", url, "--secret-env", "S"}, format...)...)
+		for _, args := range [][]string{{"list"}, {"disable", "alerts"}, {"enable", "alerts"}} {
+			run(append(append([]string{"webhook"}, args...), format...)...)
+		}
+		e.mustRun("webhook", "remove", "alerts", "--yes")
 	}
 }
 

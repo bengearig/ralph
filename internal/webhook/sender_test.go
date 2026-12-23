@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -254,6 +255,94 @@ func TestSendRedactsAnEchoedSecret(t *testing.T) {
 	t.Cleanup(srv.Close)
 	res := send(testSender(), srv.URL)
 	if res.Err == nil || !strings.Contains(res.Err.Error(), "[redacted]") || strings.Contains(res.Err.Error(), "s3c") {
+		t.Errorf("error = %v", res.Err)
+	}
+}
+
+func TestSendRedactsAnEchoedURL(t *testing.T) {
+	t.Parallel()
+	const path, decoded = "/services/T0%20x/k3y-9f", "/services/T0 x/k3y-9f"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		user, password, _ := r.BasicAuth()
+		_, _ = io.WriteString(w, strings.Join([]string{
+			"no route", r.RequestURI, r.URL.EscapedPath(), r.URL.Path, r.URL.RawQuery, r.URL.Query().Get("token"),
+			r.Header.Get("Authorization"), user, password,
+		}, " | "))
+	}))
+	t.Cleanup(srv.Close)
+
+	for name, c := range map[string]struct {
+		userInfo, query string
+		hidden          []string
+	}{
+		"password":      {"bob:pw-77@", "?token=q%2Bv", []string{"pw-77", "token=q"}},
+		"token as user": {"tok-55@", "", []string{"tok-55"}},
+	} {
+		res := send(testSender(), strings.Replace(srv.URL, "http://", "http://"+c.userInfo, 1)+path+c.query)
+		if res.Err == nil || res.Status != 404 {
+			t.Fatalf("%s: Send = %+v", name, res)
+		}
+		msg := res.Err.Error()
+		if !strings.Contains(msg, "no route | [redacted]") {
+			t.Errorf("%s: Err = %q", name, msg)
+		}
+		basic := base64.StdEncoding.EncodeToString([]byte(strings.TrimSuffix(c.userInfo, "@")))
+		if c.userInfo == "tok-55@" {
+			basic = base64.StdEncoding.EncodeToString([]byte("tok-55:"))
+		}
+		for _, h := range append(c.hidden, path, decoded, "k3y-9f", basic) {
+			if strings.Contains(msg, h) {
+				t.Errorf("%s: Err repeats %q: %q", name, h, msg)
+			}
+		}
+	}
+}
+
+func TestSendKeepsABareSlashInTheError(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, "see /docs")
+	}))
+	t.Cleanup(srv.Close)
+	for _, suffix := range []string{"", "/"} {
+		if res := send(testSender(), srv.URL+suffix); res.Err == nil || res.Err.Error() != "webhook alerts: HTTP 404: see /docs" {
+			t.Errorf("%q: error = %v", suffix, res.Err)
+		}
+	}
+}
+
+// Redacting shrinks the body, which would bring a part cut off by the read
+// limit within the error.
+func TestSendDropsAPartCutOffByTheReadLimit(t *testing.T) {
+	t.Parallel()
+	const path = "/services/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, strings.Repeat(r.URL.Path, 3))
+	}))
+	t.Cleanup(srv.Close)
+	s := testSender()
+	s.MaxResponse = int64(2*len(path) + 30)
+
+	res := send(s, srv.URL+path)
+	if res.Err == nil || res.Err.Error() != "webhook alerts: HTTP 404: [redacted][redacted]" {
+		t.Errorf("error = %v", res.Err)
+	}
+}
+
+func TestSendRedactsATransportError(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// net/http quotes a Location it cannot parse.
+		w.Header().Set("Location", "http://[bad"+r.URL.Path)
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	res := send(testSender(), srv.URL+"/services/k3y-9f")
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "[redacted]") || strings.Contains(res.Err.Error(), "k3y") {
 		t.Errorf("error = %v", res.Err)
 	}
 }

@@ -251,6 +251,41 @@ func TestManageWebhooks(t *testing.T) {
 	}
 }
 
+func TestWebhookURLsAreMasked(t *testing.T) {
+	t.Parallel()
+	f := newHookFixture(t)
+	masked := f.receiver.url + "/***"
+	check := func(step, got string) {
+		t.Helper()
+		if got != masked {
+			t.Errorf("%s shows %q, want %q", step, got, masked)
+		}
+	}
+	check("add", f.add("hook", f.receiver.url+"/services/k3y-9f", "HOOK_SECRET").URL)
+	check("list", f.hooks("").Items[0].URL)
+	for _, action := range []string{"deactivate", "activate"} {
+		w := f.asRoot(http.MethodPost, webhooksPath+"/hook/"+action, "")
+		check(action, decoded[service.WebhookView](t, w, http.StatusOK).URL)
+	}
+	f.receiver.answer(http.StatusNotFound, "no route /services/k3y-9f")
+	if got := f.ping("hook"); got.Error != "webhook hook: HTTP 404: no route [redacted]" {
+		t.Errorf("test = %+v", got)
+	}
+
+	for _, url := range []string{
+		"https://k3y-9f@example.com", "https://example.com/?k=k3y-9f", "https://example.com/#k3y-9f",
+	} {
+		body := asJSON(t, map[string]any{"name": "next", "url": url, "secret_env": "S"})
+		wantError(t, f.asRoot(http.MethodPost, webhooksPath, body), http.StatusBadRequest, codeInvalid)
+	}
+	if got := webhookKeys(f.hooks("").Items); !slices.Equal(got, []string{"hook"}) {
+		t.Errorf("refused adds left %v", got)
+	}
+	if strings.Contains(f.responses.String(), "k3y-9f") || strings.Contains(f.log.String(), "k3y-9f") {
+		t.Errorf("the path is in a response or the log:\n%s\n%s", f.responses.String(), f.log)
+	}
+}
+
 func TestWebhookAccess(t *testing.T) {
 	t.Parallel()
 	f := newHookFixture(t)

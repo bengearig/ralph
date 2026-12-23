@@ -26,7 +26,7 @@ type AddWebhookInput struct {
 }
 
 // WebhookView is a webhook subscription as callers see it. An empty Events
-// means every event type.
+// means every event type. URL is masked, as a secret can sit in its path.
 type WebhookView struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url"`
@@ -43,12 +43,27 @@ func webhookView(w webhook.Subscription) WebhookView {
 	}
 	return WebhookView{
 		Name:      w.Name,
-		URL:       w.URL,
+		URL:       maskWebhookURL(w.URL),
 		SecretEnv: w.SecretEnv,
 		Events:    events,
 		Active:    w.Active,
 		CreatedAt: ts(w.CreatedAt),
 	}
+}
+
+// maskWebhookURL keeps the scheme and host of a stored URL, with /*** in place
+// of anything after them.
+func maskWebhookURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return "***"
+	}
+	shown := u.Scheme + "://" + u.Host
+	path := u.EscapedPath()
+	if (path != "" && path != "/") || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		shown += "/***"
+	}
+	return shown
 }
 
 func validWebhookTypes(raw []string) ([]event.Type, error) {
@@ -70,25 +85,32 @@ func validWebhookTypes(raw []string) ([]event.Type, error) {
 	return types, nil
 }
 
+// validWebhookURL never quotes raw or a parse error, which can hold a secret.
 func validWebhookURL(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return fmt.Errorf("%w: webhook URL %q must be an http or https URL with a host, such as https://example.com/hook", domain.ErrInvalid, raw)
+		return fmt.Errorf("%w: webhook URL must be an http or https URL with a host, such as https://example.com/hook", domain.ErrInvalid)
+	}
+	// url.Parse does not record an empty fragment.
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return fmt.Errorf("%w: webhook URL must not hold a user name, a password, a query or a fragment", domain.ErrInvalid)
 	}
 	return nil
 }
 
 // AddWebhook creates a subscription, active, for the project. It returns an
-// error wrapping domain.ErrInvalid for a name that is not webhook.ValidName, a
-// URL that is not http or https with a host, a secret variable name that is
-// not an identifier or an unknown event type, and one wrapping
-// store.ErrConflict for a name in use.
+// error wrapping domain.ErrInvalid for a URL that is not http or https with a
+// host or that holds user information, a query or a fragment, a name that is
+// not webhook.ValidName, a secret variable name that is not an identifier or an
+// unknown event type, and one wrapping store.ErrConflict for a name in use.
 func (s *Service) AddWebhook(ctx context.Context, in AddWebhookInput) (WebhookView, error) {
-	if !webhook.ValidName(in.Name) {
-		return WebhookView{}, fmt.Errorf("%w: webhook name %q must be lowercase letters, digits and hyphens, start with a letter or digit and be at most 63 characters", domain.ErrInvalid, in.Name)
-	}
+	// Before the name, whose error quotes it: swapped arguments put the URL there.
 	if err := validWebhookURL(in.URL); err != nil {
 		return WebhookView{}, err
+	}
+	if !webhook.ValidName(in.Name) {
+		return WebhookView{}, fmt.Errorf("%w: webhook name %q must be lowercase letters, digits and hyphens, start with a letter or digit and be at most 63 characters", domain.ErrInvalid, in.Name)
 	}
 	if !secretEnvPattern.MatchString(in.SecretEnv) {
 		return WebhookView{}, fmt.Errorf("%w: secret variable name %q must start with a letter or underscore and hold only letters, digits and underscores", domain.ErrInvalid, in.SecretEnv)

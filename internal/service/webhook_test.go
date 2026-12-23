@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +26,7 @@ func TestAddWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Name != "alerts" || v.URL != "https://example.com/hook" || v.SecretEnv != "ALERT_SECRET" || !v.Active {
+	if v.Name != "alerts" || v.URL != "https://example.com/***" || v.SecretEnv != "ALERT_SECRET" || !v.Active {
 		t.Errorf("view = %+v", v)
 	}
 	if v.Events == nil || len(v.Events) != 0 {
@@ -75,6 +77,116 @@ func TestAddWebhook(t *testing.T) {
 	}
 	if list, _ := svc.ListWebhooks(ctx); len(list) != 2 {
 		t.Errorf("list = %+v, want only the two valid adds", list)
+	}
+}
+
+func TestAddWebhookRefusesSecretsInURL(t *testing.T) {
+	t.Parallel()
+	st, a, _ := twoWorlds(t)
+	svc := newService(t, st, a.project.ID)
+	ctx := t.Context()
+
+	for label, url := range map[string]string{
+		"password":       "https://zz-user:zz-pass@e.com/h",
+		"user alone":     "https://zz-user@e.com/h",
+		"empty user":     "https://@e.com/zz-path",
+		"query":          "https://e.com/h?token=zz-query",
+		"bare ?":         "https://e.com/zz-path?",
+		"fragment":       "https://e.com/h#zz-frag",
+		"bare #":         "https://e.com/zz-path#",
+		"scheme":         "ftp://zz-user:zz-pass@e.com/h",
+		"unparsable":     "https://zz-user:zz-pass@e.com:zz-port/h",
+		"invalid escape": "https://e.com/zz-path%zz",
+	} {
+		// The second input gives the URL as the name too, as swapped arguments do.
+		for _, name := range []string{"x", url} {
+			_, err := svc.AddWebhook(ctx, AddWebhookInput{Name: name, URL: url, SecretEnv: "S"})
+			if !errors.Is(err, domain.ErrInvalid) {
+				t.Errorf("%s: error = %v, want ErrInvalid", label, err)
+			} else if strings.Contains(err.Error(), "zz") || strings.Contains(err.Error(), "//e.com") {
+				t.Errorf("%s: error repeats the URL: %v", label, err)
+			}
+		}
+	}
+	_, err := svc.AddWebhook(ctx, AddWebhookInput{Name: "x", URL: "https://e.com/?a=1", SecretEnv: "S"})
+	for _, part := range []string{"user name", "password", "query", "fragment"} {
+		if err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("error = %v, want it to name %q", err, part)
+		}
+	}
+	if list, _ := svc.ListWebhooks(ctx); len(list) != 0 {
+		t.Errorf("refused adds stored %+v", list)
+	}
+
+	if _, err := svc.AddWebhook(ctx, AddWebhookInput{Name: "x", URL: "https://e.com/services/a@b", SecretEnv: "S"}); err != nil {
+		t.Errorf("a URL with a path: %v", err)
+	}
+	if w, err := svc.WebhookByName(ctx, "x"); err != nil || w.URL != "https://e.com/services/a@b" {
+		t.Errorf("stored %q, %v, want the URL as given", w.URL, err)
+	}
+}
+
+func TestWebhookViewMasksTheURL(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]string{
+		"https://e.com":                        "https://e.com",
+		"https://e.com/":                       "https://e.com",
+		"http://localhost:8080":                "http://localhost:8080",
+		"http://localhost:8080/x":              "http://localhost:8080/***",
+		"http://[::1]:9/x":                     "http://[::1]:9/***",
+		"https://e.com//":                      "https://e.com/***",
+		"https://e.com/%2F":                    "https://e.com/***",
+		"https://e.com?token=t":                "https://e.com/***",
+		"https://e.com/?":                      "https://e.com/***",
+		"https://e.com#f":                      "https://e.com/***",
+		"https://e.com/#":                      "https://e.com/***",
+		"https://user:password@e.com":          "https://e.com",
+		"https://user:password@e.com:8443/h?t": "https://e.com:8443/***",
+		"":                                     "***",
+		"e.com/secret":                         "***",
+		"mailto:user@e.com":                    "***",
+		"https:///secret":                      "***",
+		"https://:80/secret":                   "***",
+		"https://user:pass@e.com:bad/secret":   "***",
+	} {
+		if got := webhookView(webhook.Subscription{URL: raw}).URL; got != want {
+			t.Errorf("view of %q = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestStoredURLSecretsAreMaskedAndStillSent(t *testing.T) {
+	t.Parallel()
+	st, a, _ := twoWorlds(t)
+	svc := newService(t, st, a.project.ID)
+	ctx := t.Context()
+	var user, password, uri string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, _ = r.BasicAuth()
+		uri = r.RequestURI
+	}))
+	t.Cleanup(srv.Close)
+
+	raw := strings.Replace(srv.URL, "http://", "http://user:password@", 1) + "/hook?token=abc"
+	mustCreate(t, st.CreateWebhook(ctx, &webhook.Subscription{
+		ProjectID: a.project.ID, Name: "old", URL: raw, SecretEnv: "S", Active: true,
+	}))
+	want := srv.URL + "/***"
+	list, err := svc.ListWebhooks(ctx)
+	if err != nil || len(list) != 1 || list[0].URL != want {
+		t.Fatalf("list = %+v, %v, want %q", list, err, want)
+	}
+	for _, active := range []bool{false, true} {
+		if v, err := svc.SetWebhookActive(ctx, "old", active); err != nil || v.URL != want {
+			t.Errorf("set active %v = %+v, %v", active, v, err)
+		}
+	}
+	res, err := svc.PingWebhook(ctx, "old", webhook.NewSender(), func(string) (string, bool) { return "s", true })
+	if err != nil || res.Err != nil {
+		t.Fatalf("ping = %+v, %v", res, err)
+	}
+	if user != "user" || password != "password" || uri != "/hook?token=abc" {
+		t.Errorf("sent %q %q %q", user, password, uri)
 	}
 }
 
