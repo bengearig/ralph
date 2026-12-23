@@ -318,6 +318,10 @@ erDiagram
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
 
+### Deleting a project
+
+Only an archived project can be deleted. Every row that belongs to it goes in one transaction, its grants included; principals, keys and STORE_META stay. CARD rows, which carry no foreign key, go too, those of resources deleted earlier included. No event is recorded, so pending deliveries are discarded and the cards at the task manager are left as they are.
+
 ### One-off tasks
 
 The implicit marker is stored on the initiative only; a milestone is implicit because its initiative is. A one-off task is an ordinary task in the hidden milestone of an implicit initiative, and its source link stays on that initiative. Lists skip implicit initiatives and show their tasks apart. Converting a one-off task into a regular initiative clears the marker.

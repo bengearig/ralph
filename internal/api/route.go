@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/bengearig/ralph/internal/domain"
 )
 
 type arity int
@@ -88,6 +90,18 @@ func queryParseError(raw string, err error) error {
 		}
 	}
 	return fmt.Errorf("invalid query string: %w", err)
+}
+
+// boolParam reads a query parameter that is true or false, false when absent.
+func boolParam(r *http.Request, name string) (bool, error) {
+	query := r.URL.Query()
+	switch {
+	case !query.Has(name), query.Get(name) == "false":
+		return false, nil
+	case query.Get(name) == "true":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %s must be true or false", domain.ErrInvalid, name)
 }
 
 // checkNoBody reads no more of the body than it takes to tell that there is one.

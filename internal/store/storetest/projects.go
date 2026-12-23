@@ -262,3 +262,80 @@ var projectCases = []Case{
 		},
 	},
 }
+
+var projectDeleteCases = []Case{
+	{
+		Name:   "delete-removes-the-project-and-what-is-in-it",
+		Covers: []string{"DeleteProject"},
+		Run: func(t *testing.T, st store.Store) {
+			fill := func(p domain.Project) (domain.Repository, domain.Task, domain.TaskNote, domain.Document) {
+				r := newRepository(t, st, p.ID)
+				m := newMilestone(t, st, newInitiative(t, st, p.ID).ID, 1)
+				task := newTask(t, st, m.ID, 1)
+				return r, task, newNote(t, st, task.ID), newDocument(t, st, p.ID, nil)
+			}
+			gone, kept := newProject(t, st), newProject(t, st)
+			r, task, note, doc := fill(gone)
+			keptRepo, keptTask, keptNote, keptDoc := fill(kept)
+
+			got, err := st.DeleteProject(t.Context(), gone.ID)
+			noErr(t, "DeleteProject", err)
+			want := store.ProjectContents{
+				Repositories: 1, Initiatives: 1, Milestones: 1, Tasks: 1, Notes: 1, Documents: 1,
+			}
+			if got != want {
+				t.Fatalf("removed %+v, want %+v", got, want)
+			}
+
+			_, err = st.GetProject(t.Context(), gone.ID)
+			wantErr(t, "GetProject", err, store.ErrNotFound)
+			_, err = st.GetRepository(t.Context(), r.ID)
+			wantErr(t, "GetRepository", err, store.ErrNotFound)
+			_, err = st.GetTask(t.Context(), task.ID)
+			wantErr(t, "GetTask", err, store.ErrNotFound)
+			_, err = st.GetTaskNote(t.Context(), note.ID)
+			wantErr(t, "GetTaskNote", err, store.ErrNotFound)
+			_, err = st.GetDocument(t.Context(), doc.ID)
+			wantErr(t, "GetDocument", err, store.ErrNotFound)
+
+			_, err = st.GetRepository(t.Context(), keptRepo.ID)
+			noErr(t, "kept repository", err)
+			_, err = st.GetTask(t.Context(), keptTask.ID)
+			noErr(t, "kept task", err)
+			_, err = st.GetTaskNote(t.Context(), keptNote.ID)
+			noErr(t, "kept note", err)
+			_, err = st.GetDocument(t.Context(), keptDoc.ID)
+			noErr(t, "kept document", err)
+
+			again := projectValue()
+			again.Slug = gone.Slug
+			noErr(t, "reusing the slug", st.CreateProject(t.Context(), &again))
+		},
+	},
+	{
+		Name:   "delete-rolls-back-with-its-transaction",
+		Covers: []string{"DeleteProject", "InTx"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			task := newTask(t, st, newMilestone(t, st, newInitiative(t, st, p.ID).ID, 1).ID, 1)
+			err := st.InTx(t.Context(), func(tx store.Store) error {
+				_, err := tx.DeleteProject(t.Context(), p.ID)
+				noErr(t, "DeleteProject", err)
+				return errSentinel
+			})
+			wantErr(t, "InTx", err, errSentinel)
+			_, err = st.GetProject(t.Context(), p.ID)
+			noErr(t, "GetProject", err)
+			_, err = st.GetTask(t.Context(), task.ID)
+			noErr(t, "GetTask", err)
+		},
+	},
+	{
+		Name:   "delete-missing-gives-not-found",
+		Covers: []string{"DeleteProject"},
+		Run: func(t *testing.T, st store.Store) {
+			_, err := st.DeleteProject(t.Context(), 987654)
+			wantErr(t, "DeleteProject", err, store.ErrNotFound)
+		},
+	},
+}

@@ -648,3 +648,44 @@ func TestNewRefusesBadOptions(t *testing.T) {
 		t.Fatalf("New with good options: %v", err)
 	}
 }
+
+func TestPassOnADeletedProjectFailsAsNotFound(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	h := &fakeHandler{name: "fake"}
+	p := w.processor(t, h)
+	once(t, p, PassOptions{})
+	w.append(t, event.TaskCreated)
+	h.fn = func(ctx context.Context, _ event.Event) error {
+		_, err := w.st.DeleteProject(ctx, w.project)
+		return err
+	}
+	// The delivery in hand, then a later pass of the same processor.
+	for range 2 {
+		if _, err := p.Once(t.Context(), PassOptions{}); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("Once = %v, want ErrNotFound", err)
+		}
+	}
+	if seen := h.Seen(); len(seen) != 1 {
+		t.Errorf("handled %v, want the one delivery", seen)
+	}
+}
+
+type deletingIndexer struct{ project int64 }
+
+func (d deletingIndexer) EmbedOwner(ctx context.Context, st store.Store, _ store.Owner) (int, error) {
+	_, err := st.DeleteProject(ctx, d.project)
+	return 0, err
+}
+
+func TestIndexingADeletedProjectFailsAsNotFound(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	if err := w.st.EnqueueIndex(t.Context(), w.project, store.Owner{Kind: domain.KindTask, ID: 1}, t0); err != nil {
+		t.Fatal(err)
+	}
+	p := w.processorWith(t, Options{Indexer: deletingIndexer{w.project}})
+	if _, err := p.Once(t.Context(), PassOptions{}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Once = %v, want ErrNotFound", err)
+	}
+}

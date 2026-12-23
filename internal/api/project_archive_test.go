@@ -67,6 +67,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"PATCH /v1/projects/{slug}":             {alpha, `{"name":"Renamed"}`, refused},
 		"POST /v1/projects/{slug}/archive":      {alpha + "/archive", "", http.StatusOK},
 		"POST /v1/projects/{slug}/unarchive":    {alpha + "/unarchive", "", http.StatusOK},
+		"DELETE /v1/projects/{slug}":            {alpha + "?confirm=alpha", "", http.StatusOK},
 		"GET /v1/projects/{slug}/probe":         {alpha + "/probe", "", http.StatusNoContent},
 		"POST /v1/projects/{slug}/probe":        {alpha + "/probe", "", refused},
 		"POST /v1/projects/{slug}/probe-admin":  {alpha + "/probe-admin", "", refused},

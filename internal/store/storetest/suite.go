@@ -52,6 +52,7 @@ var registry = []group{
 	{"indexinbox", indexInboxCases},
 	{"imports", importCases},
 	{"meta", metaCases},
+	{"project delete", projectDeleteCases},
 	{"transactions", transactionCases},
 }
 

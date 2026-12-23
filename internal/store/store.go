@@ -157,6 +157,13 @@ type KeywordHit struct {
 	Score float64
 }
 
+// ProjectContents counts what DeleteProject removed, by resource. Initiatives
+// and Milestones leave out the implicit ones, which only hold a one-off task.
+type ProjectContents struct {
+	Repositories, Initiatives, Milestones, Tasks, Notes, Documents int
+	Imports, Sources, Cards, Events, Webhooks, Grants              int
+}
+
 // Store is the persistence port. Unless stated otherwise: a create validates
 // the entity first (a failure wraps domain.ErrInvalid and writes nothing), sets
 // ID, CreatedAt and UpdatedAt from the store clock in UTC, fills an empty
@@ -183,6 +190,12 @@ type Store interface {
 	// SetProjectArchived sets the archive time; a zero time clears it.
 	// UpdatedAt is unchanged. A create always stores an active project.
 	SetProjectArchived(ctx context.Context, id int64, at time.Time) error
+	// DeleteProject removes, in one transaction, the project and every row that
+	// belongs to it, directly or through another row, its grants included.
+	// Principals and keys stay. It records no event. Card records of resources
+	// deleted earlier go too. Guards belong to the caller. A missing project
+	// returns ErrNotFound.
+	DeleteProject(ctx context.Context, id int64) (ProjectContents, error)
 
 	// CreateRepository binds a repository to a project; the name is unique in
 	// the project. The first repository of a project is stored as primary

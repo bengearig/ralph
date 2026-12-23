@@ -19,6 +19,23 @@ func (s *server) projectRoutes() {
 	s.handleAdmin(http.MethodPatch, "/projects/{slug}", nil, true, s.administered(s.renameProject), acceptsIfMatch)
 	s.handleAdmin(http.MethodPost, "/projects/{slug}/archive", nil, false, s.administered(s.archiveProject))
 	s.handleAdmin(http.MethodPost, "/projects/{slug}/unarchive", nil, false, s.administered(s.unarchiveProject))
+	s.handleAdmin(http.MethodDelete, "/projects/{slug}", queryParams{"confirm": single, "dry_run": single}, false,
+		s.administered(s.deleteProject), acceptsIfMatch)
+}
+
+func (s *server) deleteProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {
+	dryRun, err := boolParam(r, "dry_run")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	v, err := a.DeleteProject(r.Context(), r.PathValue("slug"), r.URL.Query().Get("confirm"), dryRun,
+		func(current service.ProjectView) error { return checkIfMatch(r, current) })
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeJSON(w, r, http.StatusOK, v)
 }
 
 func (s *server) archiveProject(w http.ResponseWriter, r *http.Request, a *identity.Admin) {

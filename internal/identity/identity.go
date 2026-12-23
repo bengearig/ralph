@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"strings"
 	"time"
 
@@ -477,9 +478,12 @@ func (a *Admin) ListGrants(ctx context.Context, principal, slug string) ([]Grant
 	for _, p := range projects {
 		slugs[p.ID] = p.Slug
 	}
-	out := make([]Grant, len(grants))
-	for i, g := range grants {
-		out[i] = grantView(g, ps, slugs[g.ProjectID])
+	out := make([]Grant, 0, len(grants))
+	for _, g := range grants {
+		// A project deleted since the grants were read has no slug.
+		if slug, ok := slugs[g.ProjectID]; ok {
+			out = append(out, grantView(g, ps, slug))
+		}
 	}
 	return out, nil
 }
@@ -609,6 +613,66 @@ func (a *Admin) setArchived(ctx context.Context, slug string, archived bool) (se
 		a.logChange(ctx, msg, "project", view.Slug)
 	}
 	return view, nil
+}
+
+// errDryRun rolls back the transaction of a dry run.
+var errDryRun = errors.New("dry run")
+
+// DeleteProject removes an archived project and everything in it, for good.
+// confirm must repeat the slug. With dryRun it applies the same checks and
+// returns the same view, and removes nothing. A non-nil check sees the project
+// as it is, in the transaction that deletes it, and its error stops the delete.
+// It returns an error wrapping domain.ErrInvalid for a wrong confirm and
+// store.ErrConflict for an active project.
+func (a *Admin) DeleteProject(ctx context.Context, slug, confirm string, dryRun bool,
+	check func(service.ProjectView) error,
+) (service.DeleteView, error) {
+	if confirm != slug {
+		return service.DeleteView{}, fmt.Errorf("%w: confirm the delete by repeating the project's slug", domain.ErrInvalid)
+	}
+	var view service.DeleteView
+	err := a.inTx(ctx, func(tx Store) error {
+		p, current, err := readProject(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		if p.ArchivedAt.IsZero() {
+			return fmt.Errorf("only an archived project can be deleted; archive it first: %w", store.ErrConflict)
+		}
+		if check != nil {
+			if err := check(current); err != nil {
+				return err
+			}
+		}
+		c, err := tx.DeleteProject(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		view = projectDeleteView(p.ID, c)
+		if dryRun {
+			return errDryRun
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errDryRun) {
+		return service.DeleteView{}, err
+	}
+	if !dryRun {
+		a.logChange(ctx, "project deleted", "project", slug)
+	}
+	return view, nil
+}
+
+func projectDeleteView(id int64, c store.ProjectContents) service.DeleteView {
+	deleted := map[string]int{
+		"repositories": c.Repositories, "initiatives": c.Initiatives, "milestones": c.Milestones, "tasks": c.Tasks,
+		"notes": c.Notes, "documents": c.Documents, "imports": c.Imports, "sources": c.Sources, "cards": c.Cards,
+		"events": c.Events, "webhooks": c.Webhooks, "grants": c.Grants,
+	}
+	maps.DeleteFunc(deleted, func(_ string, n int) bool { return n == 0 })
+	return service.DeleteView{
+		ID: domain.FormatID(domain.KindProject, id), Kind: string(domain.KindProject), Deleted: deleted,
+	}
 }
 
 // ListProjects returns every project in creation order.

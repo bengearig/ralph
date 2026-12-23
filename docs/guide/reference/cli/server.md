@@ -50,6 +50,7 @@ Subcommands:
 - [ralph server project](#ralph-server-project): Manage the server's projects
 - [ralph server project archive](#ralph-server-project-archive): Make a project read-only
 - [ralph server project create](#ralph-server-project-create): Create a project
+- [ralph server project delete](#ralph-server-project-delete): Delete an archived project and everything in it
 - [ralph server project list](#ralph-server-project-list): List the projects
 - [ralph server project unarchive](#ralph-server-project-unarchive): Make an archived project writable again
 
@@ -273,6 +274,22 @@ Create a project with no repository. Without --slug the slug is derived from the
 |---|---|---|---|---|
 | `--db` |  | string |  | database file (overrides storage.path) |
 | `--slug` |  | string |  | slug that names the project in API paths (default: from the name) |
+
+## ralph server project delete
+
+Delete an archived project and everything in it
+
+```text
+ralph server project delete <project-slug> [flags]
+```
+
+Delete a project for good, with its plan, documents, imports, events, webhooks, card records, repository bindings and grants. Principals and keys stay, and the slug can be used again. Only an archived project can be deleted, and --confirm must repeat its slug. Deliveries still pending are discarded. --dry-run shows what would be removed and removes nothing.
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--confirm` |  | string |  | the project's slug again, to confirm (required) |
+| `--db` |  | string |  | database file (overrides storage.path) |
+| `--dry-run` |  | bool | `false` | show what would be deleted without deleting |
 
 ## ralph server project list
 

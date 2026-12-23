@@ -415,7 +415,8 @@ func (b *builder) serverProjectCommand() *cobra.Command {
 			(*identity.Admin).ArchiveProject),
 		b.serverProjectArchiveCommand("unarchive", "Make an archived project writable again",
 			"Unarchive a project, restoring it as it was. Unarchiving an active project changes nothing.",
-			(*identity.Admin).UnarchiveProject))
+			(*identity.Admin).UnarchiveProject),
+		b.serverProjectDeleteCommand())
 	return cmd
 }
 
@@ -441,6 +442,37 @@ func (b *builder) serverProjectArchiveCommand(use, short, long string,
 			})
 		},
 	}
+}
+
+func (b *builder) serverProjectDeleteCommand() *cobra.Command {
+	var confirmSlug string
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "delete <project-slug>",
+		Short: "Delete an archived project and everything in it",
+		Long: "Delete a project for good, with its plan, documents, imports, events, webhooks, card records, " +
+			"repository bindings and grants. Principals and keys stay, and the slug can be used again. Only an " +
+			"archived project can be deleted, and --confirm must repeat its slug. Deliveries still pending are " +
+			"discarded. --dry-run shows what would be removed and removes nothing.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return b.withAdmin(cmd, func(ctx context.Context, a adminRun) error {
+				v, err := a.DeleteProject(ctx, args[0], confirmSlug, dryRun, nil)
+				if err != nil {
+					return err
+				}
+				verb := "Deleted"
+				if dryRun {
+					verb = "Would delete"
+				}
+				return a.write(v, func(w io.Writer) error { return writeDeleteView(w, verb, v) })
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&confirmSlug, "confirm", "", "the project's slug again, to confirm (required)")
+	f.BoolVar(&dryRun, "dry-run", false, "show what would be deleted without deleting")
+	return cmd
 }
 
 func writeProjectTable(w io.Writer, views []service.ProjectView) error {
