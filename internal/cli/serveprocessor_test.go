@@ -140,7 +140,7 @@ func (h *hosted) start(mod func(*builder), environ ...string) {
 	}(h.serve)
 }
 
-func (h *hosted) post(slug, path string, body map[string]any) {
+func (h *hosted) post(slug, path string, body map[string]any) []byte {
 	h.t.Helper()
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -160,10 +160,11 @@ func (h *hosted) post(slug, path string, body map[string]any) {
 		h.t.Fatal(err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusCreated {
-		got, _ := io.ReadAll(res.Body)
-		h.t.Fatalf("POST %s in %s = %d %s", path, slug, res.StatusCode, got)
+	got, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusCreated {
+		h.t.Fatalf("POST %s in %s = %d %s, %v", path, slug, res.StatusCode, got, err)
 	}
+	return got
 }
 
 func (h *hosted) webhook(slug, name, url string) {
