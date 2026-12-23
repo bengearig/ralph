@@ -226,6 +226,23 @@ var cardCases = []Case{
 		},
 	},
 	{
+		Name:   "claim-takes-over-a-recorded-failure-once-and-clears-it",
+		Covers: []string{"ClaimCard", "SaveCard", "GetCard"},
+		Run: func(t *testing.T, st store.Store) {
+			failed := cardValue(1)
+			failed.Key, failed.URL = "", ""
+			noErr(t, "SaveCard", st.SaveCard(t.Context(), failed))
+			later := cardTime.Add(time.Second)
+			wantClaim(t, "failed", claimCard(t, st, later, time.Minute), true)
+			want := failed
+			want.LastError, want.AttemptedAt = "", later
+			if got := getCard(t, st, want.Kind, want.EntityID, want.Provider); got != want {
+				t.Fatalf("GetCard = %+v, want %+v", got, want)
+			}
+			wantClaim(t, "straight after", claimCard(t, st, later.Add(time.Second), time.Minute), false)
+		},
+	},
+	{
 		Name:   "claim-of-a-record-with-a-key-is-refused",
 		Covers: []string{"ClaimCard", "SaveCard"},
 		Run: func(t *testing.T, st store.Store) {

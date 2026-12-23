@@ -165,7 +165,7 @@ func (n *Notifier) linkPullRequest(ctx context.Context, milestoneID int64) error
 	}
 	if strings.HasPrefix(rec.LastError, linkFailure) {
 		rec.LastError = ""
-		if err := n.Store.SaveCard(ctx, rec); err != nil {
+		if err := n.Store.SaveCard(context.WithoutCancel(ctx), rec); err != nil {
 			return fmt.Errorf("save card record of %s: %w", name, err)
 		}
 	}
@@ -195,7 +195,7 @@ func (n *Notifier) cancel(ctx context.Context, kind domain.Kind, id int64) error
 			return n.engine().fail(ctx, rec, n.Now(), fmt.Errorf("cancel card %s for %s: %w", rec.Key, name, err))
 		}
 	}
-	if err := n.Store.DeleteCard(ctx, kind, id, n.ProviderName); err != nil {
+	if err := n.Store.DeleteCard(context.WithoutCancel(ctx), kind, id, n.ProviderName); err != nil {
 		return fmt.Errorf("delete card record of %s: %w", name, err)
 	}
 	return nil

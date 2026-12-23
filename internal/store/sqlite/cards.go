@@ -131,11 +131,11 @@ func (s *Store) ClaimCard(ctx context.Context, kind domain.Kind, entityID int64,
 		if err != nil {
 			return err
 		}
-		if r.Key != "" || r.AttemptedAt.After(now.Add(-stale)) {
+		if r.Key != "" || (r.LastError == "" && r.AttemptedAt.After(now.Add(-stale))) {
 			return nil
 		}
 		if _, err := tx.q.ExecContext(ctx,
-			`UPDATE cards SET attempted_at = ? WHERE kind = ? AND entity_id = ? AND provider = ?`,
+			`UPDATE cards SET attempted_at = ?, last_error = '' WHERE kind = ? AND entity_id = ? AND provider = ?`,
 			formatTime(now), string(kind), entityID, provider); err != nil {
 			return err
 		}

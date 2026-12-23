@@ -516,9 +516,10 @@ type Store interface {
 	DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error
 	// ClaimCard atomically reserves the entity's card for creation. It inserts
 	// a record with an empty key and AttemptedAt now when none exists, or takes
-	// over a record with an empty key whose AttemptedAt is older than now minus
-	// stale, setting AttemptedAt to now, and returns true. It returns false for
-	// every other record, including every record that has a key.
+	// over a record with an empty key that has a LastError or whose AttemptedAt
+	// is older than now minus stale, setting AttemptedAt to now and clearing
+	// LastError, and returns true. It returns false for every other record,
+	// including every record that has a key.
 	ClaimCard(ctx context.Context, kind domain.Kind, entityID int64, provider string, now time.Time, stale time.Duration) (bool, error)
 
 	// CreateCardJob stores a queued job from the project, kind, parameters and
