@@ -126,6 +126,33 @@ func TestProjectRepo(t *testing.T) {
 	}
 }
 
+func TestProjectRepoRefusesCredentials(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	e.mustRun("project", "repo", "add", "web", "--remote-url", "https://example.com/web.git")
+	var before, after []service.RepositoryView
+	e.mustJSON(&before, "project", "repo", "list")
+
+	const remote = "https://s3cr3t-token@example.com/app.git"
+	for _, args := range [][]string{
+		{"project", "repo", "add", "app", "--remote-url", remote},
+		{"project", "repo", "update", "web", "--remote-url", remote},
+	} {
+		out, err := e.run(args...)
+		if !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%v: err = %v, want ErrInvalid", args[:3], err)
+			continue
+		}
+		if printed := out + e.errOut.String() + err.Error(); strings.Contains(printed, "s3cr3t") {
+			t.Errorf("%v printed the token: %s", args[:3], printed)
+		}
+	}
+	e.mustJSON(&after, "project", "repo", "list")
+	if !slices.Equal(after, before) {
+		t.Errorf("repositories = %+v, want %+v", after, before)
+	}
+}
+
 func TestProjectRepoReferencedRemoval(t *testing.T) {
 	t.Parallel()
 	e := newPlanEnv(t)

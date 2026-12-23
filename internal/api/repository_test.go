@@ -43,7 +43,7 @@ func TestRepositoryBindings(t *testing.T) {
 	f := newIdentityFixture(t, nil)
 	f.log.Reset()
 
-	app := f.addRepository(`{"name":"app","remote_url":"https://token@example.com/app.git","primary":false}`)
+	app := f.addRepository(`{"name":"app","remote_url":"https://example.com/app.git","primary":false}`)
 	if !app.Primary || app.BaseBranch != "main" || !strings.HasPrefix(app.ID, "R-") {
 		t.Errorf("first repository %+v, want the primary on main", app)
 	}
@@ -87,7 +87,7 @@ func TestRepositoryBindings(t *testing.T) {
 			t.Errorf("the log lacks %q: %s", want, log)
 		}
 	}
-	if strings.Contains(log, "token@example.com") {
+	if strings.Contains(log, "example.com") {
 		t.Errorf("the log holds the remote URL: %s", log)
 	}
 }
@@ -154,6 +154,32 @@ func TestRepositoryRefusals(t *testing.T) {
 		})
 	}
 	f.wantRepositories("app*", "lib")
+}
+
+func TestRepositoryRemoteURLWithCredentials(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t, nil)
+	app := f.addRepository(`{"name":"app","remote_url":"https://example.com/app.git"}`)
+	want := f.getAnyProject("alpha")
+	f.log.Reset()
+
+	const remote = `"remote_url":"https://s3cr3t-token@example.com/app.git"`
+	for _, r := range []struct{ method, target, body string }{
+		{http.MethodPost, alphaRepositories, `{"name":"lib",` + remote + `}`},
+		{http.MethodPatch, alphaRepositories + "/" + app.ID, `{` + remote + `}`},
+	} {
+		w := f.do(r.method, r.target, r.body)
+		wantError(t, w, http.StatusBadRequest, codeInvalid)
+		if strings.Contains(w.Body.String(), "s3cr3t") {
+			t.Errorf("%s: the response holds the token: %s", r.method, w.Body)
+		}
+	}
+	if log := f.log.String(); strings.Contains(log, "s3cr3t") {
+		t.Errorf("the log holds the token: %s", log)
+	}
+	if got := f.getAnyProject("alpha"); !slices.Equal(got.Repositories, want.Repositories) {
+		t.Errorf("repositories = %+v, want %+v", got.Repositories, want.Repositories)
+	}
 }
 
 func TestMembersReadAProjectButCannotChangeIt(t *testing.T) {

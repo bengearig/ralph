@@ -63,6 +63,65 @@ func TestParseRemoteURL(t *testing.T) {
 	}
 }
 
+func TestCarriesCredentials(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		raw  string
+		want bool
+	}{
+		"empty":                              {"", false},
+		"https":                              {"https://github.com/o/r.git", false},
+		"https port":                         {"https://example.com:8443/o/r", false},
+		"http":                               {"http://github.com/o/r", false},
+		"at in the path":                     {"https://example.com/o/r@v2", false},
+		"encoded query mark":                 {"https://example.com/o/r%3Fx", false},
+		"ssh with a user":                    {"ssh://git@github.com/o/r", false},
+		"ssh upper-case scheme":              {"SSH://git@github.com/o/r", false},
+		"ssh with a user and port":           {"ssh://git@github.com:22/o/r", false},
+		"file URL":                           {"file:///home/a@b/repo", false},
+		"remote helper":                      {"hg::https://example.com/o/r", false},
+		"unparseable without at":             {"https://example.com/%zz", false},
+		"scp-like":                           {"git@github.com:o/r.git", false},
+		"scp-like no user":                   {"github.com:o/r", false},
+		"scp-like no slash":                  {"git@example.com:w.git", false},
+		"scp-like IPv6":                      {"git@[::1]:o/r", false},
+		"scheme-less host path":              {"github.com/o/r", false},
+		"local path":                         {"/home/a@b/repo?#", false},
+		"relative path":                      {"../a@b", false},
+		"plain word":                         {"u", false},
+		"Windows drive":                      {`C:\Users\a@b\repo`, false},
+		"Windows drive lower case, slash":    {"c:/Users/a@b/repo", false},
+		"user and password":                  {"https://user:s3cr3t@example.com/o/r", true},
+		"token only":                         {"https://s3cr3t@example.com/o/r", true},
+		"empty user information":             {"https://@example.com/o/r", true},
+		"surrounding space":                  {"  https://s3cr3t@example.com/o/r\n", true},
+		"ssh with a password":                {"ssh://git:s3cr3t@example.com/o/r", true},
+		"ssh with an empty password":         {"ssh://git:@example.com/o/r", true},
+		"git+ssh with a user":                {"git+ssh://git@example.com/o/r", true},
+		"query":                              {"https://example.com/o/r?token=s3cr3t", true},
+		"empty query":                        {"https://example.com/o/r?", true},
+		"fragment":                           {"https://example.com/o/r#s3cr3t", true},
+		"empty fragment":                     {"https://example.com/o/r#", true},
+		"ssh query":                          {"ssh://git@example.com/o/r?x=1", true},
+		"unparseable with at":                {"https://user:s3cr3t@exa mple.com/o/r", true},
+		"unparseable fragment":               {"https://example.com/o/r#%zz", true},
+		"unencoded slash in password":        {"https://user:s3/cr3t@example.com/o/r", true},
+		"remote helper with a token":         {"git::https://s3cr3t@example.com/o/r", true},
+		"scheme-less user and token":         {"user:s3cr3t@example.com/repo", true},
+		"scheme-less token":                  {"s3cr3t@example.com/repo", true},
+		"scheme-less token without a path":   {"s3cr3t@example.com", true},
+		"scheme-less user and token, scp":    {"user:s3cr3t@example.com:repo", true},
+		"scheme-less with a URL in the path": {"user:s3cr3t@example.com/https://x", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := CarriesCredentials(tc.raw); got != tc.want {
+				t.Errorf("CarriesCredentials(%q) = %v, want %v", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSplitOwnerRepo(t *testing.T) {
 	t.Parallel()
 	c, err := SplitOwnerRepo("git@github.com:o/r.git", "github.com")

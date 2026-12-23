@@ -177,6 +177,52 @@ func TestUpdateRepository(t *testing.T) {
 	}
 }
 
+func TestRepositoryRemoteURLCredentials(t *testing.T) {
+	t.Parallel()
+	svc, st, _ := projectService(t)
+	ctx := t.Context()
+	repo := addRepo(t, svc, RepositoryInput{Name: "api", RemoteURL: "https://example.com/api.git"})
+	id := repoID(t, repo)
+	before, err := svc.GetProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const remote = " https://s3cr3t-token@example.com/app.git "
+	_, addErr := svc.AddRepository(ctx, RepositoryInput{Name: "app", RemoteURL: remote, Primary: true})
+	_, updateErr := svc.UpdateRepository(ctx, id, RepositoryPatch{
+		Name: strPtr("renamed"), RemoteURL: strPtr(remote), BaseBranch: strPtr("trunk"),
+	})
+	for op, err := range map[string]error{"add": addErr, "update": updateErr} {
+		if !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", op, err)
+			continue
+		}
+		for _, part := range []string{"s3cr3t", "example.com", "app.git"} {
+			if strings.Contains(err.Error(), part) {
+				t.Errorf("%s: the message repeats the URL: %v", op, err)
+			}
+		}
+	}
+	after, err := svc.GetProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(after.Repositories, before.Repositories) {
+		t.Errorf("repositories = %+v, want %+v", after.Repositories, before.Repositories)
+	}
+
+	stored := domain.Repository{ProjectID: svc.projectID, Name: "old", RemoteURL: strings.TrimSpace(remote), BaseBranch: "main"}
+	mustCreate(t, st.CreateRepository(ctx, &stored))
+	v, err := svc.UpdateRepository(ctx, stored.ID, RepositoryPatch{Name: strPtr("older"), BaseBranch: strPtr("trunk")})
+	if err != nil || v.Name != "older" || v.BaseBranch != "trunk" || v.RemoteURL != stored.RemoteURL {
+		t.Errorf("update of a stored binding = %+v, %v", v, err)
+	}
+	if v, err = svc.SetPrimaryRepository(ctx, stored.ID); err != nil || !v.Primary || v.RemoteURL != stored.RemoteURL {
+		t.Errorf("primary of a stored binding = %+v, %v", v, err)
+	}
+}
+
 func TestSetPrimaryRepository(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := projectService(t)
