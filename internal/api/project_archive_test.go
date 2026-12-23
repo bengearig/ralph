@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 // archiveFixture is the identity fixture with a write grant for root on alpha,
@@ -36,6 +38,23 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	secret, key := f.key(bob, nil)
 	f.bobSecret, f.bobPrefix = secret, key.Prefix
 	return f
+}
+
+// failDelivery records a failed send of the event and keeps it queued, as a
+// processor pass would.
+func (f *archiveFixture) failDelivery(name string, eventID int64) {
+	f.t.Helper()
+	sub, err := f.store.GetWebhookByName(f.t.Context(), f.alpha.ID, name)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.store.CreateDeliveries(f.t.Context(), []event.Delivery{{EventID: eventID, Consumer: webhook.NotifierName}}); err != nil {
+		f.t.Fatal(err)
+	}
+	d := webhook.Delivery{EventID: eventID, SubscriptionID: sub.ID, Attempts: 1, LastError: "boom"}
+	if err := f.store.SaveWebhookDelivery(f.t.Context(), &d); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *archiveFixture) archive(slug string) service.ProjectView {
@@ -131,17 +150,29 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"GET /v1/projects/{slug}/index":                      {alpha + "/index", "", http.StatusOK},
 		"GET /v1/projects/{slug}/events":                     {alpha + "/events", "", http.StatusOK},
 		"GET /v1/projects/{slug}/events/{id}":                {alpha + "/events/1", "", http.StatusOK},
-		"GET /v1/principals":                                 {"/v1/principals", "", http.StatusOK},
-		"POST /v1/principals":                                {"/v1/principals", `{"name":"carol"}`, http.StatusCreated},
-		"GET /v1/principals/{name}":                          {"/v1/principals/bob", "", http.StatusOK},
-		"PATCH /v1/principals/{name}":                        {"/v1/principals/bob", `{"admin":true}`, http.StatusOK},
-		"POST /v1/principals/{name}/disable":                 {"/v1/principals/bob/disable", "", http.StatusOK},
-		"POST /v1/principals/{name}/enable":                  {"/v1/principals/bob/enable", "", http.StatusOK},
-		"GET /v1/principals/{name}/keys":                     {"/v1/principals/bob/keys", "", http.StatusOK},
-		"POST /v1/principals/{name}/keys":                    {"/v1/principals/bob/keys", `{"name":"ci"}`, http.StatusCreated},
-		"GET /v1/keys":                                       {"/v1/keys", "", http.StatusOK},
-		"POST /v1/keys/{prefix}/revoke":                      {"/v1/keys/BOB/revoke", "", http.StatusOK},
-		"GET /v1/grants":                                     {"/v1/grants", "", http.StatusOK},
+		"GET /v1/projects/{slug}/webhooks":                   {alpha + "/webhooks", "", http.StatusOK},
+		"POST /v1/projects/{slug}/webhooks": {
+			alpha + "/webhooks", `{"name":"next","url":"https://example.com/hook","secret_env":"S"}`, refused,
+		},
+		"POST /v1/projects/{slug}/webhooks/{name}/activate":   {alpha + "/webhooks/hook/activate", "", refused},
+		"POST /v1/projects/{slug}/webhooks/{name}/deactivate": {alpha + "/webhooks/hook/deactivate", "", refused},
+		"DELETE /v1/projects/{slug}/webhooks/{name}":          {alpha + "/webhooks/hook", "", refused},
+		"POST /v1/projects/{slug}/webhooks/{name}/test":       {alpha + "/webhooks/hook/test", "", refused},
+		"GET /v1/projects/{slug}/webhook-deliveries":          {alpha + "/webhook-deliveries", "", http.StatusOK},
+		"POST /v1/projects/{slug}/webhooks/{name}/deliveries/{event_id}/retry": {
+			alpha + "/webhooks/hook/deliveries/1/retry", "", refused,
+		},
+		"GET /v1/principals":                 {"/v1/principals", "", http.StatusOK},
+		"POST /v1/principals":                {"/v1/principals", `{"name":"carol"}`, http.StatusCreated},
+		"GET /v1/principals/{name}":          {"/v1/principals/bob", "", http.StatusOK},
+		"PATCH /v1/principals/{name}":        {"/v1/principals/bob", `{"admin":true}`, http.StatusOK},
+		"POST /v1/principals/{name}/disable": {"/v1/principals/bob/disable", "", http.StatusOK},
+		"POST /v1/principals/{name}/enable":  {"/v1/principals/bob/enable", "", http.StatusOK},
+		"GET /v1/principals/{name}/keys":     {"/v1/principals/bob/keys", "", http.StatusOK},
+		"POST /v1/principals/{name}/keys":    {"/v1/principals/bob/keys", `{"name":"ci"}`, http.StatusCreated},
+		"GET /v1/keys":                       {"/v1/keys", "", http.StatusOK},
+		"POST /v1/keys/{prefix}/revoke":      {"/v1/keys/BOB/revoke", "", http.StatusOK},
+		"GET /v1/grants":                     {"/v1/grants", "", http.StatusOK},
 		"PUT /v1/grants/{principal}/{project}": {
 			"/v1/grants/bob/alpha", `{"role":"write"}`, http.StatusOK,
 		},
@@ -183,6 +214,10 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			}
 			w = f.do(http.MethodPost, alpha+"/documents/D-2/promote", `{}`)
 			decoded[service.DocumentView](t, w, http.StatusOK)
+			w = f.do(http.MethodPost, alpha+"/webhooks",
+				`{"name":"hook","url":"https://example.invalid/hook","secret_env":"S"}`)
+			decoded[service.WebhookView](t, w, http.StatusCreated)
+			f.failDelivery("hook", 1)
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")
 			if c.target == "/v1/keys/BOB/revoke" {

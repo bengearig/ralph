@@ -69,6 +69,55 @@ func claimOptions(projectID int64, consumers ...string) event.ClaimOptions {
 
 var eventCases = []Case{
 	{
+		Name:   "update-delivery-due-moves-only-the-undelivered-delivery-of-the-consumer",
+		Covers: []string{"UpdateDeliveryDue", "CreateDeliveries", "ClaimDeliveries", "FailDelivery", "CompleteDelivery", "ListDeliveries", "AppendEvent"},
+		Run: func(t *testing.T, st store.Store) {
+			p, other := newProject(t, st), newProject(t, st)
+			e, done := newEvent(t, st, p.ID), newEvent(t, st, p.ID)
+			now := time.Date(2030, 1, 2, 3, 4, 5, 600, time.UTC)
+			noErr(t, "CreateDeliveries", st.CreateDeliveries(t.Context(), []event.Delivery{
+				{EventID: e.ID, Consumer: "a", NextAttemptAt: now},
+				{EventID: e.ID, Consumer: "b", NextAttemptAt: now},
+				{EventID: done.ID, Consumer: "a", NextAttemptAt: now},
+			}))
+			claim := event.ClaimOptions{ProjectID: p.ID, Consumers: []string{"a", "b"}, Now: now, Lease: time.Minute}
+			claimed, err := st.ClaimDeliveries(t.Context(), claim)
+			noErr(t, "ClaimDeliveries", err)
+			if len(claimed) != 3 {
+				t.Fatalf("claimed %d deliveries, want 3", len(claimed))
+			}
+			for _, d := range claimed {
+				if d.EventID == done.ID {
+					noErr(t, "CompleteDelivery", st.CompleteDelivery(t.Context(), d.ID, now))
+				} else {
+					noErr(t, "FailDelivery", st.FailDelivery(t.Context(), d.ID, "boom", now.Add(time.Hour)))
+				}
+			}
+
+			wantErr(t, "UpdateDeliveryDue of another project",
+				st.UpdateDeliveryDue(t.Context(), other.ID, e.ID, "a", now), store.ErrNotFound)
+			wantErr(t, "UpdateDeliveryDue of an unknown event",
+				st.UpdateDeliveryDue(t.Context(), p.ID, 999999, "a", now), store.ErrNotFound)
+			wantErr(t, "UpdateDeliveryDue of an unknown consumer",
+				st.UpdateDeliveryDue(t.Context(), p.ID, e.ID, "c", now), store.ErrNotFound)
+			wantErr(t, "UpdateDeliveryDue of a delivered one",
+				st.UpdateDeliveryDue(t.Context(), p.ID, done.ID, "a", now), store.ErrNotFound)
+			due, err := st.ClaimDeliveries(t.Context(), claim)
+			noErr(t, "ClaimDeliveries before", err)
+			if len(due) != 0 {
+				t.Fatalf("%d deliveries due after refusals, want 0", len(due))
+			}
+
+			noErr(t, "UpdateDeliveryDue", st.UpdateDeliveryDue(t.Context(), p.ID, e.ID, "a", now))
+			due, err = st.ClaimDeliveries(t.Context(), claim)
+			noErr(t, "ClaimDeliveries after", err)
+			if len(due) != 1 || due[0].EventID != e.ID || due[0].Consumer != "a" ||
+				due[0].Attempts != 2 || due[0].LastError != "boom" {
+				t.Fatalf("due = %+v, want only a's delivery of event %d with its history", due, e.ID)
+			}
+		},
+	},
+	{
 		Name:   "append-assigns-ids-in-order-and-stores-the-fields",
 		Covers: []string{"AppendEvent", "ListEvents"},
 		Run: func(t *testing.T, st store.Store) {

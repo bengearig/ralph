@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 const healthRoute = "GET /v1/health"
@@ -36,6 +37,10 @@ type Options struct {
 	// Now is the clock that expiry and last use are judged by. Nil means
 	// time.Now.
 	Now func() time.Time
+	// Sender sends webhook test pings. Nil means webhook.NewSender.
+	Sender *webhook.Sender
+	// Env looks up the secrets of webhooks. When nil no variable is set.
+	Env func(name string) (string, bool)
 }
 
 type server struct {
@@ -47,6 +52,8 @@ type server struct {
 	services       ServiceFactory
 	administration identity.Store
 	now            func() time.Time
+	sender         *webhook.Sender
+	env            func(name string) (string, bool)
 	mux            *http.ServeMux
 	// patterns are the registered routes, so that tests can require each to be
 	// accounted for.
@@ -70,6 +77,8 @@ func newServer(opts Options) *server {
 		services:       opts.Services,
 		administration: opts.Administration,
 		now:            opts.Now,
+		sender:         opts.Sender,
+		env:            opts.Env,
 		mux:            http.NewServeMux(),
 	}
 	if s.log == nil {
@@ -80,6 +89,12 @@ func newServer(opts Options) *server {
 	}
 	if s.now == nil {
 		s.now = time.Now
+	}
+	if s.sender == nil {
+		s.sender = webhook.NewSender()
+	}
+	if s.env == nil {
+		s.env = func(string) (string, bool) { return "", false }
 	}
 	s.register(healthRoute, s.health)
 	s.projectRoutes()
@@ -95,6 +110,7 @@ func newServer(opts Options) *server {
 	s.statusRoutes()
 	s.searchRoutes()
 	s.eventRoutes()
+	s.webhookRoutes()
 	return s
 }
 

@@ -243,3 +243,17 @@ func TestResponseBodyIsLimited(t *testing.T) {
 		t.Errorf("receiver wrote %d bytes, want the read bounded", got)
 	}
 }
+
+func TestSendRedactsAnEchoedSecret(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		// The second one straddles the limit of the error body.
+		_, _ = io.WriteString(w, "s3cret"+strings.Repeat("x", errorBodyLimit-len("[redacted]")-3)+"s3cret")
+	}))
+	t.Cleanup(srv.Close)
+	res := send(testSender(), srv.URL)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "[redacted]") || strings.Contains(res.Err.Error(), "s3c") {
+		t.Errorf("error = %v", res.Err)
+	}
+}

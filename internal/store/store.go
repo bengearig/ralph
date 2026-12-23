@@ -430,6 +430,10 @@ type Store interface {
 	// FailDelivery stores the message, sets the next attempt and clears the
 	// claim. An unknown ID returns ErrNotFound.
 	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
+	// UpdateDeliveryDue sets the next attempt of the consumer's undelivered
+	// delivery of one of the project's events, and changes nothing else. When
+	// there is none, or the event is another project's, it returns ErrNotFound.
+	UpdateDeliveryDue(ctx context.Context, projectID, eventID int64, consumer string, at time.Time) error
 	// ListDeliveries returns the project's undelivered deliveries with their
 	// events, newest event first, only the failed ones when OnlyFailed is set,
 	// up to Limit. The result is never nil.
@@ -466,8 +470,9 @@ type Store interface {
 	SaveWebhookDelivery(ctx context.Context, d *webhook.Delivery) error
 	// ListWebhookDeliveries returns the ledger rows of the project's
 	// subscriptions with their subscription names and event types, newest first,
-	// narrowed by f. Failed means not delivered with attempts above 0. A Limit
-	// of 0 means 50. The result is never nil.
+	// narrowed by f. Failed means not delivered with attempts above 0. A non-zero
+	// MaxID leaves out the rows with a higher ID. A Limit of 0 means 50. The
+	// result is never nil.
 	ListWebhookDeliveries(ctx context.Context, projectID int64, f webhook.DeliveryFilter) ([]webhook.Delivery, error)
 
 	// GetInitiativeSource returns the initiative's source link, or an error

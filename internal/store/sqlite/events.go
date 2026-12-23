@@ -278,6 +278,21 @@ func (s *Store) FailDelivery(ctx context.Context, id int64, message string, next
 	return affectedOne(res, what)
 }
 
+// UpdateDeliveryDue sets the next attempt of the consumer's undelivered
+// delivery of one of the project's events.
+func (s *Store) UpdateDeliveryDue(ctx context.Context, projectID, eventID int64, consumer string, at time.Time) error {
+	what := fmt.Sprintf("making the delivery of event %d to %q due", eventID, consumer)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE event_deliveries SET next_attempt_at = ?
+		 WHERE event_id = ? AND consumer = ? AND delivered_at = ''
+		 AND event_id IN (SELECT id FROM events WHERE project_id = ?)`,
+		formatTime(at), eventID, consumer, projectID)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return affectedOne(res, what)
+}
+
 // ListDeliveries returns the project's undelivered deliveries, newest event first.
 func (s *Store) ListDeliveries(ctx context.Context, projectID int64, f event.DeliveryFilter) ([]event.Delivery, error) {
 	const what = "listing deliveries"

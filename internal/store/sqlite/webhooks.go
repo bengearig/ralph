@@ -217,6 +217,10 @@ func (s *Store) ListWebhookDeliveries(ctx context.Context, projectID int64, f we
 	if f.OnlyFailed {
 		query += ` AND d.delivered_at = '' AND d.attempts > 0`
 	}
+	if f.MaxID != 0 {
+		query += ` AND d.id <= ?`
+		args = append(args, f.MaxID)
+	}
 	rows, err := s.q.QueryContext(ctx, query+` ORDER BY d.id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)

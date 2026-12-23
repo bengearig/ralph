@@ -112,7 +112,7 @@ attempt is signed with its own timestamp.
 
 Answer with any `2xx` status within 10 seconds. Anything else is a failure, including a redirect, which ralph does not
 follow. A failed delivery is [retried](../systems/events-and-processing.md#retries) until it succeeds, and only to the
-webhooks that failed.
+webhooks that failed. If a receiver's response repeats the signing secret, ralph records `[redacted]` in its place.
 
 The same event can arrive more than once, and a retried one can arrive after later events. Use `X-Ralph-Delivery` to
 ignore repeats.

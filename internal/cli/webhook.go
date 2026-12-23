@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -187,13 +186,6 @@ func webhookDeliveryLine(v service.WebhookDeliveryView) string {
 	return line
 }
 
-type webhookTestResult struct {
-	Webhook string `json:"webhook"`
-	OK      bool   `json:"ok"`
-	Status  int    `json:"status"`
-	Error   string `json:"error"`
-}
-
 func (b *builder) webhookTestCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "test <name>",
@@ -203,32 +195,12 @@ func (b *builder) webhookTestCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				sub, err := a.svc.WebhookByName(ctx, args[0])
+				res, err := a.svc.PingWebhook(ctx, args[0], a.sender, a.lookupEnv)
 				if err != nil {
 					return err
 				}
-				if err := a.svc.CheckProjectWritable(ctx); err != nil {
-					return err
-				}
-				secret, _ := a.lookupEnv(sub.SecretEnv)
-				if secret == "" {
-					return fmt.Errorf("environment variable %s, the secret of webhook %s, is not set or is empty", sub.SecretEnv, sub.Name)
-				}
-				now := a.sender.Now().UTC()
-				ping := event.Event{
-					Type:      "webhook.ping",
-					Version:   1,
-					ProjectID: a.project.Project.ID,
-					Payload:   []byte(`{"message":"ping from ralph"}`),
-					CreatedAt: now,
-				}
-				res := a.sender.Send(ctx, sub, secret, ping, "ping-"+strconv.FormatInt(now.Unix(), 10))
 				if a.json {
-					out := webhookTestResult{Webhook: sub.Name, OK: res.Err == nil, Status: res.Status}
-					if res.Err != nil {
-						out.Error = res.Err.Error()
-					}
-					if err := writeJSON(a.rt.Out, out); err != nil {
+					if err := writeJSON(a.rt.Out, service.NewWebhookTestView(args[0], res)); err != nil {
 						return err
 					}
 				} else if res.Err == nil {

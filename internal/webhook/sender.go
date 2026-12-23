@@ -94,6 +94,9 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, secret string, e ev
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return Result{Status: resp.StatusCode}
 	}
+	// A receiver holds the secret and may echo it, and the error is stored,
+	// logged and shown. It is removed before truncating can split it.
+	data = bytes.ReplaceAll(data, []byte(secret), []byte("[redacted]"))
 	if len(data) > errorBodyLimit {
 		data = data[:errorBodyLimit]
 	}

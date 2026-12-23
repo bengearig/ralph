@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/bengearig/ralph/internal/apikey"
 	"github.com/bengearig/ralph/internal/cli"
 	"github.com/bengearig/ralph/internal/identity"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 const serveWait = 30 * time.Second
@@ -65,11 +67,11 @@ func (l *serveLog) refusal(requestID string) string {
 }
 
 // startServe runs "ralph serve" on db with the probe routes, until the test ends.
-func startServe(t *testing.T, dir, db string) (address string, log *serveLog) {
+func startServe(t *testing.T, dir, db string, environ ...string) (address string, log *serveLog) {
 	t.Helper()
 	log = &serveLog{listening: make(chan string, 1)}
 	rt := testRuntime(dir, io.Discard, log)
-	rt.Environ = []string{"RALPH_LOG__FORMAT=json"}
+	rt.Environ = append([]string{"RALPH_LOG__FORMAT=json"}, environ...)
 	rt.NewAPIHandler = api.NewWithProbeRoutes
 	// Not t.Context, which ends before the cleanup that awaits serve.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -253,5 +255,67 @@ func TestServeAuthenticatesAndAuthorizes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestServeSignsWebhookTestsFromItsEnvironment(t *testing.T) {
+	t.Parallel()
+	const secret = "hush-served-51ab"
+	dir := t.TempDir()
+	db := filepath.Join(dir, "server.db")
+	run := serverCommands(t, dir, db)
+	run("project", "create", "Alpha", "--slug", "alpha")
+	run("principal", "add", "root", "--admin")
+	run("grant", "set", "root", "alpha", "write")
+	var k identity.NewKey
+	if err := json.Unmarshal([]byte(run("key", "create", "root", "--name", "test", "--json")), &k); err != nil {
+		t.Fatal(err)
+	}
+
+	signed := make(chan bool, 1)
+	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		signed <- err == nil &&
+			r.Header.Get("X-Ralph-Signature") == webhook.Sign([]byte(secret), r.Header.Get("X-Ralph-Timestamp"), body)
+	}))
+	t.Cleanup(receiver.Close)
+
+	address, log := startServe(t, dir, db, "HOOK_SECRET="+secret)
+	post := func(path, body string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), serveWait)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+			"http://"+address+"/v1/projects/alpha/webhooks"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+k.Secret)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(res.Body)
+		if err := errors.Join(err, res.Body.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode >= http.StatusMultipleChoices {
+			t.Fatalf("POST %s: %d %s", path, res.StatusCode, data)
+		}
+		return string(data)
+	}
+	added := post("", `{"name":"hook","url":"`+receiver.URL+`","secret_env":"HOOK_SECRET"}`)
+	tested := post("/hook/test", "")
+	if !strings.Contains(tested, `"ok":true`) {
+		t.Fatalf("test = %s", tested)
+	}
+	if !<-signed {
+		t.Error("the ping was not signed with the server's secret")
+	}
+	if strings.Contains(added+tested+log.String(), secret) {
+		t.Errorf("the secret leaked: %s %s %s", added, tested, log)
 	}
 }

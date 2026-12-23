@@ -381,6 +381,19 @@ func TestProjectsShareADatabaseInIsolation(t *testing.T) {
 			}
 
 			for name, op := range map[string]func() error{
+				"RetryWebhookDelivery": func() error {
+					_, err := a.svc.RetryWebhookDelivery(ctx, "only-beta", events[0].ID)
+					return err
+				},
+				"RetryWebhookDelivery of the other project's event": func() error {
+					_, err := a.svc.RetryWebhookDelivery(ctx, "shared", events[0].ID)
+					return err
+				},
+				"PingWebhook": func() error {
+					_, err := a.svc.PingWebhook(ctx, "only-beta", webhook.NewSender(),
+						func(string) (string, bool) { return "secret", true })
+					return err
+				},
 				"RemoveWebhook": func() error { return a.svc.RemoveWebhook(ctx, "only-beta") },
 				"SetWebhookActive": func() error {
 					_, err := a.svc.SetWebhookActive(ctx, "only-beta", false)

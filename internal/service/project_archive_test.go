@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/issuetracker/fake"
 	_ "github.com/bengearig/ralph/internal/pr/github"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 // planWorld is a project with one of everything a service call can name.
@@ -230,6 +231,13 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"SetWebhookActive": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.SetWebhookActive(ctx, "hook", false))
 	},
+	"RetryWebhookDelivery": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.RetryWebhookDelivery(ctx, "hook", 1))
+	},
+	"PingWebhook": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.PingWebhook(ctx, "hook", webhook.NewSender(),
+			func(string) (string, bool) { return "secret", true }))
+	},
 }
 
 // projectAllowed calls every other method: the reads, and the writes that an
@@ -286,6 +294,9 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"ListWebhooks": func(ctx context.Context, w planWorld) error { return ignore(w.svc.ListWebhooks(ctx)) },
 	"ListWebhookDeliveries": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ListWebhookDeliveries(ctx, "hook", false, 0))
+	},
+	"ListWebhookDeliveriesFrom": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ListWebhookDeliveriesFrom(ctx, "hook", false, 1, 0))
 	},
 	"WebhookByName": func(ctx context.Context, w planWorld) error { return ignore(w.svc.WebhookByName(ctx, "hook")) },
 	"GetSource": func(ctx context.Context, w planWorld) error {

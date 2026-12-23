@@ -301,6 +301,13 @@ var webhookCases = []Case{
 			limited, err := st.ListWebhookDeliveries(t.Context(), p.ID, webhook.DeliveryFilter{Limit: 2})
 			noErr(t, "ListWebhookDeliveries limited", err)
 			wantIDs(t, "limited", webhookDeliveryIDs(limited), []int64{onB.ID, fresh.ID})
+			from, err := st.ListWebhookDeliveries(t.Context(), p.ID, webhook.DeliveryFilter{MaxID: fresh.ID})
+			noErr(t, "ListWebhookDeliveries up to an ID", err)
+			wantIDs(t, "up to an ID", webhookDeliveryIDs(from), []int64{fresh.ID, done.ID, failed.ID})
+			from, err = st.ListWebhookDeliveries(t.Context(), p.ID,
+				webhook.DeliveryFilter{MaxID: fresh.ID, SubscriptionID: a.ID, OnlyFailed: true, Limit: 1})
+			noErr(t, "ListWebhookDeliveries up to an ID, filtered", err)
+			wantIDs(t, "up to an ID, filtered", webhookDeliveryIDs(from), []int64{failed.ID})
 			_, err = st.ListWebhookDeliveries(t.Context(), p.ID, webhook.DeliveryFilter{Limit: -1})
 			wantErr(t, "ListWebhookDeliveries negative limit", err, domain.ErrInvalid)
 		},

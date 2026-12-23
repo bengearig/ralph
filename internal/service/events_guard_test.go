@@ -99,6 +99,7 @@ var recordsNothing = map[string]string{
 	"project.go:RemoveRepository":      "repositories are not resources with events",
 	"webhook.go:AddWebhook":            "webhook subscriptions are not resources with events",
 	"webhook.go:RemoveWebhook":         "webhook subscriptions are not resources with events",
+	"webhook.go:RetryWebhookDelivery":  "delivery schedules are not resources with events",
 }
 
 func TestEveryServiceWriteRecordsAnEvent(t *testing.T) {

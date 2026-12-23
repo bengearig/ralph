@@ -95,6 +95,8 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		Projects:       st,
 		Services:       appservice.NewFactory(st, cfg, log),
 		Administration: st,
+		Sender:         b.sender,
+		Env:            func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) },
 	})
 	if b.wrapHandler != nil {
 		handler = b.wrapHandler(handler)
