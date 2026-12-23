@@ -18,7 +18,7 @@ func validServer() ServerConfig {
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}, Server: validServer()}
+	c := &Config{Storage: StorageConfig{Driver: StorageDriverSQLite}, Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "loud", Format: "xml"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}, Server: validServer()}
 	err := c.Validate()
 	if err == nil {
 		t.Fatal("expected an error")
@@ -39,7 +39,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateAcceptsDefaults(t *testing.T) {
 	t.Parallel()
-	c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}, Server: validServer()}
+	c := &Config{Storage: StorageConfig{Driver: StorageDriverSQLite}, Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}, Server: validServer()}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +151,56 @@ func TestLoopLockPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := &Config{Storage: StorageConfig{Path: tc.path}}
+			if got := LoopLockPath(tc.project, c); got != tc.want {
+				t.Errorf("LoopLockPath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoopLockPathPostgres(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "checkout")
+	state := filepath.Join(dir, names.ProjectDir)
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(state, "loop.lock")
+	other := filepath.Join(root, "other.db")
+
+	type testCase struct{ name, project, path, want string }
+	tests := []testCase{
+		{"unset", dir, "", want},
+		{"relative path is ignored", dir, "../other.db", want},
+		{"absolute path is ignored", dir, other, want},
+		{"missing state directory", filepath.Join(root, "fresh"), "", filepath.Join(root, "fresh", names.ProjectDir, "loop.lock")},
+	}
+	linked := filepath.Join(root, "linked")
+	dbLinked := filepath.Join(root, "db-linked")
+	if err := os.MkdirAll(filepath.Join(dbLinked, names.ProjectDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkErr := errors.Join(
+		os.Symlink(dir, linked),
+		os.Symlink(other, filepath.Join(dbLinked, names.ProjectDir, "ralph.db")),
+	)
+	if linkErr == nil {
+		tests = append(tests,
+			testCase{"symlinked project directory", linked, "", want},
+			testCase{"leftover database symlink is ignored", dbLinked, "", filepath.Join(dbLinked, names.ProjectDir, "loop.lock")},
+		)
+	} else {
+		t.Logf("skipping the symlink cases: %v", linkErr)
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Config{Storage: StorageConfig{Driver: StorageDriverPostgres, Path: tc.path}}
 			if got := LoopLockPath(tc.project, c); got != tc.want {
 				t.Errorf("LoopLockPath(%q) = %q, want %q", tc.path, got, tc.want)
 			}
@@ -365,7 +415,7 @@ func TestSteps(t *testing.T) {
 func TestValidateHarnessNames(t *testing.T) {
 	t.Parallel()
 	valid := func() *Config {
-		c := &Config{Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}, Server: validServer()}
+		c := &Config{Storage: StorageConfig{Driver: StorageDriverSQLite}, Git: GitConfig{BranchTemplate: "ralph/{{.Milestone.Slug}}", InitiativeBranchTemplate: "ralph/initiative/{{.Initiative.Slug}}", CommitTemplate: "{{.Task.ID}}", Remote: "origin", StaleBase: "refuse"}, Log: LogConfig{Level: "info", Format: "text"}, Embeddings: EmbeddingsConfig{Provider: "ollama", Timeout: time.Second, Ollama: OllamaConfig{BaseURL: "http://localhost:11434", Model: "nomic-embed-text"}, Chunk: ChunkConfig{MaxChars: 2000, OverlapChars: 200}}, Search: SearchConfig{Limit: 10}, Processor: ProcessorConfig{Interval: time.Second, Auto: true, AutoTimeout: time.Second}, Harness: HarnessConfig{Default: "claude_code", ClaudeCode: ClaudeCodeConfig{Binary: "claude"}}, Loop: LoopConfig{MaxIterations: 50}, Init: InitConfig{Update: "auto"}, Import: ImportConfig{MaxFileBytes: 1048576}, UI: UIConfig{Progress: UIProgressAuto}, TaskManager: TaskManagerConfig{Provider: TaskManagerNone, Timeout: time.Second}, IssueTracker: IssueTrackerConfig{Provider: IssueTrackerNone, Timeout: time.Second}, PR: PRConfig{Timeout: time.Second, BitbucketCloud: BitbucketCloudConfig{Auth: BitbucketAuthBasic}}, Server: validServer()}
 		return c
 	}
 	const allowed = "allowed values: claude_code"

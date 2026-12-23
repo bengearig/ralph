@@ -13,7 +13,7 @@ flowchart TD
     eff --> comp["Composition root builds the application from the adapters it names"]
 
     subgraph select["Each feature selects its adapter by name"]
-        st{"Store: storage.driver<br/>(setting planned)"}
+        st{"Store: storage.driver"}
         st -- "sqlite (default)" --> s1["SQLite file at storage.path"]
         st -. "postgres (planned)" .-> s2["PostgreSQL 16+ with pgvector 0.8+, several projects per database<br/>storage.postgres.url_env: variable holding the URL (default RALPH_POSTGRES_URL), which is never printed<br/>storage.postgres.project: slug of the checkout's project (no default)<br/>storage.postgres.vector_dimensions: embedding lengths to index (default 768)"]
         em{"Embedder"}

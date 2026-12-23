@@ -4,6 +4,9 @@ log:
   # text | json. Logs always go to standard error.
   format: text
 storage:
+  # sqlite | postgres. Where the plan is kept. postgres is planned and not
+  # available yet.
+  driver: sqlite
   # Database file. Empty means ralph.db in the project's .ralph directory.
   # A relative path is taken from the project directory.
   path: ""
@@ -11,6 +14,15 @@ storage:
   # WSL's /mnt drives, FUSE and the like), where SQLite's locks are not
   # reliable and the database can be corrupted.
   allow_unsafe_path: false
+  postgres:
+    # Name of the environment variable holding the connection URL; the URL
+    # itself never goes in settings.
+    url_env: RALPH_POSTGRES_URL
+    # The checkout's project, as a slug: lowercase letters and digits
+    # separated by single dashes.
+    project: ""
+    # Embedding lengths to index, each from 1 to 2000, without duplicates.
+    vector_dimensions: [768]
 plan:
   # Where the tracked plan files are, relative to the project directory.
   dir: .ralph/plan
