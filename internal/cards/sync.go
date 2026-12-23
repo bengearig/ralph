@@ -12,6 +12,18 @@ import (
 	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
+// ErrStopped is returned when a sync or reconcile was told to stop.
+var ErrStopped = errors.New("stopped before finishing")
+
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
 // Outcomes of a sync item beyond those of Engine.Ensure.
 const ResultFailed = "failed"
 
@@ -46,6 +58,8 @@ type SyncOptions struct {
 	// Progress, when set, is called with each item as it is handled,
 	// including work that is in sync and is not listed in the report.
 	Progress func(SyncItem)
+	// Stop, when closed, ends the sync before its next item with ErrStopped.
+	Stop <-chan struct{}
 }
 
 // SyncItem is the outcome for one resource. Outcome is one of the Result
@@ -140,6 +154,9 @@ func (r *syncRun) initiative(ctx context.Context, i service.InitiativeView) erro
 	if err != nil {
 		return err
 	}
+	if stopped(r.o.Stop) {
+		return ErrStopped
+	}
 	r.item(ctx, domain.KindInitiative, id, false)
 	milestones, err := r.s.Lister.ListMilestones(ctx, id, service.ListOptions{IncludeArchived: true})
 	if err != nil {
@@ -150,6 +167,9 @@ func (r *syncRun) initiative(ctx context.Context, i service.InitiativeView) erro
 		if err != nil {
 			return err
 		}
+		if stopped(r.o.Stop) {
+			return ErrStopped
+		}
 		r.item(ctx, domain.KindMilestone, mid, false, i.ID)
 		tasks, err := r.s.Lister.ListTasks(ctx, service.TaskFilter{MilestoneID: mid, IncludeArchived: true})
 		if err != nil {
@@ -159,6 +179,9 @@ func (r *syncRun) initiative(ctx context.Context, i service.InitiativeView) erro
 			tid, err := domain.ParseID(domain.KindTask, t.ID)
 			if err != nil {
 				return err
+			}
+			if stopped(r.o.Stop) {
+				return ErrStopped
 			}
 			r.item(ctx, domain.KindTask, tid, t.Status == string(domain.StatusCancelled), i.ID, m.ID)
 		}

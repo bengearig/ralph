@@ -1,13 +1,18 @@
 package sqlite
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
@@ -290,55 +295,185 @@ func (s *Store) EmbeddedChunks(ctx context.Context, model string, f store.ChunkF
 	return collectRows(rows, what, scanChunk)
 }
 
-// matchQuery turns free text into an FTS5 query matching any of its words, each
-// quoted so the text cannot inject FTS5 syntax. It is empty without words.
-func matchQuery(text string) string {
+// matchTerms turns free text into one FTS5 query per distinct word, ignoring
+// case, each quoted so the text cannot inject FTS5 syntax.
+func matchTerms(text string) []string {
 	words := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	for i, w := range words {
-		words[i] = `"` + w + `"`
+	seen := make(map[string]bool, len(words))
+	var terms []string
+	for _, w := range words {
+		// Upper first, so that letters with several lower forms fold together.
+		key := strings.ToLower(strings.ToUpper(w))
+		if !seen[key] {
+			seen[key] = true
+			terms = append(terms, `"`+w+`"`)
+		}
 	}
-	return strings.Join(words, " OR ")
+	return terms
 }
 
+const (
+	bm25K1 = 1.2
+	bm25B  = 0.75
+)
+
 // KeywordSearch returns the filtered chunks matching any word of the query,
-// best first.
+// best first. It scores with its own BM25: FTS5's bm25() takes its statistics
+// from the table, which every project shares.
 func (s *Store) KeywordSearch(ctx context.Context, query string, f store.ChunkFilter, limit int) ([]store.KeywordHit, error) {
 	const what = "searching chunks by keyword"
 	if err := requireChunkProject(f.ProjectID, what); err != nil {
 		return nil, err
 	}
-	match := matchQuery(query)
-	if match == "" {
+	terms := matchTerms(query)
+	if len(terms) == 0 {
 		return nil, nil
 	}
-	if limit <= 0 {
-		limit = -1
+	var hits []store.KeywordHit
+	err := s.inReadTx(ctx, func(tx *Store) error {
+		corpus, err := tx.keywordCorpus(ctx, f, what)
+		if err != nil {
+			return err
+		}
+		scores := map[int64]float64{}
+		for _, term := range terms {
+			matches, err := tx.termMatches(ctx, f.ProjectID, term, what)
+			if err != nil {
+				return err
+			}
+			df := float64(len(matches))
+			idf := math.Log(1 + (float64(len(corpus.chunks))-df+0.5)/(df+0.5))
+			for _, m := range matches {
+				c := corpus.chunks[m.id]
+				if !c.wanted {
+					continue
+				}
+				tf := float64(m.tf)
+				norm := 1 - bm25B + bm25B*float64(c.length)/corpus.meanLength
+				scores[m.id] += idf * tf * (bm25K1 + 1) / (tf + bm25K1*norm)
+			}
+		}
+		hits, err = tx.rankedHits(ctx, scores, limit, what)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
+	return hits, nil
+}
+
+type corpusChunk struct {
+	length int
+	// wanted reports whether the chunk passes the whole filter.
+	wanted bool
+}
+
+type keywordCorpus struct {
+	chunks     map[int64]corpusChunk
+	meanLength float64
+}
+
+// keywordCorpus reads every chunk of the filter's project, whatever else the
+// filter says, so that narrowing it changes no score.
+func (s *Store) keywordCorpus(ctx context.Context, f store.ChunkFilter, what string) (keywordCorpus, error) {
 	conds, args := chunkConditions(f)
-	args = append([]any{match}, args...)
-	args = append(args, limit)
+	args = append(args, f.ProjectID)
+	// A project-wide document has no initiative, so a condition can be NULL.
 	rows, err := s.q.QueryContext(ctx,
-		`SELECT `+chunkColumns+`, bm25(chunks_fts) AS rank
+		`SELECT c.id, c.text, COALESCE(`+strings.Join(conds, ` AND `)+`, 0)
+		 FROM chunks c JOIN `+chunkOwners+`
+		 WHERE o.project_id = ?`, args...)
+	if err != nil {
+		return keywordCorpus{}, fmt.Errorf("%s: %w", what, err)
+	}
+	defer func() { _ = rows.Close() }()
+	corpus := keywordCorpus{chunks: map[int64]corpusChunk{}}
+	total := 0
+	for rows.Next() {
+		var id int64
+		var text sql.RawBytes
+		var c corpusChunk
+		if err := rows.Scan(&id, &text, &c.wanted); err != nil {
+			return keywordCorpus{}, fmt.Errorf("%s: %w", what, err)
+		}
+		// Counted here because SQLite's length() stops at a NUL.
+		c.length = utf8.RuneCount(text)
+		total += c.length
+		corpus.chunks[id] = c
+	}
+	if err := rows.Err(); err != nil {
+		return keywordCorpus{}, fmt.Errorf("%s: %w", what, err)
+	}
+	if len(corpus.chunks) > 0 {
+		corpus.meanLength = float64(total) / float64(len(corpus.chunks))
+	}
+	return corpus, nil
+}
+
+type termMatch struct {
+	id int64
+	tf int
+}
+
+// termMatches returns the project's chunks matching the term. tf is the bytes a
+// one-byte highlight() marker adds per match. The baseline is highlight() without
+// it, not the text, because highlight() drops text at a NUL.
+func (s *Store) termMatches(ctx context.Context, projectID int64, term, what string) ([]termMatch, error) {
+	rows, err := s.q.QueryContext(ctx,
+		`SELECT c.id, length(CAST(highlight(chunks_fts, 0, char(1), '') AS BLOB))
+		   - length(CAST(highlight(chunks_fts, 0, '', '') AS BLOB))
 		 FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid JOIN `+chunkOwners+`
-		 WHERE chunks_fts MATCH ? AND `+strings.Join(conds, ` AND `)+`
-		 ORDER BY rank, c.id LIMIT ?`, args...)
+		 WHERE chunks_fts MATCH ? AND o.project_id = ?`, term, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	return collectRows(rows, what, func(row scanner) (store.KeywordHit, error) {
-		var h store.KeywordHit
+	return collectRows(rows, what, func(row scanner) (termMatch, error) {
+		var m termMatch
+		err := row.Scan(&m.id, &m.tf)
+		return m, err
+	})
+}
+
+// rankedHits loads the best scored chunks, without their embeddings.
+func (s *Store) rankedHits(ctx context.Context, scores map[int64]float64, limit int, what string) ([]store.KeywordHit, error) {
+	if len(scores) == 0 {
+		return nil, nil
+	}
+	ids := slices.SortedFunc(maps.Keys(scores), func(a, b int64) int {
+		return cmp.Or(cmp.Compare(scores[b], scores[a]), cmp.Compare(a, b))
+	})
+	if limit > 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	rows, err := s.q.QueryContext(ctx,
+		`SELECT id, owner_kind, owner_id, initiative_id, seq, text, content_hash, model
+		 FROM chunks WHERE id IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	chunks, err := collectRows(rows, what, func(row scanner) (store.Chunk, error) {
+		var c store.Chunk
 		var kind string
 		var initiative sql.NullInt64
-		var dims int
-		var blob []byte
-		var rank float64
-		c := &h.Chunk
-		if err := row.Scan(&c.ID, &kind, &c.Owner.ID, &initiative, &c.Seq, &c.Text, &c.ContentHash, &c.Model, &dims, &blob, &rank); err != nil {
-			return h, err
-		}
+		err := row.Scan(&c.ID, &kind, &c.Owner.ID, &initiative, &c.Seq, &c.Text, &c.ContentHash, &c.Model)
 		c.Owner.Kind = domain.Kind(kind)
 		c.InitiativeID = initiative.Int64
-		h.Score = -rank
-		return h, nil
+		return c, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]store.Chunk, len(chunks))
+	for _, c := range chunks {
+		byID[c.ID] = c
+	}
+	hits := make([]store.KeywordHit, len(ids))
+	for i, id := range ids {
+		hits[i] = store.KeywordHit{Chunk: byID[id], Score: scores[id]}
+	}
+	return hits, nil
 }

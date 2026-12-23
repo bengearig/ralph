@@ -29,6 +29,8 @@ Every `ralph` command, with its usage and flags. Each command also prints this w
 - [ralph project](project.md): Show the project and manage its repositories
 - [ralph receive](receive.md): Create an initiative, or with --task a one-off, from an issue
 - [ralph search](search.md): Search initiatives, milestones, tasks and documents
+- [ralph serve](serve.md): Serve the HTTP API
+- [ralph server](server.md): Administer a server's database
 - [ralph source](source.md): Check and accept differences in an initiative's source issue
 - [ralph status](status.md): Summarize initiatives, milestones, and task progress
 - [ralph sync](sync.md): Fast-forward the base branch to its remote

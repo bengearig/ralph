@@ -14,18 +14,22 @@ import (
 	"github.com/bengearig/ralph/internal/event"
 )
 
-const eventColumns = `e.id, e.project_id, e.type, e.version, e.kind, e.resource_id, e.payload, e.created_at`
+const eventColumns = `e.id, e.project_id, e.type, e.version, e.kind, e.resource_id, e.payload, e.created_at,
+	e.actor_id, (SELECT name FROM principals WHERE id = e.actor_id)`
 
 const deliveryColumns = `d.id, d.event_id, d.consumer, d.attempts, d.last_error, d.next_attempt_at, d.claimed_until, d.delivered_at`
 
 func scanEvent(row scanner, dest ...any) (event.Event, error) {
 	var e event.Event
 	var typ, kind, payload, created string
-	args := append([]any{&e.ID, &e.ProjectID, &typ, &e.Version, &kind, &e.ResourceID, &payload, &created}, dest...)
+	var actorID sql.NullInt64
+	var actor sql.NullString
+	args := append([]any{&e.ID, &e.ProjectID, &typ, &e.Version, &kind, &e.ResourceID, &payload, &created, &actorID, &actor}, dest...)
 	if err := row.Scan(args...); err != nil {
 		return event.Event{}, err
 	}
 	e.Type, e.Kind, e.Payload = event.Type(typ), domain.Kind(kind), json.RawMessage(payload)
+	e.ActorID, e.Actor = actorID.Int64, actor.String
 	var err error
 	if e.CreatedAt, err = parseTime(created); err != nil {
 		return event.Event{}, err
@@ -54,8 +58,9 @@ func (s *Store) AppendEvent(ctx context.Context, e *event.Event) error {
 	}
 	created = created.UTC()
 	res, err := s.q.ExecContext(ctx,
-		`INSERT INTO events (project_id, type, version, kind, resource_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		e.ProjectID, string(e.Type), e.Version, string(e.Kind), e.ResourceID, string(e.Payload), formatTime(created))
+		`INSERT INTO events (project_id, type, version, kind, resource_id, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.ProjectID, string(e.Type), e.Version, string(e.Kind), e.ResourceID, string(e.Payload),
+		sql.NullInt64{Int64: e.ActorID, Valid: e.ActorID != 0}, formatTime(created))
 	if err != nil {
 		return mapError(err, fmt.Sprintf("appending %s event", e.Type), false)
 	}
@@ -67,17 +72,42 @@ func (s *Store) AppendEvent(ctx context.Context, e *event.Event) error {
 	return nil
 }
 
-// ListEvents returns the project's events after afterID, oldest first.
-func (s *Store) ListEvents(ctx context.Context, projectID, afterID int64, limit int) ([]event.Event, error) {
-	const what = "listing events"
-	if limit < 0 {
-		return nil, fmt.Errorf("%s: negative limit %d: %w", what, limit, domain.ErrInvalid)
+// GetEvent returns one of the project's events.
+func (s *Store) GetEvent(ctx context.Context, projectID, id int64) (event.Event, error) {
+	e, err := scanEvent(s.q.QueryRowContext(ctx,
+		`SELECT `+eventColumns+` FROM events e WHERE e.project_id = ? AND e.id = ?`, projectID, id))
+	if err != nil {
+		return event.Event{}, mapError(err, fmt.Sprintf("getting event %d", id), false)
 	}
-	query := `SELECT ` + eventColumns + ` FROM events e WHERE e.project_id = ? AND e.id > ? ORDER BY e.id`
-	args := []any{projectID, afterID}
-	if limit > 0 {
+	return e, nil
+}
+
+// ListEvents returns the project's events that pass the filter, oldest first.
+func (s *Store) ListEvents(ctx context.Context, projectID int64, f event.Filter) ([]event.Event, error) {
+	const what = "listing events"
+	if f.Limit < 0 {
+		return nil, fmt.Errorf("%s: negative limit %d: %w", what, f.Limit, domain.ErrInvalid)
+	}
+	query := `SELECT ` + eventColumns + ` FROM events e WHERE e.project_id = ? AND e.id > ?`
+	args := []any{projectID, f.AfterID}
+	if len(f.Types) > 0 {
+		query += ` AND e.type IN (` + strings.TrimSuffix(strings.Repeat("?, ", len(f.Types)), ", ") + `)`
+		for _, t := range f.Types {
+			args = append(args, string(t))
+		}
+	}
+	if f.Kind != "" {
+		query += ` AND e.kind = ?`
+		args = append(args, string(f.Kind))
+	}
+	if f.ResourceID != 0 {
+		query += ` AND e.resource_id = ?`
+		args = append(args, f.ResourceID)
+	}
+	query += ` ORDER BY e.id`
+	if f.Limit > 0 {
 		query += ` LIMIT ?`
-		args = append(args, limit)
+		args = append(args, f.Limit)
 	}
 	rows, err := s.q.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -174,10 +204,12 @@ func (s *Store) ClaimDeliveries(ctx context.Context, o event.ClaimOptions) ([]ev
 		for _, c := range o.Consumers {
 			args = append(args, c)
 		}
+		args = append(args, o.AfterEventID, o.AfterID)
 		rows, err := tx.q.QueryContext(ctx,
 			`SELECT `+eventColumns+`, `+deliveryColumns+`
 			 FROM event_deliveries d JOIN events e ON e.id = d.event_id
 			 WHERE e.project_id = ? AND d.delivered_at = '' AND d.consumer IN (`+marks+`)
+			 AND (e.id, d.id) > (?, ?)
 			 ORDER BY e.id, d.id`, args...)
 		if err != nil {
 			return err
@@ -240,6 +272,33 @@ func (s *Store) FailDelivery(ctx context.Context, id int64, message string, next
 	res, err := s.q.ExecContext(ctx,
 		`UPDATE event_deliveries SET last_error = ?, next_attempt_at = ?, claimed_until = '' WHERE id = ?`,
 		message, formatTime(next), id)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return affectedOne(res, what)
+}
+
+// ReleaseDelivery undoes the claim of an undelivered delivery.
+func (s *Store) ReleaseDelivery(ctx context.Context, id int64) error {
+	what := fmt.Sprintf("releasing delivery %d", id)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE event_deliveries SET claimed_until = '', attempts = MAX(attempts - 1, 0)
+		 WHERE id = ? AND delivered_at = ''`, id)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return affectedOne(res, what)
+}
+
+// UpdateDeliveryDue sets the next attempt of the consumer's undelivered
+// delivery of one of the project's events.
+func (s *Store) UpdateDeliveryDue(ctx context.Context, projectID, eventID int64, consumer string, at time.Time) error {
+	what := fmt.Sprintf("making the delivery of event %d to %q due", eventID, consumer)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE event_deliveries SET next_attempt_at = ?
+		 WHERE event_id = ? AND consumer = ? AND delivered_at = ''
+		 AND event_id IN (SELECT id FROM events WHERE project_id = ?)`,
+		formatTime(at), eventID, consumer, projectID)
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}

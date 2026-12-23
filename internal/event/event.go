@@ -122,7 +122,22 @@ type Event struct {
 	Kind       domain.Kind     `json:"kind"`
 	ResourceID int64           `json:"resource_id"`
 	Payload    json.RawMessage `json:"payload"`
-	CreatedAt  time.Time       `json:"created_at"`
+	// ActorID is the principal who made the change, 0 for none.
+	ActorID int64 `json:"-"`
+	// Actor is that principal's name, filled by the store on read only.
+	Actor     string    `json:"actor,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Filter selects a project's events with an ID above AfterID, of any of Types
+// (empty means every type). An empty Kind and a zero ResourceID match every
+// resource. A Limit of 0 means no limit.
+type Filter struct {
+	AfterID    int64
+	Types      []Type
+	Kind       domain.Kind
+	ResourceID int64
+	Limit      int
 }
 
 // Delivery is one event owed to one consumer, with its retry state.
@@ -140,7 +155,9 @@ type Delivery struct {
 
 // ClaimOptions selects the deliveries to claim. A claim lasts Lease from Now.
 // A Limit of 0 means no limit. IgnoreWait also claims deliveries whose next
-// attempt is still in the future.
+// attempt is still in the future. Only deliveries after the position
+// (AfterEventID, AfterID) in (event ID, delivery ID) order are claimed, the
+// zero position meaning every delivery.
 type ClaimOptions struct {
 	ProjectID  int64
 	Consumers  []string
@@ -148,6 +165,9 @@ type ClaimOptions struct {
 	Lease      time.Duration
 	Limit      int
 	IgnoreWait bool
+
+	AfterEventID int64
+	AfterID      int64
 }
 
 // DeliveryFilter selects deliveries to list. A failed delivery is undelivered

@@ -1,6 +1,7 @@
 package cards_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -268,5 +269,53 @@ func TestReconcileProviderWithoutFinderIsInvalid(t *testing.T) {
 	}
 	if calls := w.fake.Calls(); len(calls) != 0 {
 		t.Errorf("provider calls = %v", ops(calls))
+	}
+}
+
+func TestReconcileLeavesAnotherProjectsCardsAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	i := w.initiative(t, "Init")
+	m := w.milestone(t, i, "Mile")
+	w.saveCard(t, domain.KindTask, w.task(t, m, "Recorded"), "PROJ-1")
+	w.fake.SetOpenCards([]taskmanager.CardCandidate{
+		candidate("PROJ-1", "T-1: Recorded"),
+		candidate("PROJ-2", "M-7: Theirs, with no record"),
+		candidate("PROJ-3", "T-8: Orphan"),
+	})
+	r := w.reconciler(t, "ab", canceledStatus)
+	r.Elsewhere = func(_ context.Context, kind domain.Kind, id int64) (bool, error) {
+		return kind == domain.KindTask && id == 1 || kind == domain.KindMilestone && id == 7, nil
+	}
+
+	rep := w.reconcile(t, r, cards.ReconcileOptions{CreatedAfter: scope, Apply: true})
+
+	wantReconcileCounts(t, rep, 0, 1, 0, 0)
+	if len(rep.Items) != 1 || rep.Items[0].Key != "PROJ-3" {
+		t.Errorf("items = %+v, want only the orphan", rep.Items)
+	}
+
+	broken := errors.New("broken")
+	r.Elsewhere = func(context.Context, domain.Kind, int64) (bool, error) { return false, broken }
+	if _, err := r.Reconcile(t.Context(), cards.ReconcileOptions{}); !errors.Is(err, broken) {
+		t.Errorf("err = %v, want the lookup's", err)
+	}
+}
+
+func TestReconcileStopsBeforeTheNextCard(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, allKinds...)
+	w.fake.SetOpenCards([]taskmanager.CardCandidate{candidate("PROJ-1", "T-8: Orphan"), candidate("PROJ-2", "T-9: Orphan")})
+	stop := make(chan struct{})
+
+	rep, err := w.reconciler(t, "ab", canceledStatus).Reconcile(t.Context(), cards.ReconcileOptions{
+		CreatedAfter: scope, Apply: true, Stop: stop, OnItem: func(cards.ReconcileItem) { close(stop) },
+	})
+
+	if !errors.Is(err, cards.ErrStopped) || rep.Cancelled != 1 {
+		t.Errorf("Reconcile = %+v, %v; want it stopped after one", rep, err)
+	}
+	if calls := w.fake.Calls(); len(calls) != 1 {
+		t.Errorf("calls = %v, want one", ops(calls))
 	}
 }

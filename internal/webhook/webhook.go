@@ -39,11 +39,13 @@ type Delivery struct {
 	UpdatedAt        time.Time
 }
 
-// DeliveryFilter selects ledger rows. A zero Limit means the store's default.
+// DeliveryFilter selects ledger rows. A zero Limit means the store's default,
+// and a non-zero MaxID leaves out the rows with a higher ID.
 type DeliveryFilter struct {
 	SubscriptionID int64
 	OnlyFailed     bool
 	Limit          int
+	MaxID          int64
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)

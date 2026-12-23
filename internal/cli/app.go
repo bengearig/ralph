@@ -13,10 +13,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/embed"
-	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
@@ -149,44 +148,30 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 		return nil, err
 	}
 	log := newLogger(rt.Err, cfg.Log)
-	var embedder embed.Embedder
-	if cfg.Embeddings.Provider == "ollama" {
-		embedder = ollama.FromConfig(cfg.Embeddings)
-	}
-	idx := &search.Index{
-		Embedder: embedder,
-		Chunker:  search.Chunker{MaxChars: cfg.Embeddings.Chunk.MaxChars, OverlapChars: cfg.Embeddings.Chunk.OverlapChars},
-		Timeout:  cfg.Embeddings.Timeout,
-		Log:      log,
-	}
-	scope, err := loopScope(rt, projectDir, cfg)
-	if err != nil {
+	svcOpts := appservice.Options(cfg, log)
+	if svcOpts.LoopScope, err = loopScope(rt, projectDir, cfg); err != nil {
 		return nil, err
 	}
-	svc, err := service.New(st, service.Options{
-		LoopScope:      scope,
-		ProjectID:      project.Project.ID,
-		Log:            log,
-		StallThreshold: cfg.Loop.StallThreshold,
-		LoopGuard:      looplock.NewGuard(config.LoopLockPath(projectDir, cfg)),
-		Index:          idx,
-		SearchLimit:    cfg.Search.Limit,
-		CardProvider:   cardProviderName(cfg),
-		CardKinds:      cfg.TaskManager.CardKinds,
-		StoreID:        cfg.TaskManager.StoreID,
-		TakenStoreIDs:  takenStoreIDs(projectDir, cfg),
-	})
+	svcOpts.ProjectID = project.Project.ID
+	svcOpts.LoopGuard = looplock.NewGuard(config.LoopLockPath(projectDir, cfg))
+	svcOpts.TakenStoreIDs = takenStoreIDs(projectDir, cfg)
+	svc, err := service.New(st, svcOpts)
 	if err != nil {
 		return nil, err
-	}
-	var indexer processor.Indexer
-	if embedder != nil {
-		indexer = idx
 	}
 	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
 	for _, o := range opts {
 		o(a)
 	}
+	if a.proc, err = a.newProcessor(svcOpts.Index); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// newProcessor builds the processor of the app's project over its notifiers,
+// embedding with index when it has an embedder.
+func (a *app) newProcessor(index *search.Index) (*processor.Processor, error) {
 	list, err := a.notifierList()
 	if err != nil {
 		return nil, err
@@ -195,18 +180,18 @@ func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string,
 	if err != nil {
 		return nil, err
 	}
-	a.proc, err = processor.New(processor.Options{
-		Store:     st,
-		ProjectID: project.Project.ID,
+	var indexer processor.Indexer
+	if index.Embedder != nil {
+		indexer = index
+	}
+	return processor.New(processor.Options{
+		Store:     a.st,
+		ProjectID: a.project.Project.ID,
 		Handlers:  handlers,
 		Indexer:   indexer,
 		Clock:     func() time.Time { return time.Now().UTC() },
-		Log:       log,
+		Log:       a.log,
 	})
-	if err != nil {
-		return nil, err
-	}
-	return a, nil
 }
 
 // loopScope is the limit a loop's session marker puts on the project's store.
@@ -216,14 +201,6 @@ func loopScope(rt Runtime, projectDir string, cfg *config.Config) (*service.Loop
 		return nil, nil
 	}
 	return loop.ParseSessionMarker(value, config.StoreIdentity(projectDir, cfg))
-}
-
-// cardProviderName is the configured task manager provider, empty for none.
-func cardProviderName(cfg *config.Config) string {
-	if cfg.TaskManager.Provider == config.TaskManagerNone {
-		return ""
-	}
-	return cfg.TaskManager.Provider
 }
 
 // takenStoreIDs returns a reader of the identifiers that have an ID file in the
@@ -379,9 +356,17 @@ func lookupEnviron(environ []string, name string) (string, bool) {
 // Close releases the store.
 func (a *app) Close() error { return a.st.Close() }
 
+// appOptions are the builder's replacements for the parts of an app.
+func (b *builder) appOptions() []appOption {
+	return []appOption{
+		withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker),
+		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness),
+	}
+}
+
 // withApp opens the project for cmd, runs fn and closes the app, joining a close error to fn's.
 func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *app) error) error {
-	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker), withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness))
+	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), b.appOptions()...)
 	if err != nil {
 		return err
 	}

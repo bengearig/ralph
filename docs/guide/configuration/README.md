@@ -21,6 +21,7 @@ commands here in a shell.
 - [Receive, import and init](receive-import-and-init.md): `receive`, `import` and `init`.
 - [Search and embeddings](search-and-embeddings.md): `embeddings` and `search`.
 - [Processing and output](processing-and-output.md): `processor`, `log` and `ui`.
+- [Server](server.md): `server`.
 
 ## Config files
 
@@ -79,8 +80,17 @@ export RALPH_TASK_MANAGER__CARD_KINDS=initiative,milestone
 
 ## Flags
 
-One setting has a flag: `--log-level` sets `log.level`. Other flags, such as `--json`, `--project-dir` and `--config`,
-say how a command runs and are not settings.
+Some flags set a setting:
+
+| Flag | Setting | Commands |
+|---|---|---|
+| `--log-level` | `log.level` | Any command. |
+| `--db` | `storage.path` | [`ralph serve`](server.md) and [`ralph server`](server.md#flags-and-the-database). |
+| `--listen` | `server.listen` | [`ralph serve`](server.md). |
+| `--no-processor` | `server.processor`, as `false` | [`ralph serve`](server.md). |
+
+Other flags, such as `--json`, `--project-dir`, `--config` and `ralph serve --allow-non-loopback`, say how a command runs
+and are not settings.
 
 ## Secrets
 

@@ -42,6 +42,9 @@ is used to work out where to
 [open its pull requests](../configuration/git-and-pull-requests.md#pull-requests). ralph does not clone it, and never
 looks for another checkout.
 
+Everyone who can read the project sees the remote URL, so ralph refuses to set one that carries credentials, a query or
+a fragment. An ssh user name without a password, as in `git@github.com:owner/repo`, is allowed.
+
 `ralph project repo remove` refuses the primary repository, and one that a milestone names.
 
 ## How a milestone's repository is chosen

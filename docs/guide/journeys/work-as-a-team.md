@@ -15,7 +15,8 @@ it: the database is on your machine and git does not track it. This journey gets
 | Several people or machines | [The committed export](../systems/plan-sharing.md#share-through-git): text files of the plan that travel through git. |
 | Your own checkouts side by side on one machine | [A shared database path](../systems/plan-sharing.md#share-a-database-path). |
 
-A [hosted server](../operating/hosted-server.md) that everyone connects to is planned and not available yet.
+A [hosted server](../operating/hosted-server.md) keeps one plan behind an HTTP API, but the CLI and Claude Code cannot
+connect to one yet, so it is not a way to share here.
 
 **Decide:** for you and Sam it is the committed export, and the rest of this journey uses it.
 

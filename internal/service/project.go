@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -28,12 +29,21 @@ type RepositoryPatch struct {
 func (s *Service) ownRepository(ctx context.Context, id int64) (domain.Repository, error) {
 	r, err := s.store.GetRepository(ctx, id)
 	if err != nil {
-		return domain.Repository{}, err
+		return domain.Repository{}, asMissing(err, "repository", id)
 	}
 	if r.ProjectID != s.projectID {
-		return domain.Repository{}, store.ErrNotFound
+		return domain.Repository{}, notFound("repository", id)
 	}
 	return r, nil
+}
+
+// checkRemoteURL refuses a URL to be bound that carries credentials, without
+// repeating any of it.
+func checkRemoteURL(url string) error {
+	if pr.CarriesCredentials(url) {
+		return fmt.Errorf("%w: a remote URL must not carry credentials, a query or a fragment (an ssh user name is allowed)", domain.ErrInvalid)
+	}
+	return nil
 }
 
 // GetProject returns the service's project with its repositories, the primary
@@ -47,6 +57,13 @@ func (s *Service) GetProject(ctx context.Context) (ProjectView, error) {
 	if err != nil {
 		return ProjectView{}, err
 	}
+	return NewProjectView(p, repos), nil
+}
+
+// NewProjectView is the view of a project bound to the repositories, the primary
+// one listed first.
+func NewProjectView(p domain.Project, repos []domain.Repository) ProjectView {
+	repos = slices.Clone(repos)
 	slices.SortStableFunc(repos, func(a, b domain.Repository) int {
 		switch {
 		case a.Primary == b.Primary:
@@ -60,19 +77,25 @@ func (s *Service) GetProject(ctx context.Context) (ProjectView, error) {
 		ID:           domain.FormatID(domain.KindProject, p.ID),
 		Slug:         p.Slug,
 		Name:         p.Name,
+		ArchivedAt:   tsIfSet(p.ArchivedAt),
 		Repositories: make([]RepositoryView, 0, len(repos)),
 	}
 	for _, r := range repos {
 		view.Repositories = append(view.Repositories, repositoryView(r))
 	}
-	return view, nil
+	return view
 }
 
 // AddRepository binds a repository to the project. The first repository of a
 // project is primary whatever Primary says. It returns an error wrapping
-// domain.ErrInvalid for a blank name and store.ErrConflict for a name in use.
+// domain.ErrInvalid for a blank name or a remote URL with credentials and
+// store.ErrConflict for a name in use.
 func (s *Service) AddRepository(ctx context.Context, in RepositoryInput) (RepositoryView, error) {
 	if err := domain.RequireText("name", in.Name); err != nil {
+		return RepositoryView{}, err
+	}
+	remote := strings.TrimSpace(in.RemoteURL)
+	if err := checkRemoteURL(remote); err != nil {
 		return RepositoryView{}, err
 	}
 	branch := strings.TrimSpace(in.BaseBranch)
@@ -80,11 +103,11 @@ func (s *Service) AddRepository(ctx context.Context, in RepositoryInput) (Reposi
 		branch = defaultBaseBranch
 	}
 	var view RepositoryView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.transaction(ctx, func(tx *Service) error {
 		r := domain.Repository{
 			ProjectID:  tx.projectID,
 			Name:       strings.TrimSpace(in.Name),
-			RemoteURL:  strings.TrimSpace(in.RemoteURL),
+			RemoteURL:  remote,
 			BaseBranch: branch,
 		}
 		if err := tx.store.CreateRepository(ctx, &r); err != nil {
@@ -107,11 +130,11 @@ func (s *Service) AddRepository(ctx context.Context, in RepositoryInput) (Reposi
 
 // UpdateRepository changes the fields of a repository that are set. It returns
 // store.ErrNotFound for a repository of another project, an error wrapping
-// domain.ErrInvalid for a blank name or base branch and store.ErrConflict for
-// a name in use.
+// domain.ErrInvalid for a blank name or base branch or a remote URL with
+// credentials and store.ErrConflict for a name in use.
 func (s *Service) UpdateRepository(ctx context.Context, id int64, p RepositoryPatch) (RepositoryView, error) {
 	var view RepositoryView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.transaction(ctx, func(tx *Service) error {
 		r, err := tx.ownRepository(ctx, id)
 		if err != nil {
 			return err
@@ -124,6 +147,9 @@ func (s *Service) UpdateRepository(ctx context.Context, id int64, p RepositoryPa
 		}
 		if p.RemoteURL != nil {
 			r.RemoteURL = strings.TrimSpace(*p.RemoteURL)
+			if err := checkRemoteURL(r.RemoteURL); err != nil {
+				return err
+			}
 		}
 		if p.BaseBranch != nil {
 			if err := domain.RequireText("base branch", *p.BaseBranch); err != nil {
@@ -148,7 +174,7 @@ func (s *Service) UpdateRepository(ctx context.Context, id int64, p RepositoryPa
 // the primary changes nothing.
 func (s *Service) SetPrimaryRepository(ctx context.Context, id int64) (RepositoryView, error) {
 	var view RepositoryView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.transaction(ctx, func(tx *Service) error {
 		r, err := tx.ownRepository(ctx, id)
 		if err != nil {
 			return err
@@ -171,7 +197,7 @@ func (s *Service) SetPrimaryRepository(ctx context.Context, id int64) (Repositor
 // RemoveRepository deletes a repository. It returns store.ErrConflict for the
 // primary repository and for one a milestone uses.
 func (s *Service) RemoveRepository(ctx context.Context, id int64) error {
-	return s.InTx(ctx, func(tx *Service) error {
+	return s.transaction(ctx, func(tx *Service) error {
 		r, err := tx.ownRepository(ctx, id)
 		if err != nil {
 			return err

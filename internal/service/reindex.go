@@ -48,6 +48,51 @@ func (s *Service) Reindex(ctx context.Context, rebuild bool, progress func(done,
 	return rep, s.drainInbox(ctx)
 }
 
+// QueueReport summarizes a queued reindex.
+type QueueReport struct {
+	Rechunked int `json:"rechunked"`
+	// Queued counts the owners put in the index inbox; none without an embedder.
+	Queued int `json:"queued"`
+}
+
+// QueueReindex rewrites the chunks of every owner, as Reindex with rebuild
+// does, and in the same transaction queues each for the processor to embed, due
+// at once even if it was waiting for a retry. It embeds nothing.
+func (s *Service) QueueReindex(ctx context.Context) (QueueReport, error) {
+	if s.index == nil {
+		return QueueReport{}, errors.New("search index is not configured")
+	}
+	var rep QueueReport
+	err := s.transaction(ctx, func(tx *Service) error {
+		rep = QueueReport{}
+		items, err := tx.allItems(ctx, tx.store)
+		if err != nil {
+			return err
+		}
+		for _, it := range items {
+			if _, err := tx.index.Chunk(ctx, tx.store, it); err != nil {
+				return err
+			}
+			rep.Rechunked++
+			if tx.index.Embedder == nil {
+				continue
+			}
+			if err := tx.store.CompleteIndexOwner(ctx, it.Owner); err != nil {
+				return err
+			}
+			if err := tx.store.EnqueueIndex(ctx, tx.projectID, it.Owner, tx.now()); err != nil {
+				return err
+			}
+			rep.Queued++
+		}
+		return nil
+	})
+	if err != nil {
+		return QueueReport{}, err
+	}
+	return rep, nil
+}
+
 // drainInbox runs one processor pass over the index inbox, ignoring waits, so
 // no row remains for an owner the backfill has fully embedded.
 func (s *Service) drainInbox(ctx context.Context) error {

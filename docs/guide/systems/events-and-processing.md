@@ -99,6 +99,32 @@ counts the deliveries newly queued.
 
 A failed item stays queued and does not make the command fail. An error from the database does.
 
+## On a server
+
+On a [hosted server](../operating/hosted-server.md), [`ralph serve`](../reference/cli/serve.md) processes every project
+in its database, so there is no `ralph process` to run. Every `processor.interval` it makes a pass for each project,
+including ones created since it started, and projects are processed side by side so that a slow receiver does not hold
+up the others. Archived projects are processed too. Every project uses the server's settings, and the environment of
+`ralph serve` must hold the secrets they name. Failures are logged with the project's slug and retried as below.
+
+The server also runs the [card syncs and reconciles](../integrations/task-manager.md#sync) requested through its API, one
+at a time for each project and apart from the passes, so a long one holds up no delivery. A job is run once: one with a
+failed item ends as failed, with its report. One interrupted by a restart is run again. A reconcile leaves the cards of
+the server's other projects alone and out of its report.
+
+`ralph serve --no-processor`, or `server.processor: false`, turns this off. Nothing is delivered or embedded and no
+card job is run; the work stays queued until `ralph serve` runs with processing on again. `ralph process` cannot do it
+instead, since it does not work a database with several projects.
+
+When the server stops it starts no new delivery, embedding or card; a card job with work left is queued again. What is
+in hand has [`server.shutdown_timeout`](../configuration/server.md#server-settings) to finish. Anything still running
+then is cut off, `ralph serve` exits 1, and it is tried again after a restart. A cut-off delivery may already have
+reached its destination, so it can arrive twice.
+
+After you change the embedding model or the chunking settings, run
+[`ralph server reindex`](../reference/cli/server.md#ralph-server-reindex) with one project's slug or `--all`. It rebuilds
+the search text and leaves the embedding to the server.
+
 ## Retries
 
 The first retry is due 30 seconds after a failure. The wait doubles with each further failure, up to one hour. A retry
@@ -134,7 +160,7 @@ subscription you disable is different: it misses the events delivered while it i
 
 | Key | Default | Environment variable | Meaning |
 |---|---|---|---|
-| `processor.interval` | `5s` | `RALPH_PROCESSOR__INTERVAL` | Wait between passes of `ralph process`; must be positive. |
+| `processor.interval` | `5s` | `RALPH_PROCESSOR__INTERVAL` | Wait between passes of `ralph process` and `ralph serve`; must be positive. |
 | `processor.auto` | `true` | `RALPH_PROCESSOR__AUTO` | Make a pass before commands. |
 | `processor.auto_timeout` | `5s` | `RALPH_PROCESSOR__AUTO_TIMEOUT` | Longest an automatic pass may take; must be positive. |
 

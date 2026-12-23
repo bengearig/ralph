@@ -1,6 +1,6 @@
 # Data model
 
-The full intended data model, including the search, integration, and hosted entities.
+The data model, including the search, integration, and hosted entities. An entity is a table of the SQLite schema, under the name given in Groups where the two differ; what is marked future is not in the schema.
 
 ```mermaid
 erDiagram
@@ -9,13 +9,14 @@ erDiagram
     %% Project scope is drawn from the project to its root entities; milestones, tasks, and notes inherit it through their initiative.
     %% An implicit initiative holds exactly one milestone, which holds exactly one task, and a milestone is implicit when its initiative is.
     %% A one-off task's source link belongs to its implicit initiative.
-    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links, and the branch and commit records of initiatives, milestones and tasks.
+    %% Exported as plan files: initiatives, milestones with their dependencies, tasks, task notes, documents, card records and the source link, plus the clone's own ID file, which is generated from the store identifier and the display IDs. Local to a clone: the other tables outside the hosted identity ones, including PLAN_SYNC_BASE, ORIGIN_ID and IMPORT_RECORD with its links, and the branch and commit records of initiatives, milestones and tasks.
     PROJECT {
         int id PK
         string stable_id UK
         string slug UK
         string name
         int organization_id FK "future: null until organizations exist"
+        datetime archived_at
         datetime created_at
         datetime updated_at
     }
@@ -113,17 +114,18 @@ erDiagram
         string path UK "project-relative path"
         string content "snapshot when queued"
         string content_hash
-        int size_bytes
+        int size
         string status "pending, done, skipped, deferred"
+        string last_done_hash "hash of the content last processed"
         string note
+        datetime queued_at
         datetime processed_at
-        datetime created_at
-        datetime updated_at
     }
     IMPORT_LINK {
         int import_record_id PK, FK
         int document_id PK, FK
         string relation PK "created, updated, decision"
+        datetime created_at
     }
     STORE_META {
         string key PK
@@ -133,16 +135,26 @@ erDiagram
     %% Search
     CHUNK {
         int id PK
-        int project_id FK
-        string owner_kind "initiative, milestone, task, document"
+        string owner_kind "initiative, milestone, task, document; the owner gives the project"
         int owner_id
         int initiative_id "for filtering"
-        int sequence
+        int seq
         string text
         string content_hash
         string model "embedding model identity"
-        int dimensions
+        int dims
         blob embedding
+    }
+    INDEX_INBOX {
+        int id PK
+        int project_id FK
+        string owner_kind "one row per resource waiting to be embedded"
+        int owner_id
+        datetime queued_at
+        int attempts
+        string last_error
+        datetime next_attempt_at
+        datetime claimed_until
     }
 
     %% Integrations
@@ -193,10 +205,26 @@ erDiagram
         int project_id FK
         string type
         int version
-        string resource_kind
-        string resource_id
+        string kind "resource kind"
+        int resource_id
         string payload "json"
+        int actor_id FK "principal who made the change; null for local changes"
         datetime created_at
+    }
+    EVENT_CONSUMER {
+        int project_id PK, FK
+        string name PK
+        int last_event_id "the outbox is queued for it up to here"
+    }
+    EVENT_DELIVERY {
+        int id PK
+        int event_id FK "one row per event and consumer"
+        string consumer
+        int attempts
+        string last_error
+        datetime next_attempt_at
+        datetime claimed_until
+        datetime delivered_at
     }
     WEBHOOK_SUBSCRIPTION {
         int id PK
@@ -218,31 +246,51 @@ erDiagram
         datetime updated_at
     }
 
+    CARD_JOB {
+        int id PK
+        int project_id FK
+        string kind "sync or reconcile"
+        string params "JSON"
+        string state "queued, running, done or failed"
+        string report "JSON; empty without one"
+        string error
+        int requested_by FK "principal"
+        int attempts "claims so far"
+        datetime created_at
+        datetime started_at
+        datetime finished_at
+        datetime claimed_until
+    }
+
     %% Hosted
     PRINCIPAL {
         int id PK
-        string name
+        string name UK
         string kind "api_key first, user later"
+        boolean is_admin "server administrator"
         int user_account_id FK "future: null for API-key principals"
         datetime created_at
-        datetime disabled_at
+        datetime disabled_at "null while enabled"
     }
     API_KEY {
         int id PK
         int principal_id FK
         string name
-        string key_prefix "shown to identify the key"
+        string key_prefix UK "shown to identify the key"
         string key_hash "the key itself is never stored"
         datetime created_at
-        datetime last_used_at
-        datetime expires_at
+        int created_by FK "principal; null when made by the server CLI"
+        datetime expires_at "null for none"
         datetime revoked_at
+        int revoked_by FK "principal"
+        datetime last_used_at
     }
     PROJECT_ACCESS {
         int principal_id PK, FK
         int project_id PK, FK
-        string role
+        string role "read or write"
         datetime created_at
+        int created_by FK "principal"
     }
 
     %% Future: users and organizations
@@ -270,9 +318,12 @@ erDiagram
     PROJECT ||--o{ DOCUMENT : "owns"
     PROJECT ||--o{ IMPORT_RECORD : "owns"
     PROJECT ||--o{ EVENT : "emits"
+    PROJECT ||--o{ EVENT_CONSUMER : "registers"
+    PROJECT ||--o{ INDEX_INBOX : "queues"
     PROJECT ||--o{ PLAN_SYNC_BASE : "keeps the last synced plan"
     PROJECT ||--o{ WEBHOOK_SUBSCRIPTION : "has"
     PROJECT ||--o{ PROJECT_ACCESS : "grants"
+    PROJECT ||--o{ CARD_JOB : "queues"
     INITIATIVE ||--o{ MILESTONE : "has"
     REPOSITORY ||--o{ MILESTONE : "hosts the branch of"
     MILESTONE ||--o{ TASK : "orders"
@@ -287,14 +338,21 @@ erDiagram
     MILESTONE ||..o{ CHUNK : "indexed as"
     TASK ||..o{ CHUNK : "indexed as"
     DOCUMENT ||..o{ CHUNK : "indexed as"
+    INITIATIVE ||..o| INDEX_INBOX : "waits in"
+    MILESTONE ||..o| INDEX_INBOX : "waits in"
+    TASK ||..o| INDEX_INBOX : "waits in"
+    DOCUMENT ||..o| INDEX_INBOX : "waits in"
     INITIATIVE ||..o{ CARD : "has"
     MILESTONE ||..o{ CARD : "has"
     TASK ||..o{ CARD : "has"
     INITIATIVE ||--o| INITIATIVE_SOURCE : "has at most one"
+    EVENT ||--o{ EVENT_DELIVERY : "is queued as"
     EVENT ||--o{ WEBHOOK_DELIVERY : "is delivered as"
     WEBHOOK_SUBSCRIPTION ||--o{ WEBHOOK_DELIVERY : "receives"
     PRINCIPAL ||--o{ API_KEY : "authenticates with"
     PRINCIPAL ||--o{ PROJECT_ACCESS : "holds"
+    PRINCIPAL |o--o{ EVENT : "is the actor of"
+    PRINCIPAL |o--o{ CARD_JOB : "requested"
     ORGANIZATION |o--o{ PROJECT : "future: owns"
     USER_ACCOUNT |o--o{ PRINCIPAL : "future: acts as"
     ORGANIZATION ||--o{ ORGANIZATION_MEMBER : "future: has"
@@ -304,12 +362,18 @@ erDiagram
 ## Groups
 
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
-- Search: CHUNK.
-- Integrations: CARD, INITIATIVE_SOURCE, EVENT, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
-- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS.
+- Search: CHUNK, with its full-text table `chunks_fts`, and INDEX_INBOX.
+- Integrations: CARD, INITIATIVE_SOURCE, EVENT, EVENT_CONSUMER, EVENT_DELIVERY, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
+- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS, CARD_JOB. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 
+Table names are the entity names in lower case and plural, such as `task_notes` and `api_keys`, except for IMPORT_RECORD (`imports`), IMPORT_LINK (`import_documents`), and STORE_META, PROJECT_ACCESS, PLAN_SYNC_BASE and INDEX_INBOX, which are named as written in lower case.
+
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
+
+### Deleting a project
+
+Only an archived project can be deleted. Every row that belongs to it goes in one transaction, its grants included; principals, keys and STORE_META stay. CARD rows, which carry no foreign key, go too, those of resources deleted earlier included. No event is recorded, so pending deliveries are discarded and the cards at the task manager are left as they are.
 
 ### One-off tasks
 

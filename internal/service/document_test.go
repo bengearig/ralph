@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -196,6 +197,54 @@ func TestListDocuments(t *testing.T) {
 	}
 	if _, err := svc.GetDocument(ctx, 999); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("missing document error = %v, want store.ErrNotFound", err)
+	}
+}
+
+func TestUpdateDocumentUnchanged(t *testing.T) {
+	t.Parallel()
+	svc, st, p := projectService(t)
+	ctx := t.Context()
+	in := newInitiative(t, svc, "One")
+	v := newDocument(t, svc, DocumentInput{InitiativeID: in, Kind: domain.DocNote, Title: "Title", Body: "body"})
+	id := docID(t, v)
+	stored, err := svc.GetDocument(ctx, id)
+	mustCreate(t, err)
+
+	kind := domain.DocNote
+	for name, patch := range map[string]DocumentPatch{
+		"empty":         {},
+		"stored values": {Kind: &kind, Title: strPtr("  Title "), Body: strPtr("\n body \n")},
+	} {
+		row, err := st.GetDocument(ctx, id)
+		mustCreate(t, err)
+		events := len(eventsOf(t, st, p.ID))
+		got, err := svc.UpdateDocument(ctx, id, patch)
+		if err != nil || !reflect.DeepEqual(got, stored) {
+			t.Errorf("%s: view = %+v, %v; want %+v", name, got, err, stored)
+		}
+		after, err := st.GetDocument(ctx, id)
+		mustCreate(t, err)
+		if !after.UpdatedAt.Equal(row.UpdatedAt) {
+			t.Errorf("%s: updated_at moved from %v to %v", name, row.UpdatedAt, after.UpdatedAt)
+		}
+		requireTypes(t, eventsAfter(t, st, p.ID, events))
+	}
+
+	row, err := st.GetDocument(ctx, id)
+	mustCreate(t, err)
+	events := len(eventsOf(t, st, p.ID))
+	_, err = svc.UpdateDocument(ctx, id, DocumentPatch{Body: strPtr("other")})
+	mustCreate(t, err)
+	after, err := st.GetDocument(ctx, id)
+	mustCreate(t, err)
+	if !after.UpdatedAt.After(row.UpdatedAt) {
+		t.Errorf("a change left updated_at at %v", row.UpdatedAt)
+	}
+	requireTypes(t, eventsAfter(t, st, p.ID, events), event.DocumentUpdated)
+
+	mustCreate(t, st.SetInitiativeArchived(ctx, in, time.Now()))
+	if _, err := svc.UpdateDocument(ctx, id, DocumentPatch{}); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: err = %v, want ErrArchived", err)
 	}
 }
 

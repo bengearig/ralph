@@ -130,6 +130,21 @@ func (s *Store) inTx(ctx context.Context, fn func(*Store) error) error {
 	return nil
 }
 
+// inReadTx runs fn against one snapshot of the database without taking the
+// write lock; inside a transaction it joins it. fn must not write.
+func (s *Store) inReadTx(ctx context.Context, fn func(*Store) error) error {
+	if s.tx != nil {
+		return fn(s)
+	}
+	// ReadOnly makes the driver ignore _txlock and begin deferred.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("beginning read transaction: %w", mapBusy(err))
+	}
+	defer func() { _ = tx.Rollback() }()
+	return fn(&Store{db: s.db, q: busyQuerier{tx}, tx: tx, now: s.now, path: s.path})
+}
+
 // createdOr returns the creation time a caller gave a create, else now.
 func createdOr(given, now time.Time) time.Time {
 	if given.IsZero() {

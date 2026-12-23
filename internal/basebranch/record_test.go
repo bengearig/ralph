@@ -18,7 +18,7 @@ var recordTime = time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
 
 func (e *mergeEnv) mergedEvents(t *testing.T) int {
 	t.Helper()
-	es, err := e.st.ListEvents(t.Context(), e.pid, 0, 0)
+	es, err := e.st.ListEvents(t.Context(), e.pid, event.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestMergeRecordingFailureIsAWarning(t *testing.T) {
 
 func (e *mergeEnv) eventCount(t *testing.T, typ event.Type) int {
 	t.Helper()
-	es, err := e.st.ListEvents(t.Context(), e.pid, 0, 0)
+	es, err := e.st.ListEvents(t.Context(), e.pid, event.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}

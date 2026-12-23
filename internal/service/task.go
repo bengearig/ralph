@@ -103,12 +103,19 @@ func (s *Service) insertTask(ctx context.Context, t *domain.Task, parent domain.
 
 // recordTaskUpdated records task.updated with the task of parent as given.
 func (s *Service) recordTaskUpdated(ctx context.Context, t domain.Task, parent domain.Initiative, previousTitle string) (TaskView, error) {
-	view := taskView(t, nil, !parent.ArchivedAt.IsZero(), parent.Implicit)
-	var err error
-	if view.Source, err = s.oneOffSource(ctx, t, parent.Implicit); err != nil {
+	view, err := s.updatedTaskView(ctx, t, parent)
+	if err != nil {
 		return TaskView{}, err
 	}
 	return view, s.record(ctx, event.TaskUpdated, domain.KindTask, t.ID, view, renamed(previousTitle, t.Title))
+}
+
+// updatedTaskView is the view an update of parent's task returns.
+func (s *Service) updatedTaskView(ctx context.Context, t domain.Task, parent domain.Initiative) (TaskView, error) {
+	view := taskView(t, nil, !parent.ArchivedAt.IsZero(), parent.Implicit)
+	var err error
+	view.Source, err = s.oneOffSource(ctx, t, parent.Implicit)
+	return view, err
 }
 
 // recordTaskStatus records task.status_changed with the task as stored.
@@ -313,7 +320,8 @@ func (s *Service) archivedMilestones(ctx context.Context) (map[int64]bool, error
 // UpdateTask applies the patch. It returns ErrArchived when the initiative is
 // archived and an error wrapping domain.ErrInvalid for a blank title, a
 // position below 1, a DONE or CANCELLED task, or a task past PROPOSED left
-// without a description or acceptance criteria.
+// without a description or acceptance criteria. A patch that changes nothing
+// records no event.
 func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskView, error) {
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -327,7 +335,7 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 		if t.Status == domain.StatusDone || t.Status == domain.StatusCancelled {
 			return fmt.Errorf("%w: %s is %s and can no longer be edited", domain.ErrInvalid, domain.FormatID(domain.KindTask, id), t.Status)
 		}
-		previous := t.Title
+		unpatched := t
 		before, err := tx.derivedStatus(ctx, t.MilestoneID)
 		if err != nil {
 			return err
@@ -354,13 +362,17 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 			return fmt.Errorf("%w: %s is %s and needs a description and acceptance criteria; move it back to PROPOSED first",
 				domain.ErrInvalid, domain.FormatID(domain.KindTask, id), t.Status)
 		}
+		if t == unpatched {
+			view, err = tx.updatedTaskView(ctx, t, i)
+			return err
+		}
 		if err := tx.store.UpdateTask(ctx, &t); err != nil {
 			return err
 		}
 		if err := tx.chunk(ctx, taskItem(t, m.InitiativeID)); err != nil {
 			return err
 		}
-		if view, err = tx.recordTaskUpdated(ctx, t, i, previous); err != nil {
+		if view, err = tx.recordTaskUpdated(ctx, t, i, unpatched.Title); err != nil {
 			return err
 		}
 		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
@@ -451,7 +463,11 @@ func (s *Service) AddTaskNote(ctx context.Context, id int64, kind domain.NoteKin
 // its first TODO task, else nil. It returns ErrArchived when the milestone's
 // initiative is archived.
 func (s *Service) NextTask(ctx context.Context, milestoneID int64) (*TaskView, error) {
-	if err := s.CheckMilestoneWritable(ctx, milestoneID); err != nil {
+	// A read, which an archived project allows.
+	if _, _, err := s.ownMilestone(ctx, milestoneID); err != nil {
+		return nil, err
+	}
+	if err := s.requireWritable(ctx, domain.KindMilestone, milestoneID); err != nil {
 		return nil, err
 	}
 	for _, st := range []domain.Status{domain.StatusInProgress, domain.StatusTodo} {

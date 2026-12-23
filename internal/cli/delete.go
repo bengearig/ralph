@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -40,7 +41,7 @@ func runDelete(ctx context.Context, a *app, kind domain.Kind, id int64, o delete
 		if o.dryRun {
 			verb = "Would delete"
 		}
-		if err := writeDeleteView(a, verb, preview); err != nil {
+		if err := writeDeleteView(a.rt.Out, verb, preview); err != nil {
 			return err
 		}
 	}
@@ -60,19 +61,19 @@ func runDelete(ctx context.Context, a *app, kind domain.Kind, id int64, o delete
 	if a.json {
 		return writeJSON(a.rt.Out, done)
 	}
-	return writeDeleteView(a, "Deleted", done)
+	return writeDeleteView(a.rt.Out, "Deleted", done)
 }
 
-func writeDeleteView(a *app, verb string, v service.DeleteView) error {
+func writeDeleteView(w io.Writer, verb string, v service.DeleteView) error {
 	line := fmt.Sprintf("%s %s", verb, v.ID)
 	if c := formatCounts(v.Deleted); c != "" {
 		line += ": " + c
 	}
-	if _, err := fmt.Fprintln(a.rt.Out, line); err != nil {
+	if _, err := fmt.Fprintln(w, line); err != nil {
 		return err
 	}
 	for _, d := range v.Dependents {
-		if _, err := fmt.Fprintf(a.rt.Out, "  dependent: %s\n", d); err != nil {
+		if _, err := fmt.Fprintf(w, "  dependent: %s\n", d); err != nil {
 			return err
 		}
 	}

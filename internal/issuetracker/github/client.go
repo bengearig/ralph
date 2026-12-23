@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/version"
 )
@@ -29,13 +32,21 @@ type Client struct {
 	http    *http.Client
 }
 
+// classified adds a sentinel to an error without changing its message.
+type classified struct{ err, kind error }
+
+func (e classified) Error() string   { return e.err.Error() }
+func (e classified) Unwrap() []error { return []error{e.err, e.kind} }
+
+func unavailable(err error) error { return classified{err, issuetracker.ErrUnavailable} }
+
 // NewClient reads the token from the variable named by tokenEnv through
 // lookup. httpClient may be nil, in which case a client with the given timeout
 // is used. An empty baseURL means api.github.com.
 func NewClient(tokenEnv string, timeout time.Duration, lookup func(string) (string, bool), httpClient *http.Client, baseURL string) (*Client, error) {
 	token, ok := lookup(tokenEnv)
 	if !ok || strings.TrimSpace(token) == "" {
-		return nil, fmt.Errorf("the environment variable named by issue_tracker.github.token_env is not set or is blank")
+		return nil, classified{errors.New("the environment variable named by issue_tracker.github.token_env is not set or is blank"), domain.ErrInvalid}
 	}
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -86,15 +97,15 @@ func (c *Client) send(ctx context.Context, method, path string, payload any) ([]
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("github: %s %s: %w", method, path, c.scrub(err))
+		return nil, nil, unavailable(fmt.Errorf("github: %s %s: %w", method, path, c.scrub(err)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("github: %s %s: read response: %w", method, path, c.scrub(err))
+		return nil, nil, unavailable(fmt.Errorf("github: %s %s: read response: %w", method, path, c.scrub(err)))
 	}
 	if len(data) > maxResponseBody {
-		return nil, nil, fmt.Errorf("github: %s %s: response exceeds %d bytes", method, path, maxResponseBody)
+		return nil, nil, unavailable(fmt.Errorf("github: %s %s: response exceeds %d bytes", method, path, maxResponseBody))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, nil, c.apiError(method, path, resp.StatusCode, data)
@@ -111,7 +122,8 @@ func (c *Client) scrub(err error) error {
 }
 
 func (c *Client) apiError(method, path string, status int, body []byte) error {
-	msg := responseMessage(body)
+	// Masked before it is shortened, which could otherwise leave part of the token.
+	msg := responseMessage(bytes.ReplaceAll(body, []byte(c.token), []byte("***")))
 	msg = strings.ReplaceAll(msg, c.token, "***")
 	s := fmt.Sprintf("github: %s %s: %d %s", method, path, status, http.StatusText(status))
 	if msg != "" {
@@ -128,7 +140,15 @@ func (c *Client) apiError(method, path string, status int, body []byte) error {
 	case status == http.StatusNotFound:
 		s += "; check the reference, and that the token can see the repository"
 	}
-	return fmt.Errorf("%s", s)
+	err := errors.New(s)
+	switch {
+	case status == http.StatusNotFound || status == http.StatusGone:
+		return classified{err, issuetracker.ErrNotFound}
+	case status == http.StatusUnauthorized || status == http.StatusForbidden ||
+		status == http.StatusTooManyRequests || status >= http.StatusInternalServerError:
+		return unavailable(err)
+	}
+	return err
 }
 
 func responseMessage(body []byte) string {

@@ -164,7 +164,8 @@ func (s *Service) ListDocuments(ctx context.Context, f DocumentFilter) ([]Docume
 
 // UpdateDocument applies the patch. It returns ErrArchived when the document
 // or its initiative is archived and an error wrapping domain.ErrInvalid for a
-// blank title or an unknown kind.
+// blank title or an unknown kind. A patch that changes nothing records no
+// event.
 func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch) (DocumentView, error) {
 	var view DocumentView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -175,7 +176,7 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		if err := tx.requireWritable(ctx, domain.KindDocument, id); err != nil {
 			return err
 		}
-		previous := d.Title
+		before := d
 		if p.Kind != nil {
 			k, err := domain.ParseDocKind(string(*p.Kind))
 			if err != nil {
@@ -192,6 +193,10 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		if p.Body != nil {
 			d.Body = strings.TrimSpace(*p.Body)
 		}
+		if d == before {
+			view, err = tx.documentViewOf(ctx, d)
+			return err
+		}
 		if err := tx.store.UpdateDocument(ctx, &d); err != nil {
 			return err
 		}
@@ -201,7 +206,7 @@ func (s *Service) UpdateDocument(ctx context.Context, id int64, p DocumentPatch)
 		if view, err = tx.documentViewOf(ctx, d); err != nil {
 			return err
 		}
-		return tx.record(ctx, event.DocumentUpdated, domain.KindDocument, id, view, renamed(previous, d.Title))
+		return tx.record(ctx, event.DocumentUpdated, domain.KindDocument, id, view, renamed(before.Title, d.Title))
 	})
 	return view, err
 }

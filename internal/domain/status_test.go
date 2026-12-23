@@ -77,7 +77,8 @@ func TestCheckTransitionGuards(t *testing.T) {
 	}
 
 	err := task(StatusProposed, " ", "").CheckTransition(StatusTodo, "")
-	if !errors.Is(err, ErrInvalidTransition) || !strings.Contains(err.Error(), "description and acceptance criteria") {
+	if !errors.Is(err, ErrInvalidTransition) || !errors.Is(err, ErrMissingRequirement) ||
+		!strings.Contains(err.Error(), "description and acceptance criteria") {
 		t.Errorf("both blank: err = %v", err)
 	}
 	err = task(StatusProposed, "", "ac").CheckTransition(StatusTodo, "")
@@ -93,7 +94,8 @@ func TestCheckTransitionGuards(t *testing.T) {
 	}
 
 	inProgress := task(StatusInProgress, "d", "ac")
-	if err := inProgress.CheckTransition(StatusBlocked, "  "); !errors.Is(err, ErrInvalidTransition) {
+	if err := inProgress.CheckTransition(StatusBlocked, "  "); !errors.Is(err, ErrInvalidTransition) ||
+		!errors.Is(err, ErrMissingRequirement) {
 		t.Errorf("blank reason: err = %v", err)
 	}
 	if err := inProgress.CheckTransition(StatusBlocked, "need help"); err != nil {
@@ -101,7 +103,7 @@ func TestCheckTransitionGuards(t *testing.T) {
 	}
 
 	err = task(StatusDone, "d", "ac").CheckTransition(StatusTodo, "")
-	if !errors.Is(err, ErrInvalidTransition) || !strings.Contains(err.Error(), "T-7") || !strings.Contains(err.Error(), "none; it is terminal") {
+	if !errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrMissingRequirement) || !strings.Contains(err.Error(), "T-7") || !strings.Contains(err.Error(), "none; it is terminal") {
 		t.Errorf("DONE to TODO: err = %v", err)
 	}
 	err = task(StatusProposed, "d", "ac").CheckTransition(StatusDone, "")

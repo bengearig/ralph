@@ -199,6 +199,45 @@ var indexInboxCases = []Case{
 		},
 	},
 	{
+		Name:   "claim-leaves-the-rows-up-to-the-cursor",
+		Covers: []string{"ClaimIndexItems", "EnqueueIndex", "FailIndexItem", "ListIndexItems"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owners := w.owners()
+			order := []store.Owner{owners["task"], owners["initiative"], owners["document"], owners["milestone"]}
+			for _, o := range order {
+				enqueue(t, st, w.project.ID, o, inboxTime)
+			}
+			o := claimIndexOptions(w.project.ID)
+			all := claimIndex(t, st, o)
+			wantOwners(t, "claim from the start", indexOwners(all), order)
+			for _, it := range all {
+				noErr(t, "FailIndexItem", st.FailIndexItem(t.Context(), it.ID, "boom", o.Now))
+			}
+
+			o.AfterID, o.Limit = all[1].ID, 1
+			wantOwners(t, "limited claim after the cursor", indexOwners(claimIndex(t, st, o)), order[2:3])
+			o.Limit = 0
+			wantOwners(t, "rest after the cursor", indexOwners(claimIndex(t, st, o)), order[3:])
+			o.AfterID = all[3].ID
+			o.Now = o.Now.Add(2 * o.Lease)
+			if got := claimIndex(t, st, o); len(got) != 0 {
+				t.Fatalf("claim after the last row = %+v, want none", got)
+			}
+
+			listed, err := st.ListIndexItems(t.Context(), w.project.ID, false, 0)
+			noErr(t, "ListIndexItems", err)
+			for _, it := range listed {
+				if it.ID > all[1].ID {
+					continue
+				}
+				if it.Attempts != 1 || !it.ClaimedUntil.IsZero() {
+					t.Fatalf("row at or before the cursor = %+v, want 1 attempt and no claim", it)
+				}
+			}
+		},
+	},
+	{
 		Name:   "complete-removes-the-row-by-id-and-by-owner",
 		Covers: []string{"CompleteIndexItem", "CompleteIndexOwner", "ClaimIndexItems", "EnqueueIndex", "CountIndexQueue"},
 		Run: func(t *testing.T, st store.Store) {
@@ -245,6 +284,23 @@ var indexInboxCases = []Case{
 				}
 				sameTime(t, "next attempt", again[i].NextAttemptAt, next)
 			}
+		},
+	},
+	{
+		Name:   "release-undoes-the-claim-and-its-attempt",
+		Covers: []string{"ReleaseIndexItem", "ClaimIndexItems", "EnqueueIndex"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			enqueue(t, st, w.project.ID, w.owners()["task"], inboxTime)
+			o := claimIndexOptions(w.project.ID)
+			got := claimIndex(t, st, o)
+			noErr(t, "ReleaseIndexItem", st.ReleaseIndexItem(t.Context(), got[0].ID))
+			noErr(t, "ReleaseIndexItem again", st.ReleaseIndexItem(t.Context(), got[0].ID))
+			again := claimIndex(t, st, o)
+			if len(again) != 1 || again[0].Attempts != 1 {
+				t.Fatalf("claimed again = %+v, want the row with 1 attempt", again)
+			}
+			wantErr(t, "ReleaseIndexItem of an unknown ID", st.ReleaseIndexItem(t.Context(), got[0].ID+100), store.ErrNotFound)
 		},
 	},
 	{

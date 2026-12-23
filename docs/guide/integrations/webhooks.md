@@ -19,8 +19,12 @@ ralph webhook add merges https://example.com/hooks/merged --secret-env RALPH_WEB
 ```
 
 A name is lowercase letters, digits and hyphens. The URL is `http` or `https`; use `https` outside your own machine, as
-the request carries your plan's text. Without `--event`, the webhook receives every type. Webhooks are kept in your
-database, so another clone does not have them.
+the request carries your plan's text. A URL with a user name or password, a query (`?`) or a fragment (`#`) is refused.
+Without `--event`, the webhook receives every type. Webhooks are kept in your database, so another clone does not have
+them.
+
+A path can hold a secret, as some services' webhook URLs do, so ralph shows a URL as its scheme and host only, such as
+`https://example.com/***`. You cannot read the rest back.
 
 ```sh
 ralph webhook list
@@ -112,7 +116,8 @@ attempt is signed with its own timestamp.
 
 Answer with any `2xx` status within 10 seconds. Anything else is a failure, including a redirect, which ralph does not
 follow. A failed delivery is [retried](../systems/events-and-processing.md#retries) until it succeeds, and only to the
-webhooks that failed.
+webhooks that failed. If a receiver's response repeats the signing secret or the URL's path, ralph records `[redacted]`
+in its place.
 
 The same event can arrive more than once, and a retried one can arrive after later events. Use `X-Ralph-Delivery` to
 ignore repeats.

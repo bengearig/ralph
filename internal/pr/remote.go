@@ -59,6 +59,43 @@ func ParseRemoteURL(raw string) (host string, segments []string, err error) {
 	return strings.ToLower(host), segments, nil
 }
 
+// CarriesCredentials reports whether a remote URL holds something that may be a
+// secret: user information other than an ssh user name, a query or a fragment.
+func CarriesCredentials(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if strings.Contains(raw, "://") {
+		// Looked for in the text: url.Parse drops an empty fragment.
+		if strings.ContainsAny(raw, "?#") {
+			return true
+		}
+		u, err := url.Parse(raw)
+		// An opaque URL, such as git::https://..., hides its user information.
+		if err != nil || u.Opaque != "" {
+			return strings.Contains(raw, "@")
+		}
+		if u.User == nil {
+			return false
+		}
+		_, hasPassword := u.User.Password()
+		return u.Scheme != "ssh" || hasPassword
+	}
+	if isWindowsDrivePath(raw) {
+		return false
+	}
+	first, _, _ := strings.Cut(raw, "/")
+	user, rest, hasAt := strings.Cut(first, "@")
+	// user@host:path is the scp form.
+	return hasAt && (strings.Contains(user, ":") || !strings.Contains(rest, ":"))
+}
+
+func isWindowsDrivePath(s string) bool {
+	if len(s) < 3 || s[1] != ':' || (s[2] != '\\' && s[2] != '/') {
+		return false
+	}
+	letter := s[0] | 0x20
+	return letter >= 'a' && letter <= 'z'
+}
+
 // SplitOwnerRepo parses raw and requires it to be wantHost/<owner>/<repo>.
 func SplitOwnerRepo(raw, wantHost string) (Coordinates, error) {
 	host, segments, err := ParseRemoteURL(raw)

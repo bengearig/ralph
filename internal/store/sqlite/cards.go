@@ -57,6 +57,13 @@ func (s *Store) ListCards(ctx context.Context, provider string, kind domain.Kind
 		`SELECT `+cardColumns+` FROM cards WHERE provider = ? AND kind = ? ORDER BY entity_id`, provider, string(kind))
 }
 
+// projectCards matches the card records of the resources of project ?1.
+const projectCards = `(kind = 'initiative' AND entity_id IN (SELECT id FROM initiatives WHERE project_id = ?1))
+	OR (kind = 'milestone' AND entity_id IN (SELECT m.id FROM milestones m
+		JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?1))
+	OR (kind = 'task' AND entity_id IN (SELECT t.id FROM tasks t
+		JOIN milestones m ON m.id = t.milestone_id JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?1))`
+
 // ListProjectCards returns the project's records of every provider.
 func (s *Store) ListProjectCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error) {
 	const what = "listing project card records"
@@ -64,14 +71,7 @@ func (s *Store) ListProjectCards(ctx context.Context, projectID int64) ([]taskma
 		return nil, fmt.Errorf("%s: project ID is required: %w", what, domain.ErrInvalid)
 	}
 	return s.queryCards(ctx, what,
-		`SELECT `+cardColumns+` FROM cards WHERE
-		   (kind = 'initiative' AND entity_id IN (SELECT id FROM initiatives WHERE project_id = ?))
-		OR (kind = 'milestone' AND entity_id IN (
-		     SELECT m.id FROM milestones m JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?))
-		OR (kind = 'task' AND entity_id IN (
-		     SELECT t.id FROM tasks t JOIN milestones m ON m.id = t.milestone_id
-		     JOIN initiatives i ON i.id = m.initiative_id WHERE i.project_id = ?))
-		ORDER BY kind, entity_id, provider`, projectID, projectID, projectID)
+		`SELECT `+cardColumns+` FROM cards WHERE `+projectCards+` ORDER BY kind, entity_id, provider`, projectID)
 }
 
 // queryCards runs a query that selects cardColumns.
@@ -131,11 +131,11 @@ func (s *Store) ClaimCard(ctx context.Context, kind domain.Kind, entityID int64,
 		if err != nil {
 			return err
 		}
-		if r.Key != "" || r.AttemptedAt.After(now.Add(-stale)) {
+		if r.Key != "" || (r.LastError == "" && r.AttemptedAt.After(now.Add(-stale))) {
 			return nil
 		}
 		if _, err := tx.q.ExecContext(ctx,
-			`UPDATE cards SET attempted_at = ? WHERE kind = ? AND entity_id = ? AND provider = ?`,
+			`UPDATE cards SET attempted_at = ?, last_error = '' WHERE kind = ? AND entity_id = ? AND provider = ?`,
 			formatTime(now), string(kind), entityID, provider); err != nil {
 			return err
 		}

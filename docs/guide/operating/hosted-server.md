@@ -1,22 +1,342 @@
 ---
 title: Hosted server
 order: 4
-placeholder: true
 ---
 
 # Hosted server
 
-Running ralph as a shared server with an HTTP API is planned and not available yet.
+`ralph serve` puts plans behind an HTTP API, so that people, scripts and services can read and change them with API
+keys. You run it yourself, and you set it up in a shell: `ralph server` administers its database, and `curl` or your
+own client calls the API.
 
-This page will cover:
+**The CLI cannot yet connect to a server.** The planning commands, the loop, pull requests and Claude Code work on a
+local database only.
 
-- what the server is for, and its limits
-- choosing where it keeps its database, and starting and stopping it
-- creating the first administrator, then projects
-- principals, API keys, access grants and expiry
-- calling the HTTP API, including paging, version tags and errors
-- project settings for webhooks, issues and cards, and their secrets
-- archiving and deleting projects, and recovering administrator access
-- processing and reindexing on the server
-- network exposure and TLS
-- backing up the database
+## What it is, and its limits
+
+One server holds any number of projects. Each has its own initiatives, milestones, tasks, documents and webhooks, and
+access to it is granted key by key. The API covers planning, documents, search, events, webhooks, issue sources, cards
+and administration. It does nothing that needs a checkout: no loop, git drift or reconcile, pull requests, milestone
+merge or file import.
+
+- **One process.** Run a single `ralph serve` for a database. `ralph server` commands may run beside it.
+- **SQLite.** The database is a file on a local disk. A [Postgres](postgres.md) store is planned.
+- **Shared settings.** The issue tracker, the task manager, the stall threshold, search and embeddings are set once for
+  the server and apply to every project, with one set of tokens.
+- **IDs are numbered across the database**, so a project sees gaps in its own.
+
+## Choose the database
+
+The server needs its own database, and has no default path: give `--db`, or set
+[`storage.path`](../configuration/project-and-storage.md#storage). Do not point it at a project's `.ralph/ralph.db`:
+local commands refuse a database that holds more than one project. Your user config file applies to local projects
+too, so keep the server's path out of it.
+
+The database holds every project's plan, so keep its directory to yourself. The commands on this page use:
+
+```sh
+mkdir -p -m 700 "$HOME/ralph-server"
+export DB="$HOME/ralph-server/server.db"
+```
+
+The database is created on first use. Set `DB` in every terminal you use.
+
+## Start and stop it
+
+```sh
+ralph serve --db "$DB"
+```
+
+It logs the address it listens on, `127.0.0.1:8080` unless `--listen` or
+[`server.listen`](../configuration/server.md#server-settings) says otherwise, and stays in the foreground. In another
+terminal, check that it answers. This needs no key:
+
+```sh
+curl -sS http://127.0.0.1:8080/v1/health
+```
+
+To stop it, press Ctrl-C or send it `SIGTERM`. It stops taking requests, gives work in flight up to
+`server.shutdown_timeout` to finish, and exits `0`, or `1` if it had to cut something off.
+
+`ralph serve` reads no project config file. Its settings come from your user config file, a file named with
+`--config`, `RALPH_*` environment variables and flags; see [server settings](../configuration/server.md). Give
+`ralph server` commands the same settings, so that they open the same database.
+
+## Create the first administrator
+
+A *principal* is who holds keys and access: a person, a script or a service. A new database has none, so create an
+administrator, and a key for it, with `ralph server`, which opens the database directly:
+
+```sh
+ralph server principal add ops --admin --db "$DB"
+export RALPH_API_KEY="$(ralph server key create ops --name bootstrap --db "$DB")"
+```
+
+A key is printed once, when it is created; only its hash is stored. The command above puts it straight into an
+environment variable. Move it from there into your secret manager. If a key is lost, create another and revoke the old
+one.
+
+`RALPH_API_KEY` is a name these examples chose, not a setting that ralph reads.
+
+## Create a project
+
+```sh
+ralph server project create Recipes --slug recipes --db "$DB"
+```
+
+The slug names the project in API paths and cannot be changed. Without `--slug` it is derived from the name. A new
+project is empty, and nobody has access to it yet. An administrator can also create one with `POST /v1/projects`, and
+manage its repository records under `/v1/projects/{slug}/repositories`.
+
+## Principals, keys and access
+
+Being an administrator gives no access to a project's plan. Access comes from a *grant* of `read` or `write` on one
+project, held by the principal and shared by all of its keys. Reading and searching need `read`; anything that stores
+needs `write`.
+
+```sh
+ralph server grant set ops recipes write --db "$DB"
+ralph server principal add ci --db "$DB"
+ralph server grant set ci recipes read --db "$DB"
+export CI_KEY="$(ralph server key create ci --name pipeline --expires 90d --db "$DB")"
+
+ralph server principal list --db "$DB"
+ralph server key list --db "$DB"
+ralph server grant list --project recipes --db "$DB"
+```
+
+`--expires` takes whole days, such as `90d`, or a duration such as `12h`; without it a key does not expire. To rotate a
+key, create a second one for the same principal, switch over, and revoke the first. The grants stay.
+
+Disabling a principal rejects all of its keys until you enable it again:
+
+```sh
+ralph server principal disable ci --db "$DB"
+ralph server principal enable ci --db "$DB"
+```
+
+Revoking a key is permanent. Take the prefix from `ralph server key list`:
+
+```sh
+ralph server key revoke <prefix> --db "$DB"
+ralph server grant remove ci recipes --db "$DB"
+```
+
+Both ask for confirmation; `--yes` skips it. A revoked, expired or disabled key, and a removed grant, take effect on
+the next request.
+
+## Call the API
+
+Send the key as `Authorization: Bearer`. This shell function reads it from `RALPH_API_KEY` and hands it to `curl` on
+standard input, so it does not show in the process list:
+
+```sh
+export API=http://127.0.0.1:8080
+api() {
+  printf 'Authorization: Bearer %s\n' "$RALPH_API_KEY" | curl -sS --fail-with-body -H @- "$@"
+}
+```
+
+`--fail-with-body` makes `curl` exit with an error on an error status and still print the body. A request with a body
+needs `Content-Type: application/json`:
+
+```sh
+api -X POST "$API/v1/projects/recipes/initiatives" -H 'Content-Type: application/json' \
+  -d '{"title": "Shopping list", "brief": "Build a shopping list from the chosen recipes."}'
+api -X POST "$API/v1/projects/recipes/initiatives" -H 'Content-Type: application/json' \
+  -d '{"title": "Meal planner"}'
+```
+
+The responses give each initiative its ID, `I-1` and `I-2` in a new database.
+
+### Paging, version tags and errors
+
+The [OpenAPI description](../../../internal/api/openapi.yaml) lists every route with its access, parameters and
+schemas. A running server serves it without a key:
+
+```sh
+curl -sS "$API/v1/openapi.yaml"
+```
+
+A list answers `items` and, when there is more, `next_cursor`. `limit` sets the page size; pass the cursor back as
+`cursor`, with the same filters:
+
+```sh
+api "$API/v1/projects/recipes/initiatives?limit=1"
+api "$API/v1/projects/recipes/initiatives?limit=1&cursor=<next_cursor>"
+```
+
+Reading a single resource returns an `ETag`. Send it as `If-Match` to have a change refused if the resource changed
+since you read it. Without it the last write wins.
+
+```sh
+ETAG="$(api -D - -o /dev/null "$API/v1/projects/recipes/initiatives/I-1" | tr -d '\r' | sed -n 's/^[Ee][Tt]ag: //p')"
+api -X PATCH "$API/v1/projects/recipes/initiatives/I-1" -H "If-Match: $ETAG" \
+  -H 'Content-Type: application/json' -d '{"title": "Weekly shopping list"}'
+```
+
+An error has a stable `code`, a message and a request ID, which the server's log also holds:
+
+```json
+{"error":{"code":"not_found","message":"...","request_id":"..."}}
+```
+
+A project you have no grant on answers `not_found`, like one that does not exist.
+
+## Administer over the API
+
+An administrator's key can do the day-to-day administration from anywhere that reaches the server:
+
+```sh
+api -X POST "$API/v1/principals" -H 'Content-Type: application/json' -d '{"name": "bot"}'
+api -X PUT "$API/v1/grants/bot/recipes" -H 'Content-Type: application/json' -d '{"role": "read"}'
+export BOT_KEY="$(api -X POST "$API/v1/principals/bot/keys" -H 'Content-Type: application/json' \
+  -d '{"name": "reporting", "expires": "90d"}' | jq -r .key)"
+RALPH_API_KEY="$BOT_KEY" api "$API/v1/projects/recipes/initiatives"
+api "$API/v1/keys"
+api -X POST "$API/v1/keys/<prefix>/revoke"
+```
+
+The new key is in the `key` field of the response that creates it, and nowhere afterwards. The example uses
+[`jq`](https://jqlang.org/) to take it out.
+
+### Recover administrator access
+
+The API refuses, with `last_admin`, to revoke, disable or demote the last administrator that has a usable key. Keys can
+still expire or be lost. `ralph server` is not bound by that rule, so on the server's machine you can always get back
+in. Find the principal, enable it, make it an administrator and give it a key:
+
+```sh
+ralph server principal list --db "$DB"
+ralph server principal enable ops --db "$DB"
+ralph server principal admin ops --db "$DB"
+export RALPH_API_KEY="$(ralph server key create ops --name recovery --db "$DB")"
+```
+
+`ralph server principal admin` with `--off` takes the right away. Anyone who can open the database file can run these
+commands, so guard it as you would the keys.
+
+## Archive and delete a project
+
+An archived project can be read and searched, and refuses changes to its plan. Only an archived project can be
+deleted:
+
+```sh
+ralph server project create Scratch --db "$DB"
+ralph server project archive scratch --db "$DB"
+ralph server project unarchive scratch --db "$DB"
+ralph server project archive scratch --db "$DB"
+ralph server project delete scratch --confirm scratch --dry-run --db "$DB"
+ralph server project delete scratch --confirm scratch --db "$DB"
+ralph server project list --db "$DB"
+```
+
+Deleting is permanent: it removes the project's plan, documents, history, webhooks, card records and grants, and
+discards pending deliveries. Principals and keys stay. Cards and issue comments already sent stay where they are.
+
+Over the API an administrator uses `POST /v1/projects/{slug}/archive` and `unarchive`, and
+`DELETE /v1/projects/{slug}?confirm={slug}`, with `dry_run=true` to preview.
+
+## Webhooks, issues and cards
+
+Settings name the environment variables that hold secrets, never the secrets. `ralph serve` reads those variables from
+its own environment, so set them where it starts, and restart it when they change.
+
+### Issues and cards
+
+These are server-wide. Put them in a file such as `server.yaml` in the server's directory, and name it with `--config`
+when you start the server, as [below](#webhooks):
+
+```yaml
+issue_tracker:
+  provider: github
+task_manager:
+  provider: jira
+  jira:
+    base_url: https://example.atlassian.net
+    project_key: PROJ
+```
+
+| Secret | Variable | Setting that renames it |
+|---|---|---|
+| GitHub token | `RALPH_GITHUB_TOKEN` | `issue_tracker.github.token_env` |
+| Jira account email | `RALPH_JIRA_EMAIL` | `task_manager.jira.email_env` |
+| Jira API token | `RALPH_JIRA_TOKEN` | `task_manager.jira.token_env` |
+
+The [issue tracker](../integrations/issue-tracker.md) and [task manager](../integrations/task-manager.md) pages explain
+what each sends and the permissions its token needs. On a server you start from an issue with
+`POST /v1/projects/{slug}/initiatives/from-issue` or `one-off-tasks/from-issue`, naming it as
+`owner/repository#number` or by URL, and you queue card work with `card-jobs/sync` and `card-jobs/reconcile`.
+
+### Webhooks
+
+Webhooks belong to one project. Managing them needs an administrator that also has `write` on the project, because a
+webhook makes the server call a URL and read one of its environment variables. [Webhooks](../integrations/webhooks.md)
+describes the request a receiver gets and how to verify it.
+
+Stop the server, then start it with the signing secret and your settings file:
+
+```sh
+export RALPH_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+ralph serve --config "$HOME/ralph-server/server.yaml" --db "$DB"
+```
+
+Give the receiver the same secret. Then, in the other terminal:
+
+```sh
+api -X POST "$API/v1/projects/recipes/webhooks" -H 'Content-Type: application/json' \
+  -d '{"name": "build-bot", "url": "https://example.com/hooks/ralph", "secret_env": "RALPH_WEBHOOK_SECRET"}'
+api -X POST "$API/v1/projects/recipes/webhooks/build-bot/test"
+api "$API/v1/projects/recipes/webhook-deliveries"
+```
+
+The test reports a failure in its `ok` and `error` fields. A failed delivery is retried by itself.
+
+## Processing and reindexing
+
+`ralph serve` does the work of `ralph process` for every project: it delivers webhooks, updates cards and issues, and
+embeds text for search. See [on a server](../systems/events-and-processing.md#on-a-server). To serve without that work,
+which then stays queued, start it with `--no-processor`.
+
+Search by meaning needs [Ollama](../configuration/search-and-embeddings.md#ollama) or another configured provider. Set
+`embeddings.provider` to `none` for keyword search. After changing the embedding model or the chunking settings,
+rebuild the index, with the settings the server runs with. Leave out `--config` if the server has no settings file:
+
+```sh
+ralph server reindex recipes --config "$HOME/ralph-server/server.yaml" --db "$DB"
+ralph server reindex --all --config "$HOME/ralph-server/server.yaml" --db "$DB"
+api "$API/v1/projects/recipes/index"
+```
+
+The command only queues the text; the running server embeds it.
+
+## Network and TLS
+
+The server speaks plain HTTP and listens on loopback, so only its own machine reaches it. An address that is not
+loopback is refused unless you start it with `--allow-non-loopback`, which no setting replaces.
+
+**Never expose the server without TLS from a reverse proxy.** Every request carries a key, and anyone who can read the
+traffic can take it.
+
+- With the proxy on the same machine, keep the server on loopback and have the proxy forward to it. You need no flag.
+- With the proxy elsewhere, such as another container, listen on an address it can reach, with
+  `--listen` and `--allow-non-loopback`, and let only the proxy connect to that port.
+
+Clients then use the proxy's `https` URL as `API`.
+
+## Back up the database
+
+Stop the server and any `ralph server` command, then copy the database with the files beside it whose names start the
+same way:
+
+```sh
+mkdir -m 700 "$HOME/ralph-server/backup"
+cp "$DB"* "$HOME/ralph-server/backup/"
+```
+
+Keep your settings file and secrets with your usual backups; they are not in the database. To restore, stop the same
+programs, remove the database and the files beside it, and put the copies back. A restore also restores keys and grants
+as they were, so revoke again whatever you revoked since, and queued deliveries may be sent again.
+
+After you [update ralph](updating.md), restart the server. The new release may upgrade the database, keeping
+[a copy](updating.md#database-backups) from before.

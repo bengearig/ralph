@@ -2,9 +2,11 @@ package sqlite
 
 import (
 	"database/sql"
+	"math"
 	"path/filepath"
 	"slices"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
@@ -165,5 +167,121 @@ func TestEmbeddingIsStoredLittleEndianWithDimensions(t *testing.T) {
 	want := []byte{0, 0, 0x80, 0x3f, 0, 0, 0, 0xc0}
 	if !slices.Equal(blob, want) || dims != 2 {
 		t.Errorf("blob %v with %d dims, want %v with 2", blob, dims, want)
+	}
+}
+
+func TestKeywordScoreIsBM25(t *testing.T) {
+	t.Parallel()
+	s, p, i := planningFixture(t)
+	owner := store.Owner{Kind: domain.KindInitiative, ID: i.ID}
+	texts := []string{
+		"zebra zebra zebra",
+		"Zébra \x01\x02 gnu \x01",
+		"gnu\x00 zebra zebras",
+		"\x00zebra",
+		"nothing here",
+	}
+	chunks := make([]store.Chunk, len(texts))
+	total := 0
+	for n, text := range texts {
+		chunks[n] = store.Chunk{Text: text, ContentHash: text}
+		total += utf8.RuneCountInString(text)
+	}
+	if err := s.ReplaceChunks(t.Context(), owner, chunks); err != nil {
+		t.Fatal(err)
+	}
+	mean := float64(total) / float64(len(texts))
+	// df is 4 of 5 chunks.
+	idf := math.Log(1 + 1.5/4.5)
+	want := map[string]float64{}
+	for text, tf := range map[string]float64{texts[0]: 3, texts[1]: 1, texts[2]: 2, texts[3]: 1} {
+		norm := 0.25 + 0.75*float64(utf8.RuneCountInString(text))/mean
+		want[text] = idf * tf * 2.2 / (tf + 1.2*norm)
+	}
+
+	for _, query := range []string{"zebra", "zebra ZEBRA, Zebra"} {
+		hits, err := s.KeywordSearch(t.Context(), query, store.ChunkFilter{ProjectID: p.ID}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits) != len(want) {
+			t.Fatalf("query %q: %d hits, want %d", query, len(hits), len(want))
+		}
+		for _, h := range hits {
+			if math.Abs(h.Score-want[h.Chunk.Text]) > 1e-12 {
+				t.Errorf("query %q: score of %q = %v, want %v", query, h.Chunk.Text, h.Score, want[h.Chunk.Text])
+			}
+		}
+	}
+}
+
+func TestKeywordSearchBreaksTiesByChunkID(t *testing.T) {
+	t.Parallel()
+	s, p, i := planningFixture(t)
+	owner := store.Owner{Kind: domain.KindInitiative, ID: i.ID}
+	chunks := []store.Chunk{{Text: "tie", ContentHash: "a"}, {Text: "tie", ContentHash: "b"}, {Text: "tie", ContentHash: "c"}}
+	if err := s.ReplaceChunks(t.Context(), owner, chunks); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := s.KeywordSearch(t.Context(), "tie", store.ChunkFilter{ProjectID: p.ID}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 || hits[0].Chunk.ID != chunks[0].ID || hits[1].Chunk.ID != chunks[1].ID {
+		t.Errorf("hits = %+v, want chunks %d and %d", hits, chunks[0].ID, chunks[1].ID)
+	}
+}
+
+func TestKeywordSearchInsideATransactionSeesItsWrites(t *testing.T) {
+	t.Parallel()
+	s, p, i := planningFixture(t)
+	owner := store.Owner{Kind: domain.KindInitiative, ID: i.ID}
+	err := s.InTx(t.Context(), func(tx store.Store) error {
+		if err := tx.ReplaceChunks(t.Context(), owner, []store.Chunk{{Text: "pending", ContentHash: "h"}}); err != nil {
+			return err
+		}
+		hits, err := tx.KeywordSearch(t.Context(), "pending", store.ChunkFilter{ProjectID: p.ID}, 0)
+		if err == nil && len(hits) != 1 {
+			t.Errorf("%d hits inside the transaction, want 1", len(hits))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadTransactionKeepsItsSnapshotAndLetsWritersIn(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "ralph.db")
+	reader := openStore(t, path)
+	writer, err := Open(t.Context(), path, WithoutSync(), WithBusyTimeout(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	count := func(s *Store) int {
+		t.Helper()
+		var n int
+		if err := s.q.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM projects`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	err = reader.inReadTx(t.Context(), func(tx *Store) error {
+		before := count(tx)
+		if err := writer.CreateProject(t.Context(), &domain.Project{Slug: "late", Name: "Late"}); err != nil {
+			t.Errorf("write during a read transaction: %v", err)
+		}
+		if got := count(tx); got != before {
+			t.Errorf("%d projects inside the read transaction, want %d", got, before)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(reader); n != 1 {
+		t.Errorf("%d projects after the read transaction, want 1", n)
 	}
 }

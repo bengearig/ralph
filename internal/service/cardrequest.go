@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -72,6 +71,6 @@ func (s *Service) cardRequest(ctx context.Context, kind domain.Kind, id int64) (
 		}
 		return CardSource{Request: req, Parent: &CardParent{Kind: domain.KindMilestone, ID: t.MilestoneID}}, nil
 	default:
-		return CardSource{}, fmt.Errorf("%w: a %s has no card", domain.ErrInvalid, kind)
+		return CardSource{}, errNoCard(kind)
 	}
 }

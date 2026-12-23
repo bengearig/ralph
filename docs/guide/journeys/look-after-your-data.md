@@ -22,8 +22,8 @@ machine, how to back it up, and how to remove ralph.
 
 If you set `storage.path` to somewhere else inside the repository, ignore it yourself.
 
-Settings hold the names of secret variables, never the secrets. A webhook's URL is stored as you gave it, so do not put
-a token in it.
+Settings hold the names of secret variables, never the secrets. A webhook's URL is shown as its scheme and host only,
+but its path is stored, so the database holds any token in it.
 
 **Deleting is not erasing.** The database keeps the history of changes, so text you edited or deleted stays in it, and
 whatever you committed stays in git's history.

@@ -12,7 +12,7 @@ import (
 
 func eventsOf(t *testing.T, st store.Store, projectID int64) []event.Event {
 	t.Helper()
-	es, err := st.ListEvents(t.Context(), projectID, 0, 0)
+	es, err := st.ListEvents(t.Context(), projectID, event.Filter{})
 	if err != nil {
 		t.Fatalf("ListEvents: %v", err)
 	}

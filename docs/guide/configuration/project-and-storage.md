@@ -20,7 +20,7 @@ recorded. The loop's prompt uses the current setting.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `storage.path` | `""` | The database file. Empty means `ralph.db` in the project's `.ralph` directory. A relative path is taken from the project directory. |
+| `storage.path` | `""` | The database file. Empty means `ralph.db` in the project's `.ralph` directory. A relative path is taken from the project directory. [`ralph serve`](../reference/cli/serve.md) and [`ralph server`](../reference/cli/server.md) have no default and take a relative path from the working directory. |
 | `storage.allow_unsafe_path` | `false` | `true` or `false`. `true` opens a database on a network or virtual file system, which is refused otherwise. |
 
 Changing `storage.path` does not move the database. A checkout records which database it last opened and refuses a

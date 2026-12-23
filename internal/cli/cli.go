@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/fscheck"
@@ -46,6 +48,8 @@ type Runtime struct {
 	StoreOptions []sqlite.Option
 	// DetectFileSystem replaces the detection of the database's file system; production leaves it nil.
 	DetectFileSystem fscheck.Detector
+	// NewAPIHandler builds the handler serve runs; nil means api.New, as in production.
+	NewAPIHandler func(api.Options) http.Handler
 }
 
 type builder struct {
@@ -55,7 +59,7 @@ type builder struct {
 	loaded *config.Loaded
 	// watchClock drives watches; nil means the real clock.
 	watchClock watch.Clock
-	// clock supplies the time of a source check; nil means the real clock.
+	// clock supplies the time of source checks and server administration; nil means the real clock.
 	clock func() time.Time
 	// notifiers are handed to each opened app; tests set them.
 	notifiers []notifier.Notifier
@@ -63,6 +67,8 @@ type builder struct {
 	sender *webhook.Sender
 	// cardProvider replaces the task manager provider's builder; nil means the default.
 	cardProvider func() (taskmanager.Provider, error)
+	// cardJobLease replaces how long the server claims a card job; tests set it.
+	cardJobLease time.Duration
 	// tracker replaces the issue tracker; nil means the configured one.
 	tracker issuetracker.Tracker
 	// writeBackTracker replaces the builder of the issues notifier's tracker; nil means the configured one.
@@ -71,6 +77,8 @@ type builder struct {
 	lookupHarness harnessLookup
 	// chainOverview replaces loop.Overview in loop --merge; nil means the default.
 	chainOverview chainOverviewFunc
+	// wrapHandler wraps the handler serve runs; nil leaves it as it is.
+	wrapHandler func(http.Handler) http.Handler
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
@@ -101,7 +109,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(),
 	)
 	a.root = root
 	return a
@@ -140,12 +148,17 @@ func (a *builder) load() (*config.Loaded, error) {
 
 // loadConfig merges every configuration layer for projectDir.
 func loadConfig(rt Runtime, projectDir string, flags *pflag.FlagSet) (*config.Loaded, error) {
+	return loadLayers(rt, config.ProjectPath(projectDir), flags)
+}
+
+// loadLayers merges the configuration layers; an empty projectFile leaves the project's out.
+func loadLayers(rt Runtime, projectFile string, flags *pflag.FlagSet) (*config.Loaded, error) {
 	extra, err := flags.GetString("config")
 	if err != nil {
 		return nil, err
 	}
 	src := config.Sources{
-		ProjectFile: config.ProjectPath(projectDir),
+		ProjectFile: projectFile,
 		ExtraFile:   extra,
 		Environ:     rt.Environ,
 		Flags:       flags,

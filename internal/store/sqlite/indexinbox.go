@@ -37,7 +37,7 @@ func (s *Store) ClaimIndexItems(ctx context.Context, o store.ClaimIndexOptions) 
 		out = out[:0]
 		rows, err := tx.q.QueryContext(ctx,
 			`SELECT id, project_id, owner_kind, owner_id, queued_at, attempts, last_error, next_attempt_at, claimed_until
-			 FROM index_inbox WHERE project_id = ? ORDER BY id`, o.ProjectID)
+			 FROM index_inbox WHERE project_id = ? AND id > ? ORDER BY id`, o.ProjectID, o.AfterID)
 		if err != nil {
 			return err
 		}
@@ -101,6 +101,17 @@ func (s *Store) FailIndexItem(ctx context.Context, id int64, message string, nex
 	res, err := s.q.ExecContext(ctx,
 		`UPDATE index_inbox SET last_error = ?, next_attempt_at = ?, claimed_until = '' WHERE id = ?`,
 		message, formatTime(next), id)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return affectedOne(res, what)
+}
+
+// ReleaseIndexItem undoes the claim of an inbox row.
+func (s *Store) ReleaseIndexItem(ctx context.Context, id int64) error {
+	what := fmt.Sprintf("releasing index item %d", id)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE index_inbox SET claimed_until = '', attempts = MAX(attempts - 1, 0) WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}

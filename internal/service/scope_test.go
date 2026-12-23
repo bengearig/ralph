@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -35,18 +36,26 @@ func TestOwnershipHidesOtherProjects(t *testing.T) {
 		t.Errorf("ownNote own: %v", err)
 	}
 
-	errs := map[string]error{}
-	_, errs["initiative"] = svc.ownInitiative(ctx, b.initiative.ID)
-	_, _, errs["milestone"] = svc.ownMilestone(ctx, b.milestone.ID)
-	_, _, _, errs["task"] = svc.ownTask(ctx, b.task.ID)
-	_, errs["initiative document"] = svc.ownDocument(ctx, b.initDoc.ID)
-	_, errs["project document"] = svc.ownDocument(ctx, b.projectDoc.ID)
-	_, _, errs["note"] = svc.ownNote(ctx, b.note.ID)
-	for name, err := range errs {
-		if !errors.Is(err, store.ErrNotFound) {
-			t.Errorf("%s of another project: error = %v, want store.ErrNotFound", name, err)
-		} else if err.Error() != "not found" {
-			t.Errorf("%s of another project: message = %q, want %q", name, err, "not found")
+	const missing = 9999
+	rows := []struct {
+		what    string
+		foreign int64
+		get     func(id int64) error
+	}{
+		{"initiative", b.initiative.ID, func(id int64) error { _, err := svc.ownInitiative(ctx, id); return err }},
+		{"milestone", b.milestone.ID, func(id int64) error { _, _, err := svc.ownMilestone(ctx, id); return err }},
+		{"task", b.task.ID, func(id int64) error { _, _, _, err := svc.ownTask(ctx, id); return err }},
+		{"document", b.initDoc.ID, func(id int64) error { _, err := svc.ownDocument(ctx, id); return err }},
+		{"document", b.projectDoc.ID, func(id int64) error { _, err := svc.ownDocument(ctx, id); return err }},
+		{"task note", b.note.ID, func(id int64) error { _, _, err := svc.ownNote(ctx, id); return err }},
+	}
+	for _, r := range rows {
+		for _, id := range []int64{r.foreign, missing} {
+			err := r.get(id)
+			want := fmt.Sprintf("%s %d: not found", r.what, id)
+			if !errors.Is(err, store.ErrNotFound) || err.Error() != want {
+				t.Errorf("%s %d: error = %v, want store.ErrNotFound saying %q", r.what, id, err, want)
+			}
 		}
 	}
 
@@ -55,9 +64,6 @@ func TestOwnershipHidesOtherProjects(t *testing.T) {
 	}
 	if err := svc.CheckMilestoneWritable(ctx, b.milestone.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("CheckMilestoneWritable of another project: %v", err)
-	}
-	if _, err := svc.ownInitiative(ctx, 9999); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("ownInitiative missing: %v", err)
 	}
 }
 

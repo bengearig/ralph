@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,8 +76,10 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, secret string, e ev
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.URL, bytes.NewReader(body))
 	if err != nil {
-		return Result{Err: fmt.Errorf("webhook %s: %w", sub.Name, scrub(err))}
+		// The parse error quotes parts of the URL.
+		return Result{Err: fmt.Errorf("webhook %s: the URL is not valid", sub.Name)}
 	}
+	hidden := hiddenParts(req.URL, secret)
 	timestamp := strconv.FormatInt(s.Now().Unix(), 10)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "ralph-webhook")
@@ -86,7 +90,8 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, secret string, e ev
 
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return Result{Err: fmt.Errorf("webhook %s: %w", sub.Name, scrub(err))}
+		// A transport error can quote what the receiver sent.
+		return Result{Err: fmt.Errorf("webhook %s: %w", sub.Name, redactError(scrub(err), hidden))}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, readErr := io.ReadAll(io.LimitReader(resp.Body, s.MaxResponse))
@@ -94,20 +99,85 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, secret string, e ev
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return Result{Status: resp.StatusCode}
 	}
-	if len(data) > errorBodyLimit {
-		data = data[:errorBodyLimit]
+	// A receiver knows the secret and the URL and may echo them, and the error
+	// is stored, logged and shown. They are removed before truncating can split
+	// them.
+	text := redact(string(data), hidden)
+	if readErr != nil || int64(len(data)) >= s.MaxResponse {
+		text = trimPartial(text, hidden)
+	}
+	if len(text) > errorBodyLimit {
+		text = text[:errorBodyLimit]
 	}
 	msg := fmt.Sprintf("webhook %s: HTTP %d", sub.Name, resp.StatusCode)
-	if text := strings.TrimSpace(string(data)); text != "" {
+	if text = strings.TrimSpace(text); text != "" {
 		msg += ": " + text
 	} else if readErr != nil {
-		msg += ": " + readErr.Error()
+		msg += ": " + redact(readErr.Error(), hidden)
 	}
 	return Result{Status: resp.StatusCode, Err: errors.New(msg)}
 }
 
-// scrub drops the request URL that net/http adds to its errors, keeping the
-// scheme, host and path only where the error still names it.
+// hiddenParts returns what an error must not repeat, longest first so that no
+// part is left over from a shorter one inside it.
+func hiddenParts(u *url.URL, secret string) []string {
+	parts := []string{secret, u.RawQuery}
+	if query, err := url.QueryUnescape(u.RawQuery); err == nil {
+		parts = append(parts, query)
+	}
+	if path := u.EscapedPath(); path != "/" {
+		parts = append(parts, path, u.Path)
+	}
+	if u.User != nil {
+		name := u.User.Username()
+		password, _ := u.User.Password()
+		// The form net/http sends them in.
+		parts = append(parts, password, base64.StdEncoding.EncodeToString([]byte(name+":"+password)))
+		if password == "" {
+			// A token is often given as the user name.
+			parts = append(parts, name)
+		}
+	}
+	parts = slices.DeleteFunc(parts, func(p string) bool { return p == "" })
+	slices.SortStableFunc(parts, func(a, b string) int { return len(b) - len(a) })
+	return parts
+}
+
+// redact replaces every hidden part of s in one pass, so that no replacement is
+// itself replaced.
+func redact(s string, hidden []string) string {
+	pairs := make([]string, 0, 2*len(hidden))
+	for _, h := range hidden {
+		pairs = append(pairs, h, "[redacted]")
+	}
+	return strings.NewReplacer(pairs...).Replace(s)
+}
+
+// trimPartial drops the start of a hidden part from the end of a cut-off body,
+// which redacting earlier parts can move within the error limit.
+func trimPartial(s string, hidden []string) string {
+	cut := 0
+	for _, h := range hidden {
+		for n := min(len(h)-1, len(s)); n > cut; n-- {
+			if strings.HasSuffix(s, h[:n]) {
+				cut = n
+				break
+			}
+		}
+	}
+	return s[:len(s)-cut]
+}
+
+// redactError keeps err, and so what it wraps, unless its text holds a hidden
+// part.
+func redactError(err error, hidden []string) error {
+	if text := redact(err.Error(), hidden); text != err.Error() {
+		return errors.New(text)
+	}
+	return err
+}
+
+// scrub drops the request URL that net/http adds to its errors.
 func scrub(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {

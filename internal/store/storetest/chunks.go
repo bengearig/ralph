@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -116,6 +117,37 @@ func archiveInitiativeAndWide(t *testing.T, st store.Store, w chunkWorld) {
 	t.Helper()
 	noErr(t, "SetInitiativeArchived", st.SetInitiativeArchived(t.Context(), w.initiative.ID, archivedAt))
 	noErr(t, "SetDocumentArchived", st.SetDocumentArchived(t.Context(), w.wide.ID, archivedAt))
+}
+
+type rankedHit struct {
+	ID    int64
+	Score float64
+}
+
+func ranked(t *testing.T, st store.Store, query string, f store.ChunkFilter, limit int) []rankedHit {
+	t.Helper()
+	hits := keywordSearch(t, st, query, f, limit)
+	out := make([]rankedHit, len(hits))
+	for i, h := range hits {
+		out[i] = rankedHit{h.Chunk.ID, h.Score}
+	}
+	return out
+}
+
+// wantOutranks checks that the hits for the query hold both texts, better first
+// and with the higher score.
+func wantOutranks(t *testing.T, st store.Store, query string, f store.ChunkFilter, better, worse string) {
+	t.Helper()
+	hits := keywordSearch(t, st, query, f, 0)
+	texts := hitTexts(hits)
+	b, w := slices.Index(texts, better), slices.Index(texts, worse)
+	if b < 0 || w < 0 {
+		t.Fatalf("query %q found %q, want %q and %q", query, texts, better, worse)
+	}
+	if b > w || hits[b].Score <= hits[w].Score {
+		t.Errorf("query %q: %q scores %v and %q scores %v, want the first higher and earlier",
+			query, better, hits[b].Score, worse, hits[w].Score)
+	}
 }
 
 var chunkCases = []Case{
@@ -470,6 +502,110 @@ var chunkCases = []Case{
 			}
 			if hits := keywordSearch(t, st, "alpha", w.filter(), 2); len(hits) != 2 {
 				t.Errorf("limit 2 found %d, want 2", len(hits))
+			}
+		},
+	},
+	{
+		Name:   "keyword-scores-ignore-other-projects",
+		Covers: []string{"KeywordSearch", "ReplaceChunks"},
+		Run: func(t *testing.T, st store.Store) {
+			a, b := newChunkWorld(t, st), newChunkWorld(t, st)
+			replaceChunks(t, st, a.owners()["task"], textChunks(
+				"apple banana",
+				"apple apple cherry",
+				"banana in a somewhat longer chunk about nothing much",
+			))
+			replaceChunks(t, st, a.owners()["document"], textChunks("cherry", "cherry pie", "unrelated"))
+
+			const query = "apple banana cherry"
+			type search struct {
+				query string
+				limit int
+			}
+			searches := []search{{query, 0}, {query, 2}, {"apple", 0}, {"banana", 0}, {"cherry", 0}}
+			before := make([][]rankedHit, len(searches))
+			for i, s := range searches {
+				before[i] = ranked(t, st, s.query, a.filter(), s.limit)
+				if len(before[i]) == 0 {
+					t.Fatalf("query %q found nothing", s.query)
+				}
+			}
+			unchanged := func(label string) {
+				t.Helper()
+				for i, s := range searches {
+					if got := ranked(t, st, s.query, a.filter(), s.limit); !slices.Equal(got, before[i]) {
+						t.Errorf("%s: query %q limit %d = %v, want %v", label, s.query, s.limit, got, before[i])
+					}
+				}
+			}
+
+			long := strings.Repeat("lorem ipsum dolor sit amet ", 400)
+			replaceChunks(t, st, b.owners()["task"], textChunks("apple", "apple banana", "apple cherry", long))
+			replaceChunks(t, st, b.owners()["wide"], textChunks(long+" banana", "apple again"))
+			unchanged("after the other project adds chunks")
+			replaceChunks(t, st, b.owners()["task"], textChunks("cherry cherry cherry", long+long, "banana"))
+			unchanged("after the other project changes chunks")
+			replaceChunks(t, st, b.owners()["task"], nil)
+			noErr(t, "DeleteDocument", st.DeleteDocument(t.Context(), b.wide.ID))
+			unchanged("after the other project removes chunks")
+		},
+	},
+	{
+		Name:   "keyword-search-favours-rare-repeated-and-concentrated-words",
+		Covers: []string{"KeywordSearch", "ReplaceChunks"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			// The common word comes first, so that ID order alone would rank it first.
+			replaceChunks(t, st, w.owners()["task"], textChunks(
+				"mango basket",
+				"apple basket",
+				"mango orchard",
+				"mango harvest",
+				"mango market",
+			))
+			wantOutranks(t, st, "apple mango", w.filter(), "apple basket", "mango basket")
+
+			replaceChunks(t, st, w.owners()["document"], textChunks(
+				"walrus sleeps on the cold ice",
+				"walrus walrus on the cold ice",
+			))
+			wantOutranks(t, st, "walrus", w.filter(), "walrus walrus on the cold ice", "walrus sleeps on the cold ice")
+
+			long := "falcon seen over the hills and far away beyond the river"
+			replaceChunks(t, st, w.owners()["milestone"], textChunks(long, "falcon seen"))
+			wantOutranks(t, st, "falcon", w.filter(), "falcon seen", long)
+		},
+	},
+	{
+		Name:   "keyword-scores-do-not-change-with-the-filter",
+		Covers: []string{"KeywordSearch", "ReplaceChunks"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			other := newInitiative(t, st, w.project.ID)
+			otherDoc := newDocument(t, st, w.project.ID, &other.ID)
+			replaceChunks(t, st, w.owners()["task"], textChunks("otter river"))
+			replaceChunks(t, st, w.owners()["wide"], textChunks("otter otter pond with a longer description"))
+			replaceChunks(t, st, store.Owner{Kind: domain.KindDocument, ID: otherDoc.ID}, textChunks("otter", "heron"))
+			noErr(t, "SetInitiativeArchived", st.SetInitiativeArchived(t.Context(), other.ID, archivedAt))
+
+			all := map[int64]float64{}
+			for _, h := range ranked(t, st, "otter river", w.filter(), 0) {
+				all[h.ID] = h.Score
+			}
+			for name, f := range map[string]store.ChunkFilter{
+				"kinds":      {ProjectID: w.project.ID, Kinds: []domain.Kind{domain.KindTask}},
+				"initiative": {ProjectID: w.project.ID, InitiativeID: w.initiative.ID},
+				"archived":   {ProjectID: w.project.ID, ExcludeArchived: true},
+			} {
+				got := ranked(t, st, "otter river", f, 0)
+				if len(got) == 0 || len(got) >= len(all) {
+					t.Fatalf("%s filter found %d of %d hits, want some but not all", name, len(got), len(all))
+				}
+				for _, h := range got {
+					if h.Score != all[h.ID] {
+						t.Errorf("%s filter: chunk %d scores %v, want %v", name, h.ID, h.Score, all[h.ID])
+					}
+				}
 			}
 		},
 	},

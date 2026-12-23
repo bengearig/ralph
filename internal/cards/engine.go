@@ -184,13 +184,7 @@ func (e *Engine) create(ctx context.Context, rec taskmanager.Record, req taskman
 		return Outcome{}, err
 	}
 	now := e.Now()
-	// A recorded failure means no process is creating the card, so the
-	// claim is not held against the retry.
-	stale := staleClaim
-	if rec.LastError != "" {
-		stale = 0
-	}
-	claimed, err := e.Store.ClaimCard(ctx, rec.Kind, rec.EntityID, e.ProviderName, now, stale)
+	claimed, err := e.Store.ClaimCard(ctx, rec.Kind, rec.EntityID, e.ProviderName, now, staleClaim)
 	switch {
 	case err != nil:
 		return Outcome{}, fmt.Errorf("claim card for %s: %w", req.ID, err)
@@ -207,7 +201,8 @@ func (e *Engine) create(ctx context.Context, rec taskmanager.Record, req taskman
 		Key: card.Key, URL: card.URL, AttemptedAt: now,
 	}
 	out := Outcome{Result: ResultCreated, Key: card.Key, URL: card.URL}
-	if err := e.Store.SaveCard(ctx, rec); err != nil {
+	// What the task manager did is recorded even when ctx is cancelled.
+	if err := e.Store.SaveCard(context.WithoutCancel(ctx), rec); err != nil {
 		return Outcome{Key: card.Key, URL: card.URL}, fmt.Errorf("save card record of %s (card %s was created): %w", req.ID, card.Key, err)
 	}
 	if err := e.finish(ctx, p, rec, req, hash); err != nil {
@@ -264,6 +259,7 @@ func (e *Engine) addToSprint(ctx context.Context, p taskmanager.Provider, rec ta
 		return
 	}
 	e.Log.Warn("card sprint", "card", rec.Key, "id", req.ID, "problem", msg)
+	ctx = context.WithoutCancel(ctx)
 	cur, err := e.Store.GetCard(ctx, rec.Kind, rec.EntityID, e.ProviderName)
 	if err != nil {
 		e.Log.Warn("card sprint: record not saved", "card", rec.Key, "id", req.ID, "error", err)
@@ -287,7 +283,7 @@ func (e *Engine) finish(ctx context.Context, p taskmanager.Provider, rec taskman
 	rec.ParentKey = req.ParentKey
 	rec.SyncedAt = e.Now()
 	rec.LastError = ""
-	if err := e.Store.SaveCard(ctx, rec); err != nil {
+	if err := e.Store.SaveCard(context.WithoutCancel(ctx), rec); err != nil {
 		return fmt.Errorf("save card record of %s: %w", req.ID, err)
 	}
 	return nil
@@ -298,7 +294,7 @@ func (e *Engine) finish(ctx context.Context, p taskmanager.Provider, rec taskman
 func (e *Engine) fail(ctx context.Context, rec taskmanager.Record, at time.Time, cause error) error {
 	rec.LastError = cause.Error()
 	rec.AttemptedAt = at
-	if err := e.Store.SaveCard(ctx, rec); err != nil {
+	if err := e.Store.SaveCard(context.WithoutCancel(ctx), rec); err != nil {
 		return errors.Join(cause, fmt.Errorf("save card record: %w", err))
 	}
 	return cause

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -276,6 +277,7 @@ type ProjectView struct {
 	ID           string           `json:"id"`
 	Slug         string           `json:"slug"`
 	Name         string           `json:"name"`
+	ArchivedAt   string           `json:"archived_at,omitempty"`
 	Repositories []RepositoryView `json:"repositories"`
 }
 
@@ -329,6 +331,18 @@ func importView(im domain.Import, links []ImportLinkView, withContent bool) Impo
 		v.Content = im.Content
 	}
 	return v
+}
+
+// EventView is one recorded change, its payload as recorded.
+type EventView struct {
+	ID         int64           `json:"id"`
+	Type       string          `json:"type"`
+	Version    int             `json:"version"`
+	Kind       string          `json:"kind"`
+	ResourceID string          `json:"resource_id"`
+	Payload    json.RawMessage `json:"payload"`
+	Actor      string          `json:"actor,omitempty"`
+	CreatedAt  string          `json:"created_at"`
 }
 
 // SourceView is an initiative's link to its source issue; the times are

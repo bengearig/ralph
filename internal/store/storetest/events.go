@@ -69,6 +69,82 @@ func claimOptions(projectID int64, consumers ...string) event.ClaimOptions {
 
 var eventCases = []Case{
 	{
+		Name:   "release-delivery-undoes-the-claim-and-its-attempt",
+		Covers: []string{"ReleaseDelivery", "CreateDeliveries", "ClaimDeliveries", "CompleteDelivery", "AppendEvent"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			e := newEvent(t, st, p.ID)
+			noErr(t, "CreateDeliveries", st.CreateDeliveries(t.Context(), []event.Delivery{
+				{EventID: e.ID, Consumer: "a", NextAttemptAt: eventTime},
+			}))
+			o := claimOptions(p.ID, "a")
+			first := claim(t, st, o)
+			if len(first) != 1 {
+				t.Fatalf("claimed %d deliveries, want 1", len(first))
+			}
+			noErr(t, "ReleaseDelivery", st.ReleaseDelivery(t.Context(), first[0].ID))
+			// A second release takes no attempt below none.
+			noErr(t, "ReleaseDelivery again", st.ReleaseDelivery(t.Context(), first[0].ID))
+			again := claim(t, st, o)
+			if len(again) != 1 || again[0].Attempts != 1 {
+				t.Fatalf("claimed again = %+v, want the delivery with 1 attempt", again)
+			}
+
+			noErr(t, "CompleteDelivery", st.CompleteDelivery(t.Context(), first[0].ID, eventTime))
+			wantErr(t, "ReleaseDelivery of a delivered one", st.ReleaseDelivery(t.Context(), first[0].ID), store.ErrNotFound)
+			wantErr(t, "ReleaseDelivery of an unknown ID", st.ReleaseDelivery(t.Context(), 999999), store.ErrNotFound)
+		},
+	},
+	{
+		Name:   "update-delivery-due-moves-only-the-undelivered-delivery-of-the-consumer",
+		Covers: []string{"UpdateDeliveryDue", "CreateDeliveries", "ClaimDeliveries", "FailDelivery", "CompleteDelivery", "ListDeliveries", "AppendEvent"},
+		Run: func(t *testing.T, st store.Store) {
+			p, other := newProject(t, st), newProject(t, st)
+			e, done := newEvent(t, st, p.ID), newEvent(t, st, p.ID)
+			now := time.Date(2030, 1, 2, 3, 4, 5, 600, time.UTC)
+			noErr(t, "CreateDeliveries", st.CreateDeliveries(t.Context(), []event.Delivery{
+				{EventID: e.ID, Consumer: "a", NextAttemptAt: now},
+				{EventID: e.ID, Consumer: "b", NextAttemptAt: now},
+				{EventID: done.ID, Consumer: "a", NextAttemptAt: now},
+			}))
+			claim := event.ClaimOptions{ProjectID: p.ID, Consumers: []string{"a", "b"}, Now: now, Lease: time.Minute}
+			claimed, err := st.ClaimDeliveries(t.Context(), claim)
+			noErr(t, "ClaimDeliveries", err)
+			if len(claimed) != 3 {
+				t.Fatalf("claimed %d deliveries, want 3", len(claimed))
+			}
+			for _, d := range claimed {
+				if d.EventID == done.ID {
+					noErr(t, "CompleteDelivery", st.CompleteDelivery(t.Context(), d.ID, now))
+				} else {
+					noErr(t, "FailDelivery", st.FailDelivery(t.Context(), d.ID, "boom", now.Add(time.Hour)))
+				}
+			}
+
+			wantErr(t, "UpdateDeliveryDue of another project",
+				st.UpdateDeliveryDue(t.Context(), other.ID, e.ID, "a", now), store.ErrNotFound)
+			wantErr(t, "UpdateDeliveryDue of an unknown event",
+				st.UpdateDeliveryDue(t.Context(), p.ID, 999999, "a", now), store.ErrNotFound)
+			wantErr(t, "UpdateDeliveryDue of an unknown consumer",
+				st.UpdateDeliveryDue(t.Context(), p.ID, e.ID, "c", now), store.ErrNotFound)
+			wantErr(t, "UpdateDeliveryDue of a delivered one",
+				st.UpdateDeliveryDue(t.Context(), p.ID, done.ID, "a", now), store.ErrNotFound)
+			due, err := st.ClaimDeliveries(t.Context(), claim)
+			noErr(t, "ClaimDeliveries before", err)
+			if len(due) != 0 {
+				t.Fatalf("%d deliveries due after refusals, want 0", len(due))
+			}
+
+			noErr(t, "UpdateDeliveryDue", st.UpdateDeliveryDue(t.Context(), p.ID, e.ID, "a", now))
+			due, err = st.ClaimDeliveries(t.Context(), claim)
+			noErr(t, "ClaimDeliveries after", err)
+			if len(due) != 1 || due[0].EventID != e.ID || due[0].Consumer != "a" ||
+				due[0].Attempts != 2 || due[0].LastError != "boom" {
+				t.Fatalf("due = %+v, want only a's delivery of event %d with its history", due, e.ID)
+			}
+		},
+	},
+	{
 		Name:   "append-assigns-ids-in-order-and-stores-the-fields",
 		Covers: []string{"AppendEvent", "ListEvents"},
 		Run: func(t *testing.T, st store.Store) {
@@ -84,7 +160,7 @@ var eventCases = []Case{
 			if second.CreatedAt.IsZero() || second.CreatedAt.Location() != time.UTC {
 				t.Fatalf("CreatedAt = %v, want a UTC time from the store clock", second.CreatedAt)
 			}
-			got, err := st.ListEvents(t.Context(), p.ID, 0, 0)
+			got, err := st.ListEvents(t.Context(), p.ID, event.Filter{})
 			noErr(t, "ListEvents", err)
 			if len(got) != 2 {
 				t.Fatalf("%d events, want 2", len(got))
@@ -135,18 +211,18 @@ var eventCases = []Case{
 			p := newProject(t, st)
 			events := newEvents(t, st, p.ID, 4)
 			ids := eventIDs(events)
-			got, err := st.ListEvents(t.Context(), p.ID, ids[0], 0)
+			got, err := st.ListEvents(t.Context(), p.ID, event.Filter{AfterID: ids[0]})
 			noErr(t, "ListEvents after the first", err)
 			wantIDs(t, "events after the first", eventIDs(got), ids[1:])
-			got, err = st.ListEvents(t.Context(), p.ID, ids[0], 2)
+			got, err = st.ListEvents(t.Context(), p.ID, event.Filter{AfterID: ids[0], Limit: 2})
 			noErr(t, "ListEvents with a limit", err)
 			wantIDs(t, "events with a limit", eventIDs(got), ids[1:3])
-			got, err = st.ListEvents(t.Context(), p.ID, ids[3], 0)
+			got, err = st.ListEvents(t.Context(), p.ID, event.Filter{AfterID: ids[3]})
 			noErr(t, "ListEvents after the last", err)
 			if got == nil || len(got) != 0 {
 				t.Fatalf("events after the last = %v, want an empty, non-nil slice", got)
 			}
-			_, err = st.ListEvents(t.Context(), p.ID, 0, -1)
+			_, err = st.ListEvents(t.Context(), p.ID, event.Filter{Limit: -1})
 			wantErr(t, "ListEvents with a negative limit", err, domain.ErrInvalid)
 		},
 	},
@@ -158,9 +234,64 @@ var eventCases = []Case{
 			a := newEvent(t, st, mine.ID)
 			newEvent(t, st, other.ID)
 			b := newEvent(t, st, mine.ID)
-			got, err := st.ListEvents(t.Context(), mine.ID, 0, 0)
+			got, err := st.ListEvents(t.Context(), mine.ID, event.Filter{})
 			noErr(t, "ListEvents", err)
 			wantIDs(t, "own events", eventIDs(got), []int64{a.ID, b.ID})
+		},
+	},
+	{
+		Name:   "list-filters-by-type-kind-and-resource",
+		Covers: []string{"AppendEvent", "ListEvents"},
+		Run: func(t *testing.T, st store.Store) {
+			p, other := newProject(t, st), newProject(t, st)
+			add := func(projectID int64, typ event.Type, resourceID int64) int64 {
+				t.Helper()
+				e := eventValue(projectID)
+				e.Type, e.Kind, e.ResourceID = typ, typ.Kind(), resourceID
+				noErr(t, "AppendEvent", st.AppendEvent(t.Context(), &e))
+				return e.ID
+			}
+			created := add(p.ID, event.TaskCreated, 1)
+			milestone := add(p.ID, event.MilestoneCreated, 1)
+			updated := add(p.ID, event.TaskUpdated, 2)
+			add(other.ID, event.TaskCreated, 1)
+			moved := add(p.ID, event.TaskStatusChanged, 1)
+			list := func(label string, f event.Filter, want ...int64) {
+				t.Helper()
+				got, err := st.ListEvents(t.Context(), p.ID, f)
+				noErr(t, "ListEvents "+label, err)
+				if got == nil {
+					t.Fatalf("ListEvents %s returned a nil slice", label)
+				}
+				wantIDs(t, label, eventIDs(got), want)
+			}
+			list("one type", event.Filter{Types: []event.Type{event.TaskCreated}}, created)
+			list("several types", event.Filter{Types: []event.Type{event.TaskStatusChanged, event.TaskCreated}}, created, moved)
+			list("a kind", event.Filter{Kind: domain.KindTask}, created, updated, moved)
+			list("a resource", event.Filter{Kind: domain.KindTask, ResourceID: 1}, created, moved)
+			list("a resource ID of any kind", event.Filter{ResourceID: 1}, created, milestone, moved)
+			list("every filter", event.Filter{
+				AfterID: created, Types: []event.Type{event.TaskCreated, event.TaskStatusChanged},
+				Kind: domain.KindTask, ResourceID: 1, Limit: 1,
+			}, moved)
+			list("a limit counts matches", event.Filter{Kind: domain.KindTask, Limit: 2}, created, updated)
+			list("a type of another kind", event.Filter{Types: []event.Type{event.TaskCreated}, Kind: domain.KindMilestone})
+			list("no such resource", event.Filter{Kind: domain.KindTask, ResourceID: 9})
+		},
+	},
+	{
+		Name:   "get-returns-the-projects-own-event",
+		Covers: []string{"AppendEvent", "GetEvent"},
+		Run: func(t *testing.T, st store.Store) {
+			mine, other := newProject(t, st), newProject(t, st)
+			e := newEvent(t, st, mine.ID)
+			got, err := st.GetEvent(t.Context(), mine.ID, e.ID)
+			noErr(t, "GetEvent", err)
+			sameValue(t, "event", got, e)
+			_, err = st.GetEvent(t.Context(), other.ID, e.ID)
+			wantErr(t, "GetEvent of another project", err, store.ErrNotFound)
+			_, err = st.GetEvent(t.Context(), mine.ID, e.ID+100)
+			wantErr(t, "GetEvent of an unknown ID", err, store.ErrNotFound)
 		},
 	},
 	{
@@ -400,6 +531,50 @@ var eventCases = []Case{
 			o.Limit = -1
 			_, err := st.ClaimDeliveries(t.Context(), o)
 			wantErr(t, "ClaimDeliveries with a negative limit", err, domain.ErrInvalid)
+		},
+	},
+	{
+		Name:   "claim-leaves-the-deliveries-up-to-the-cursor",
+		Covers: []string{"ClaimDeliveries", "CreateDeliveries", "AppendEvent", "FailDelivery", "ListDeliveries"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			events := newEvents(t, st, p.ID, 3)
+			// Delivery IDs run against event order, so neither ID alone gives the position.
+			for _, i := range []int{2, 1, 0} {
+				deliver(t, st, events[i].ID, "webhooks", time.Time{})
+				deliver(t, st, events[i].ID, "issues", time.Time{})
+			}
+			o := claimOptions(p.ID, "webhooks", "issues")
+			all := claim(t, st, o)
+			if len(all) != 6 {
+				t.Fatalf("%d deliveries from the start, want 6", len(all))
+			}
+			for _, d := range all {
+				noErr(t, "FailDelivery", st.FailDelivery(t.Context(), d.ID, "boom", o.Now))
+			}
+			ids := func(ds []event.Delivery) []int64 {
+				return idsOf(ds, func(d event.Delivery) int64 { return d.ID })
+			}
+
+			// all[2] and all[3] are the deliveries of one event.
+			o.AfterEventID, o.AfterID, o.Limit = all[2].EventID, all[2].ID, 2
+			wantIDs(t, "limited claim after the cursor", ids(claim(t, st, o)), ids(all[3:5]))
+			o.Limit = 0
+			wantIDs(t, "rest after the cursor", ids(claim(t, st, o)), ids(all[5:]))
+			o.AfterEventID, o.AfterID = all[5].EventID, all[5].ID
+			o.Now = o.Now.Add(2 * o.Lease)
+			if got := claim(t, st, o); len(got) != 0 {
+				t.Fatalf("claim after the last delivery = %+v, want none", got)
+			}
+
+			listed, err := st.ListDeliveries(t.Context(), p.ID, event.DeliveryFilter{})
+			noErr(t, "ListDeliveries", err)
+			untouched := map[int64]bool{all[0].ID: true, all[1].ID: true, all[2].ID: true}
+			for _, d := range listed {
+				if untouched[d.ID] && (d.Attempts != 1 || !d.ClaimedUntil.IsZero()) {
+					t.Fatalf("delivery at or before the cursor = %+v, want 1 attempt and no claim", d)
+				}
+			}
 		},
 	},
 	{

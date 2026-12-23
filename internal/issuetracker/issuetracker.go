@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -14,6 +15,15 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+)
+
+// A tracker's errors wrap these, so that callers can tell them apart.
+var (
+	// ErrNotFound marks an issue the tracker does not have or will not show.
+	ErrNotFound = errors.New("issue not found")
+	// ErrUnavailable marks a tracker that could not be reached or gave no
+	// usable answer, refusal of the token included.
+	ErrUnavailable = errors.New("issue tracker unavailable")
 )
 
 // Ref identifies an issue in a tracker.

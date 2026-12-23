@@ -132,7 +132,7 @@ func (w *world) setStatus(t *testing.T, task int64, to domain.Status) {
 
 func (w *world) events(t *testing.T) []event.Event {
 	t.Helper()
-	es, err := w.st.ListEvents(t.Context(), w.project, 0, 0)
+	es, err := w.st.ListEvents(t.Context(), w.project, event.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,6 +513,23 @@ func TestPassChecksDrift(t *testing.T) {
 	}
 	if n := w.driftEvents(t); n != 0 {
 		t.Errorf("%d source_updated events, want none", n)
+	}
+}
+
+func TestArchivedProjectSkipsTheDriftCheck(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	in := w.sourced(t, "Alpha", 7)
+	w.milestone(t, in, "One")
+	before := w.source(t, in).CheckedAt
+	if err := w.st.SetProjectArchived(t.Context(), w.project, t0); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(time.Hour)
+	w.notify(t, w.last(t, event.MilestoneCreated))
+	requireComment(t, w, issueRef(7), w.comment(t, in))
+	if got := w.source(t, in).CheckedAt; !got.Equal(before) {
+		t.Errorf("CheckedAt = %v, want the check skipped and %v kept", got, before)
 	}
 }
 

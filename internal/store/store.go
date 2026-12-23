@@ -142,19 +142,28 @@ type IndexItem struct {
 
 // ClaimIndexOptions selects the index inbox rows to claim. A claim lasts Lease
 // from Now. A Limit of 0 means no limit. IgnoreWait also claims rows whose next
-// attempt is still in the future.
+// attempt is still in the future. Only rows with an ID above AfterID are
+// claimed, 0 meaning every row.
 type ClaimIndexOptions struct {
 	ProjectID  int64
 	Now        time.Time
 	Lease      time.Duration
 	Limit      int
 	IgnoreWait bool
+	AfterID    int64
 }
 
 // KeywordHit is a chunk found by keyword search. A higher Score is better.
 type KeywordHit struct {
 	Chunk Chunk
 	Score float64
+}
+
+// ProjectContents counts what DeleteProject removed, by resource. Initiatives
+// and Milestones leave out the implicit ones, which only hold a one-off task.
+type ProjectContents struct {
+	Repositories, Initiatives, Milestones, Tasks, Notes, Documents int
+	Imports, Sources, Cards, CardJobs, Events, Webhooks, Grants    int
 }
 
 // Store is the persistence port. Unless stated otherwise: a create validates
@@ -177,6 +186,18 @@ type Store interface {
 	GetProjectBySlug(ctx context.Context, slug string) (domain.Project, error)
 	// ListProjects returns every project in ascending ID order.
 	ListProjects(ctx context.Context) ([]domain.Project, error)
+	// UpdateProject writes the name and sets UpdatedAt. It never changes the
+	// ID, StableID, slug, CreatedAt or ArchivedAt.
+	UpdateProject(ctx context.Context, p *domain.Project) error
+	// SetProjectArchived sets the archive time; a zero time clears it.
+	// UpdatedAt is unchanged. A create always stores an active project.
+	SetProjectArchived(ctx context.Context, id int64, at time.Time) error
+	// DeleteProject removes, in one transaction, the project and every row that
+	// belongs to it, directly or through another row, its grants included.
+	// Principals and keys stay. It records no event. Card records of resources
+	// deleted earlier go too. Guards belong to the caller. A missing project
+	// returns ErrNotFound.
+	DeleteProject(ctx context.Context, id int64) (ProjectContents, error)
 
 	// CreateRepository binds a repository to a project; the name is unique in
 	// the project. The first repository of a project is stored as primary
@@ -346,7 +367,8 @@ type Store interface {
 	// KeywordSearch matches any of the letter and digit words of the query,
 	// stemmed, against the filtered chunks and returns the best hits first. A
 	// query without words returns no hits. A limit of 0 means no limit. Embeddings
-	// are not loaded.
+	// are not loaded. A hit's score depends only on the chunks of the filter's
+	// project.
 	KeywordSearch(ctx context.Context, query string, f ChunkFilter, limit int) ([]KeywordHit, error)
 
 	// CreateImport stores an import record. ProjectID is required and must
@@ -371,11 +393,17 @@ type Store interface {
 
 	// AppendEvent stores the event in the project's outbox. It sets ID and, when
 	// zero, CreatedAt. An unknown type or a payload that is not valid JSON returns
-	// an error wrapping domain.ErrInvalid; a missing project returns ErrNotFound.
+	// an error wrapping domain.ErrInvalid; a missing project, or an ActorID that
+	// names no principal, returns ErrNotFound. Actor is ignored: reads return the
+	// principal's current name.
 	AppendEvent(ctx context.Context, e *event.Event) error
-	// ListEvents returns the project's events with an ID above afterID, oldest
-	// first. A limit of 0 means no limit. The result is never nil.
-	ListEvents(ctx context.Context, projectID, afterID int64, limit int) ([]event.Event, error)
+	// GetEvent returns the project's event with the ID; an unknown ID or another
+	// project's event returns ErrNotFound.
+	GetEvent(ctx context.Context, projectID, id int64) (event.Event, error)
+	// ListEvents returns the project's events that pass the filter, oldest first.
+	// A negative limit returns an error wrapping domain.ErrInvalid. The result
+	// is never nil.
+	ListEvents(ctx context.Context, projectID int64, f event.Filter) ([]event.Event, error)
 	// MaxEventID returns the highest event ID of the project, or 0 when it has none.
 	MaxEventID(ctx context.Context, projectID int64) (int64, error)
 	// ConsumerMark returns the last event ID the named consumer has processed in
@@ -391,9 +419,10 @@ type Store interface {
 	CreateDeliveries(ctx context.Context, ds []event.Delivery) error
 	// ClaimDeliveries atomically claims undelivered deliveries of the named
 	// consumers in the project whose claim is empty or expired and, unless
-	// IgnoreWait is set, whose next attempt is not after Now. It takes the oldest
-	// events first up to Limit, sets the claim to Now plus Lease, adds 1 to the
-	// attempts and returns them with their events. The result is never nil.
+	// IgnoreWait is set, whose next attempt is not after Now, and that come after
+	// AfterEventID and AfterID in (event ID, delivery ID) order. It takes the
+	// oldest events first up to Limit, sets the claim to Now plus Lease, adds 1 to
+	// the attempts and returns them with their events. The result is never nil.
 	ClaimDeliveries(ctx context.Context, o event.ClaimOptions) ([]event.Delivery, error)
 	// CompleteDelivery marks the delivery delivered at the time and clears its
 	// claim. An unknown ID returns ErrNotFound.
@@ -401,6 +430,14 @@ type Store interface {
 	// FailDelivery stores the message, sets the next attempt and clears the
 	// claim. An unknown ID returns ErrNotFound.
 	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
+	// ReleaseDelivery undoes the claim of an undelivered delivery that was not
+	// attempted to its end: it clears the claim and takes 1 from the attempts.
+	// An unknown or delivered ID returns ErrNotFound.
+	ReleaseDelivery(ctx context.Context, id int64) error
+	// UpdateDeliveryDue sets the next attempt of the consumer's undelivered
+	// delivery of one of the project's events, and changes nothing else. When
+	// there is none, or the event is another project's, it returns ErrNotFound.
+	UpdateDeliveryDue(ctx context.Context, projectID, eventID int64, consumer string, at time.Time) error
 	// ListDeliveries returns the project's undelivered deliveries with their
 	// events, newest event first, only the failed ones when OnlyFailed is set,
 	// up to Limit. The result is never nil.
@@ -437,8 +474,9 @@ type Store interface {
 	SaveWebhookDelivery(ctx context.Context, d *webhook.Delivery) error
 	// ListWebhookDeliveries returns the ledger rows of the project's
 	// subscriptions with their subscription names and event types, newest first,
-	// narrowed by f. Failed means not delivered with attempts above 0. A Limit
-	// of 0 means 50. The result is never nil.
+	// narrowed by f. Failed means not delivered with attempts above 0. A non-zero
+	// MaxID leaves out the rows with a higher ID. A Limit of 0 means 50. The
+	// result is never nil.
 	ListWebhookDeliveries(ctx context.Context, projectID int64, f webhook.DeliveryFilter) ([]webhook.Delivery, error)
 
 	// GetInitiativeSource returns the initiative's source link, or an error
@@ -478,10 +516,35 @@ type Store interface {
 	DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error
 	// ClaimCard atomically reserves the entity's card for creation. It inserts
 	// a record with an empty key and AttemptedAt now when none exists, or takes
-	// over a record with an empty key whose AttemptedAt is older than now minus
-	// stale, setting AttemptedAt to now, and returns true. It returns false for
-	// every other record, including every record that has a key.
+	// over a record with an empty key that has a LastError or whose AttemptedAt
+	// is older than now minus stale, setting AttemptedAt to now and clearing
+	// LastError, and returns true. It returns false for every other record,
+	// including every record that has a key.
 	ClaimCard(ctx context.Context, kind domain.Kind, entityID int64, provider string, now time.Time, stale time.Duration) (bool, error)
+
+	// CreateCardJob stores a queued job from the project, kind, parameters and
+	// requester. It sets ID, State and CreatedAt, keeping a non-zero CreatedAt.
+	CreateCardJob(ctx context.Context, j *taskmanager.Job) error
+	// GetCardJob returns one of the project's jobs.
+	GetCardJob(ctx context.Context, projectID, id int64) (taskmanager.Job, error)
+	// ListCardJobs returns the project's jobs, newest first. The result is
+	// never nil.
+	ListCardJobs(ctx context.Context, projectID int64, f taskmanager.JobFilter) ([]taskmanager.Job, error)
+	// ClaimCardJob atomically takes the project's oldest job that is queued, or
+	// running with an expired claim. It sets it running and started at now,
+	// claimed until now plus lease, and adds 1 to its attempts. It takes none,
+	// and returns false, while a job of the project has a live claim.
+	ClaimCardJob(ctx context.Context, projectID int64, now time.Time, lease time.Duration) (taskmanager.Job, bool, error)
+	// RenewCardJob extends the claim of a running job. Like ReleaseCardJob and
+	// FinishCardJob it returns ErrNotFound unless the job is running and attempts
+	// is that of its latest claim.
+	RenewCardJob(ctx context.Context, id int64, attempts int, until time.Time) error
+	// ReleaseCardJob queues a running job again, clearing its claim and start.
+	ReleaseCardJob(ctx context.Context, id int64, attempts int) error
+	// FinishCardJob writes the state, which is done or failed, the report, the
+	// error and the finish time of the job with j's ID and attempts, and clears
+	// its claim.
+	FinishCardJob(ctx context.Context, j taskmanager.Job) error
 
 	// ListSyncBase returns the project's plan sync base rows ordered by kind
 	// then key. The result is never nil.
@@ -516,16 +579,18 @@ type Store interface {
 	// domain.ErrInvalid.
 	EnqueueIndex(ctx context.Context, projectID int64, owner Owner, at time.Time) error
 	// ClaimIndexItems atomically claims inbox rows of the project whose claim is
-	// empty or expired and, unless IgnoreWait is set, whose next attempt is not
-	// after Now. It takes the oldest rows first up to Limit, sets the claim to
-	// Now plus Lease, adds 1 to the attempts and returns them. The result is
-	// never nil.
+	// empty or expired, whose ID is above AfterID and, unless IgnoreWait is set,
+	// whose next attempt is not after Now. It takes the oldest rows first up to
+	// Limit, sets the claim to Now plus Lease, adds 1 to the attempts and returns
+	// them. The result is never nil.
 	ClaimIndexItems(ctx context.Context, o ClaimIndexOptions) ([]IndexItem, error)
 	// CompleteIndexItem deletes the inbox row. An unknown ID returns ErrNotFound.
 	CompleteIndexItem(ctx context.Context, id int64) error
 	// FailIndexItem stores the message, sets the next attempt and clears the
 	// claim, leaving the attempts as they are. An unknown ID returns ErrNotFound.
 	FailIndexItem(ctx context.Context, id int64, message string, next time.Time) error
+	// ReleaseIndexItem is ReleaseDelivery for an inbox row.
+	ReleaseIndexItem(ctx context.Context, id int64) error
 	// CompleteIndexOwner deletes the owner's inbox row; it is a no-op when the
 	// owner has none.
 	CompleteIndexOwner(ctx context.Context, owner Owner) error

@@ -10,6 +10,14 @@ import (
 // ErrInvalidTransition marks a status change the task lifecycle does not allow.
 var ErrInvalidTransition = errors.New("invalid status transition")
 
+// ErrMissingRequirement marks a transition the lifecycle allows but that lacks
+// what it needs. Such an error matches ErrInvalidTransition too.
+var ErrMissingRequirement = errors.New("missing requirement")
+
+type missingRequirement struct{ error }
+
+func (e missingRequirement) Unwrap() []error { return []error{e.error, ErrMissingRequirement} }
+
 // Derived milestone statuses; a milestone's status is computed from its tasks.
 const (
 	MilestoneEmpty        = "EMPTY"
@@ -93,12 +101,12 @@ func (t Task) CheckTransition(to Status, reason string) error {
 			missing = append(missing, "acceptance criteria")
 		}
 		if len(missing) > 0 {
-			return fmt.Errorf("%w: %s is not articulated enough for TODO; add %s first",
-				ErrInvalidTransition, id, strings.Join(missing, " and "))
+			return missingRequirement{fmt.Errorf("%w: %s is not articulated enough for TODO; add %s first",
+				ErrInvalidTransition, id, strings.Join(missing, " and "))}
 		}
 	case StatusBlocked:
 		if strings.TrimSpace(reason) == "" {
-			return fmt.Errorf("%w: moving %s to BLOCKED requires a reason", ErrInvalidTransition, id)
+			return missingRequirement{fmt.Errorf("%w: moving %s to BLOCKED requires a reason", ErrInvalidTransition, id)}
 		}
 	}
 	return nil

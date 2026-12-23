@@ -1,0 +1,58 @@
+---
+title: ralph serve
+order: 19
+---
+
+<!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
+
+# ralph serve
+
+The [global flags](README.md#global-flags) apply here too.
+
+Serve the HTTP API
+
+```text
+ralph serve [flags]
+```
+
+Serves the HTTP API from a database until interrupted.
+
+It needs no project: it reads no project config file, and --project-dir has no
+effect. Settings come from the user config file, --config, RALPH\_\* environment
+variables and flags.
+
+The database is set by --db or storage.path and has no default. A relative path
+is taken from the working directory. It is created or migrated as needed.
+
+Every request but GET /v1/health needs an API key, sent as
+"Authorization: Bearer \<key>".
+
+While it serves, it also does the work of "ralph process" for every
+project: every processor.interval it delivers recorded events to webhooks, Jira
+cards and issue write-back and embeds queued text, as the server's configuration
+says. It also runs the card syncs and reconciles requested through the API. Every
+project shares those settings, and the environment of serve must hold the
+secrets they name. With --no-processor or server.processor false it does none of
+that work, which stays queued.
+
+The server listens on server.listen. An address that is not loopback is refused
+without --allow-non-loopback; TLS must then be provided by a reverse proxy.
+
+On SIGINT or SIGTERM it stops accepting requests and starting deliveries,
+embeddings and cards, gives those in flight up to server.shutdown_timeout to
+finish and exits 0. If any had to be cut off, it exits 1; a delivery or embedding
+cut off is tried again after a restart. A card sync or reconcile that did not
+finish is queued again.
+
+Examples:
+
+```sh
+ralph serve --db /var/lib/ralph/server.db
+```
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--allow-non-loopback` |  | bool | `false` | allow listening on an address that is not loopback |
+| `--db` |  | string |  | database file (overrides storage.path) |
+| `--listen` |  | string |  | host:port to listen on (overrides server.listen) |
+| `--no-processor` |  | bool | `false` | do no delivery or embedding, leaving the work queued ("ralph process" cannot do it for a database with several projects) |

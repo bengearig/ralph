@@ -2,7 +2,10 @@ package service
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
@@ -165,5 +168,48 @@ func TestStatusOfOneInitiativeHasNoOneOffTasks(t *testing.T) {
 	}
 	if got.OneOffTasks == nil || len(got.OneOffTasks) != 0 {
 		t.Errorf("OneOffTasks = %#v, want empty non-nil", got.OneOffTasks)
+	}
+}
+
+func TestListOneOffTasks(t *testing.T) {
+	t.Parallel()
+	svc, st := cardSvc(t, testProvider, "task")
+	ctx := t.Context()
+	first, err := svc.CreateOneOff(ctx, OneOffInput{Title: "first"})
+	mustCreate(t, err)
+	second, err := svc.CreateOneOff(ctx, OneOffInput{Title: "second"})
+	mustCreate(t, err)
+	saveCard(t, st, domain.KindTask, taskIDOf(t, first), "PROJ-1", "")
+
+	ids := func(opts ListOptions) []string {
+		t.Helper()
+		views, err := svc.ListOneOffTasks(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range views {
+			got, err := svc.GetTask(ctx, taskIDOf(t, v))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !v.OneOff || v.MilestoneID != "" || !reflect.DeepEqual(v.Card, got.Card) {
+				t.Errorf("listed %+v with card %+v, a get has %+v", v, v.Card, got.Card)
+			}
+			out = append(out, v.ID)
+		}
+		return out
+	}
+	if got := ids(ListOptions{}); !slices.Equal(got, []string{first.ID, second.ID}) {
+		t.Errorf("listed %v", got)
+	}
+
+	is, _ := implicitRows(t, st, svc.projectID)
+	mustCreate(t, st.SetInitiativeArchived(ctx, is[0].ID, time.Now().UTC()))
+	if got := ids(ListOptions{}); !slices.Equal(got, []string{second.ID}) {
+		t.Errorf("listed %v, want the unarchived one", got)
+	}
+	if got := ids(ListOptions{IncludeArchived: true}); !slices.Equal(got, []string{first.ID, second.ID}) {
+		t.Errorf("listed %v with archived", got)
 	}
 }

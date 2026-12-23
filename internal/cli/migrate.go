@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/migrate"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/storecheck"
 )
@@ -54,6 +55,9 @@ func (b *builder) migratePocCommand() *cobra.Command {
 }
 
 func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) error {
+	if err := a.svc.CheckProjectWritable(ctx); err != nil {
+		return err
+	}
 	mapping, err := migrate.Map(src, migrate.Options{
 		ProjectID: a.project.Project.ID, PrimaryRepositoryID: a.project.Repository.ID,
 	})
@@ -68,6 +72,10 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 	var recordErr error
 	if !dryRun {
 		err := a.st.InTx(ctx, func(tx store.Store) error {
+			// Again, as it may have been archived since.
+			if err := projectWritable(ctx, tx, a.project.Project.ID); err != nil {
+				return err
+			}
 			restorer, ok := tx.(store.Restorer)
 			if !ok {
 				return errors.New("this store cannot restore a plan")
@@ -205,4 +213,12 @@ func renderMigrateReport(w io.Writer, r migrate.Report) error {
 	}
 	_, err := fmt.Fprintf(w, "result: %s\n", result)
 	return err
+}
+
+func projectWritable(ctx context.Context, st store.Store, projectID int64) error {
+	p, err := st.GetProject(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	return service.ProjectWritable(p)
 }

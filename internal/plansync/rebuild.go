@@ -12,6 +12,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/planfile"
+	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
 )
@@ -94,6 +95,9 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 	if err != nil {
 		return report, err
 	}
+	if err := projectWritable(ctx, st, projectID); err != nil {
+		return report, err
+	}
 	if err := store.CheckRestoreTarget(ctx, st, projectID); err != nil {
 		return report, err
 	}
@@ -122,6 +126,10 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 	report.OK = true
 	var orphans []taskmanager.Record
 	err = st.InTx(ctx, func(tx store.Store) error {
+		// Again, as it may have been archived since.
+		if err := projectWritable(ctx, tx, projectID); err != nil {
+			return err
+		}
 		restorer, err := asRestorer(tx)
 		if err != nil {
 			return err
@@ -703,4 +711,12 @@ func (b snapshotBuilder) cards(snap *store.PlanSnapshot) error {
 		})
 	}
 	return nil
+}
+
+func projectWritable(ctx context.Context, st store.Store, projectID int64) error {
+	p, err := st.GetProject(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	return service.ProjectWritable(p)
 }

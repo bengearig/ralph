@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/issuetracker/fake"
 )
@@ -127,7 +128,7 @@ func TestOneOffIssueEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	es, err := a.st.ListEvents(ctx, a.project.Project.ID, 0, 0)
+	es, err := a.st.ListEvents(ctx, a.project.Project.ID, event.Filter{})
 	if err != nil || len(es) == 0 {
 		t.Fatalf("events = %d, %v", len(es), err)
 	}
