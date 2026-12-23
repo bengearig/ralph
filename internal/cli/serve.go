@@ -21,7 +21,7 @@ import (
 )
 
 func (b *builder) serveCommand() *cobra.Command {
-	var allowNonLoopback bool
+	var allowNonLoopback, noProcessor bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the HTTP API",
@@ -41,30 +41,34 @@ While it serves, it also does the work of "` + names.Binary + ` process" for eve
 project: every processor.interval it delivers recorded events to webhooks, Jira
 cards and issue write-back and embeds queued text, as the server's configuration
 says. Every project shares those settings, and the environment of serve must
-hold the secrets they name.
+hold the secrets they name. With --no-processor or server.processor false it
+does none of that work, which stays queued.
 
 The server listens on server.listen. An address that is not loopback is refused
 without --allow-non-loopback; TLS must then be provided by a reverse proxy.
 
-On SIGINT or SIGTERM it stops processing and accepting requests, gives those in
-flight up to server.shutdown_timeout to finish and exits 0. If any had to be cut
-off, it exits 1.`,
+On SIGINT or SIGTERM it stops accepting requests and starting deliveries and
+embeddings, gives those in flight up to server.shutdown_timeout to finish and
+exits 0. If any had to be cut off, it exits 1; a delivery or embedding cut off is
+tried again after a restart.`,
 		Example:     "  " + names.Binary + " serve --db /var/lib/" + names.Binary + "/server.db",
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return b.serve(cmd.Context(), cmd.Flags(), allowNonLoopback)
+			return b.serve(cmd.Context(), cmd.Flags(), allowNonLoopback, noProcessor)
 		},
 	}
 	f := cmd.Flags()
 	f.String("db", "", "database file (overrides storage.path)")
 	f.String("listen", "", "host:port to listen on (overrides server.listen)")
 	f.BoolVar(&allowNonLoopback, "allow-non-loopback", false, "allow listening on an address that is not loopback")
+	f.BoolVar(&noProcessor, "no-processor", false, "do no delivery or embedding, leaving the work queued (\""+
+		names.Binary+" process\" cannot do it for a database with several projects)")
 	return cmd
 }
 
 // serve runs the API server until ctx is cancelled.
-func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopback bool) (err error) {
+func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopback, noProcessor bool) (err error) {
 	loaded, err := loadLayers(b.rt, "", flags)
 	if err != nil {
 		return err
@@ -120,17 +124,18 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		IdleTimeout:       cfg.Server.IdleTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
-	procCtx, stopProcessor := context.WithCancel(ctx)
-	processed := make(chan struct{})
-	go func() {
-		defer close(processed)
-		proc.run(procCtx)
-	}()
-	// Before the store closes.
-	defer func() {
-		stopProcessor()
-		<-processed
-	}()
+	if noProcessor || !cfg.Server.Processor {
+		log.Info("event processing is off; deliveries and embeddings stay queued")
+	} else {
+		procCtx, stopProcessor := context.WithCancel(ctx)
+		processed := make(chan error, 1)
+		go func() { processed <- proc.run(procCtx, cfg.Server.ShutdownTimeout) }()
+		// Before the store closes.
+		defer func() {
+			stopProcessor()
+			err = errors.Join(err, <-processed)
+		}()
+	}
 	return serveUntilDone(ctx, srv, ln, cfg.Server.ShutdownTimeout)
 }
 

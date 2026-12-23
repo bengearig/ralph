@@ -287,6 +287,23 @@ var indexInboxCases = []Case{
 		},
 	},
 	{
+		Name:   "release-undoes-the-claim-and-its-attempt",
+		Covers: []string{"ReleaseIndexItem", "ClaimIndexItems", "EnqueueIndex"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			enqueue(t, st, w.project.ID, w.owners()["task"], inboxTime)
+			o := claimIndexOptions(w.project.ID)
+			got := claimIndex(t, st, o)
+			noErr(t, "ReleaseIndexItem", st.ReleaseIndexItem(t.Context(), got[0].ID))
+			noErr(t, "ReleaseIndexItem again", st.ReleaseIndexItem(t.Context(), got[0].ID))
+			again := claimIndex(t, st, o)
+			if len(again) != 1 || again[0].Attempts != 1 {
+				t.Fatalf("claimed again = %+v, want the row with 1 attempt", again)
+			}
+			wantErr(t, "ReleaseIndexItem of an unknown ID", st.ReleaseIndexItem(t.Context(), got[0].ID+100), store.ErrNotFound)
+		},
+	},
+	{
 		Name:   "deleting-the-owner-removes-its-row",
 		Covers: []string{"EnqueueIndex", "CountIndexQueue", "DeleteInitiative", "DeleteMilestone", "DeleteTask", "DeleteDocument"},
 		Run: func(t *testing.T, st store.Store) {

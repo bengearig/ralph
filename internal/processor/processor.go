@@ -64,10 +64,30 @@ func DefaultBackoff(attempts int) time.Duration {
 
 // PassOptions tunes one pass. RetryNow delivers rows that are not yet due.
 // OneBatch stops after one batch of index items and one of deliveries, so that
-// processors sharing a worker take turns.
+// processors sharing a worker take turns. Closing Stop ends the pass before its
+// next item. A pass with a Stop gives back the claims of the items it claimed
+// but did not finish, whether it was stopped or cancelled.
 type PassOptions struct {
 	RetryNow bool
 	OneBatch bool
+	Stop     <-chan struct{}
+}
+
+func (o PassOptions) stopped() bool {
+	select {
+	case <-o.Stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// record is the context the outcome of an item is written with.
+func (o PassOptions) record(ctx context.Context) context.Context {
+	if o.Stop == nil {
+		return ctx
+	}
+	return context.WithoutCancel(ctx)
 }
 
 // Result counts what a pass did.
@@ -192,7 +212,7 @@ func (p *Processor) consumerMark(ctx context.Context, tx store.Store, name strin
 func (p *Processor) Once(ctx context.Context, o PassOptions) (Result, error) {
 	var res Result
 	for _, h := range p.handlers {
-		n, err := p.dispatch(ctx, h)
+		n, err := p.dispatch(ctx, o, h)
 		res.Dispatched += n
 		if err != nil {
 			return res, err
@@ -240,10 +260,10 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (p *Processor) dispatch(ctx context.Context, h Handler) (int, error) {
+func (p *Processor) dispatch(ctx context.Context, o PassOptions, h Handler) (int, error) {
 	name, types := h.Name(), h.Types()
 	total := 0
-	for {
+	for !o.stopped() {
 		var created, listed int
 		err := p.st.InTx(ctx, func(tx store.Store) error {
 			created, listed = 0, 0
@@ -279,9 +299,10 @@ func (p *Processor) dispatch(ctx context.Context, h Handler) (int, error) {
 		}
 		total += created
 		if listed < p.batch {
-			return total, nil
+			break
 		}
 	}
+	return total, nil
 }
 
 func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) error {
@@ -294,7 +315,7 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 	}
 	// A failed row is unclaimed again, so the pass only moves forward.
 	var afterEvent, afterID int64
-	for {
+	for !o.stopped() {
 		rows, err := p.st.ClaimDeliveries(ctx, event.ClaimOptions{
 			ProjectID:  p.project,
 			Consumers:  p.names,
@@ -309,14 +330,18 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 		if err != nil {
 			return fmt.Errorf("claiming deliveries: %w", err)
 		}
-		for _, d := range rows {
+		for i, d := range rows {
 			if d.EventID > afterEvent || d.EventID == afterEvent && d.ID > afterID {
 				afterEvent, afterID = d.EventID, d.ID
 			}
-			if err := ctx.Err(); err != nil {
-				return err
+			if o.stopped() || ctx.Err() != nil {
+				p.releaseDeliveries(ctx, o, rows[i:])
+				return ctx.Err()
 			}
-			if err := p.deliverOne(ctx, byName[d.Consumer], d, res); err != nil {
+			if err := p.deliverOne(ctx, o, byName[d.Consumer], d, res); err != nil {
+				if ctx.Err() != nil {
+					p.releaseDeliveries(ctx, o, rows[i:])
+				}
 				return err
 			}
 		}
@@ -328,6 +353,7 @@ func (p *Processor) deliver(ctx context.Context, o PassOptions, res *Result) err
 			return nil
 		}
 	}
+	return nil
 }
 
 func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) error {
@@ -335,7 +361,7 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) 
 		return nil
 	}
 	var after int64
-	for {
+	for !o.stopped() {
 		items, err := p.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{
 			ProjectID:  p.project,
 			Now:        p.clock(),
@@ -347,12 +373,16 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) 
 		if err != nil {
 			return fmt.Errorf("claiming index items: %w", err)
 		}
-		for _, it := range items {
+		for i, it := range items {
 			after = max(after, it.ID)
-			if err := ctx.Err(); err != nil {
-				return err
+			if o.stopped() || ctx.Err() != nil {
+				p.releaseIndexItems(ctx, o, items[i:])
+				return ctx.Err()
 			}
-			if err := p.indexOne(ctx, it, res); err != nil {
+			if err := p.indexOne(ctx, o, it, res); err != nil {
+				if ctx.Err() != nil {
+					p.releaseIndexItems(ctx, o, items[i:])
+				}
 				return err
 			}
 		}
@@ -364,10 +394,53 @@ func (p *Processor) drainIndex(ctx context.Context, o PassOptions, res *Result) 
 			return nil
 		}
 	}
+	return nil
 }
 
-func (p *Processor) indexOne(ctx context.Context, it store.IndexItem, res *Result) error {
+func (p *Processor) releaseDeliveries(ctx context.Context, o PassOptions, rows []event.Delivery) {
+	ids := make([]int64, len(rows))
+	for i, d := range rows {
+		ids[i] = d.ID
+	}
+	p.release(ctx, o, ids, store.Store.ReleaseDelivery)
+}
+
+func (p *Processor) releaseIndexItems(ctx context.Context, o PassOptions, items []store.IndexItem) {
+	ids := make([]int64, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	p.release(ctx, o, ids, store.Store.ReleaseIndexItem)
+}
+
+// release gives back the claims of a pass with a Stop, even once ctx is done. A
+// claim that cannot be given back expires.
+func (p *Processor) release(ctx context.Context, o PassOptions, ids []int64, one func(store.Store, context.Context, int64) error) {
+	if o.Stop == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	err := p.st.InTx(ctx, func(tx store.Store) error {
+		for _, id := range ids {
+			// A row that is gone needs nothing.
+			if err := one(tx, ctx, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		p.log.Warn("releasing claims failed; the items are retried once they expire", "count", len(ids), "error", err)
+	}
+}
+
+func (p *Processor) indexOne(ctx context.Context, o PassOptions, it store.IndexItem, res *Result) error {
 	_, ierr := p.embed(ctx, it.Owner)
+	// Cut off rather than failed.
+	if ierr != nil && o.Stop != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	ctx = o.record(ctx)
 	if ierr == nil || errors.Is(ierr, store.ErrNotFound) {
 		if err := p.ignoreReplaced(ctx, p.st.CompleteIndexItem(ctx, it.ID)); err != nil {
 			return fmt.Errorf("completing index item %d: %w", it.ID, err)
@@ -410,8 +483,13 @@ func (p *Processor) embed(ctx context.Context, owner store.Owner) (n int, err er
 	return p.indexer.EmbedOwner(ctx, p.st, owner)
 }
 
-func (p *Processor) deliverOne(ctx context.Context, h Handler, d event.Delivery, res *Result) error {
+func (p *Processor) deliverOne(ctx context.Context, o PassOptions, h Handler, d event.Delivery, res *Result) error {
 	herr := p.call(ctx, h, d.Event)
+	// Cut off rather than failed.
+	if herr != nil && o.Stop != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	ctx = o.record(ctx)
 	if herr == nil {
 		if err := p.st.CompleteDelivery(ctx, d.ID, p.clock()); err != nil {
 			return fmt.Errorf("completing delivery %d: %w", d.ID, err)

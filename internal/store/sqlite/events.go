@@ -278,6 +278,18 @@ func (s *Store) FailDelivery(ctx context.Context, id int64, message string, next
 	return affectedOne(res, what)
 }
 
+// ReleaseDelivery undoes the claim of an undelivered delivery.
+func (s *Store) ReleaseDelivery(ctx context.Context, id int64) error {
+	what := fmt.Sprintf("releasing delivery %d", id)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE event_deliveries SET claimed_until = '', attempts = MAX(attempts - 1, 0)
+		 WHERE id = ? AND delivered_at = ''`, id)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return affectedOne(res, what)
+}
+
 // UpdateDeliveryDue sets the next attempt of the consumer's undelivered
 // delivery of one of the project's events.
 func (s *Store) UpdateDeliveryDue(ctx context.Context, projectID, eventID int64, consumer string, at time.Time) error {

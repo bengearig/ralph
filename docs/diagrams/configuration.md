@@ -59,5 +59,7 @@ The `server` settings are those of `ralph serve`, which does not read a project'
   a reverse proxy.
 - `server.read_header_timeout`, `server.read_timeout`, `server.write_timeout`, `server.idle_timeout`: the HTTP server's
   timeouts.
-- `server.shutdown_timeout`: how long requests in flight may take to finish when the server stops.
+- `server.shutdown_timeout`: how long requests, deliveries and embeddings in flight may take to finish when the server
+  stops.
 - `server.max_body_bytes`: the largest request body.
+- `server.processor`: whether the server delivers events and embeds queued text. On by default.

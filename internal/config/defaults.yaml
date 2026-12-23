@@ -231,10 +231,14 @@ server:
   write_timeout: 60s
   # How long an idle keep-alive connection stays open.
   idle_timeout: 120s
-  # How long requests in flight may take to finish when the server stops.
+  # How long requests, deliveries and embeddings in flight may take to finish
+  # when the server stops.
   shutdown_timeout: 15s
   # Largest request body, in bytes.
   max_body_bytes: 4194304
+  # Deliver events and embed queued text while serving. When false the work
+  # stays queued; `ralph serve --no-processor` does the same.
+  processor: true
 harness:
   # Name of the agent harness ralph installs into projects and drives. The
   # registered harnesses are listed by the commands that use this setting.

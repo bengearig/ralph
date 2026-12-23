@@ -468,6 +468,7 @@ type ServerConfig struct {
 	IdleTimeout       time.Duration `koanf:"idle_timeout" json:"idle_timeout"`
 	ShutdownTimeout   time.Duration `koanf:"shutdown_timeout" json:"shutdown_timeout"`
 	MaxBodyBytes      int64         `koanf:"max_body_bytes" json:"max_body_bytes"`
+	Processor         bool          `koanf:"processor" json:"processor"`
 }
 
 func (s ServerConfig) validate() []error {

@@ -13,7 +13,7 @@ import (
 )
 
 func validServer() ServerConfig {
-	return ServerConfig{Listen: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second, ShutdownTimeout: time.Second, MaxBodyBytes: 1}
+	return ServerConfig{Listen: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second, ShutdownTimeout: time.Second, MaxBodyBytes: 1, Processor: true}
 }
 
 func TestValidateReportsEveryProblem(t *testing.T) {

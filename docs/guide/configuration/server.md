@@ -28,12 +28,13 @@ export RALPH_SERVER__LISTEN=127.0.0.1:9000
 | `server.read_timeout` | `30s` | The longest reading a whole request, body included, may take. A positive duration. |
 | `server.write_timeout` | `60s` | The longest from the end of a request's headers to the end of the response. A positive duration. |
 | `server.idle_timeout` | `120s` | How long an idle keep-alive connection stays open. A positive duration. |
-| `server.shutdown_timeout` | `15s` | How long requests in flight may take to finish when the server stops. Any still running are then cut off, and `ralph serve` exits 1. A positive duration. |
+| `server.shutdown_timeout` | `15s` | How long requests, deliveries and embeddings in flight may take to finish when the server stops. Any still running are then cut off, and `ralph serve` exits 1. A positive duration. |
 | `server.max_body_bytes` | `4194304` | The largest request body, in bytes. At least 1. |
+| `server.processor` | `true` | `true` or `false`. `false` delivers no events and embeds nothing while serving; the work stays [queued](../systems/events-and-processing.md#on-a-server). |
 
 ## Flags and the database
 
-`--listen` overrides `server.listen`, and `--db` overrides `storage.path`.
+`--listen` overrides `server.listen`, and `--db` overrides `storage.path`. `--no-processor` turns `server.processor` off.
 
 The database has no default here: `ralph serve` needs `--db` or [`storage.path`](project-and-storage.md#storage).
 The [`ralph server`](../reference/cli/server.md) commands, which administer the same database directly, choose it the

@@ -479,7 +479,7 @@ func TestExpiredClaimIsTaken(t *testing.T) {
 	p := w.processor(t, h)
 	once(t, p, PassOptions{})
 	e := w.append(t, event.TaskCreated)
-	if _, err := p.dispatch(t.Context(), h); err != nil {
+	if _, err := p.dispatch(t.Context(), PassOptions{}, h); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := w.st.ClaimDeliveries(t.Context(), event.ClaimOptions{
@@ -506,7 +506,7 @@ func TestUnregisteredConsumerIsNotClaimed(t *testing.T) {
 	p := w.processor(t, old)
 	once(t, p, PassOptions{})
 	e := w.append(t, event.TaskCreated)
-	if _, err := p.dispatch(t.Context(), old); err != nil {
+	if _, err := p.dispatch(t.Context(), PassOptions{}, old); err != nil {
 		t.Fatal(err)
 	}
 

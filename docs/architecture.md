@@ -145,7 +145,8 @@ from configuration. The server builds one for the project of each request, over 
 `ralph serve` also runs a processor for each project in its database, with the same notifiers as a local project's. Each
 project has at most one pass running, a bounded number of passes run at once, and a pass takes one batch before the next
 project's turn. A project's consumers are registered before its first request is served, so nothing written through the
-API counts as history.
+API counts as history. That holds with the processor turned off too. On shutdown a pass starts no further item, the items
+in hand have the shutdown timeout to finish, and the claims of those not finished are given back before the store closes.
 
 Administering a server's principals, API keys, grants and projects lives in `internal/identity`. `ralph server` runs it
 over the database directly, and the API's administration routes run the same operations for the calling principal. Only

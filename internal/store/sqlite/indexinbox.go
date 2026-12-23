@@ -107,6 +107,17 @@ func (s *Store) FailIndexItem(ctx context.Context, id int64, message string, nex
 	return affectedOne(res, what)
 }
 
+// ReleaseIndexItem undoes the claim of an inbox row.
+func (s *Store) ReleaseIndexItem(ctx context.Context, id int64) error {
+	what := fmt.Sprintf("releasing index item %d", id)
+	res, err := s.q.ExecContext(ctx,
+		`UPDATE index_inbox SET claimed_until = '', attempts = MAX(attempts - 1, 0) WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return affectedOne(res, what)
+}
+
 // CompleteIndexOwner deletes the owner's inbox row, if it has one.
 func (s *Store) CompleteIndexOwner(ctx context.Context, owner store.Owner) error {
 	_, err := s.q.ExecContext(ctx, `DELETE FROM index_inbox WHERE owner_kind = ? AND owner_id = ?`, string(owner.Kind), owner.ID)

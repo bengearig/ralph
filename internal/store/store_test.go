@@ -52,6 +52,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"UpdateMilestone", "UpdateProject", "UpdateRepository", "UpdateTask",
 		"AppendEvent", "ClaimDeliveries", "CompleteDelivery", "ConsumerMark", "CreateDeliveries", "FailDelivery",
 		"GetEvent", "ListDeliveries", "UpdateDeliveryDue", "ListEvents", "MaxEventID", "CountDeliveries", "SetConsumerMark",
+		"ReleaseDelivery", "ReleaseIndexItem",
 		"ClaimIndexItems", "ListIndexItems", "CompleteIndexItem", "CompleteIndexOwner", "CountIndexQueue", "EnqueueIndex", "FailIndexItem", "FailIndexOwner",
 		"CreateWebhook", "GetWebhookByName", "ListWebhooks", "SetWebhookActive", "DeleteWebhook",
 		"GetWebhookDelivery", "SaveWebhookDelivery", "ListWebhookDeliveries",

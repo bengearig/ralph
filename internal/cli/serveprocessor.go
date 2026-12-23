@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime/debug"
 	"sync"
@@ -71,23 +72,47 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 	}
 }
 
-// run processes every project each interval until ctx is done, then returns
-// once the passes in hand have.
-func (s *serverProcessor) run(ctx context.Context) {
-	defer s.passes.Wait()
+// run processes every project each interval until ctx is done. No item is
+// started after that; those in hand have grace to finish before they are cut
+// off, which is an error. It returns only once every pass has.
+func (s *serverProcessor) run(ctx context.Context, grace time.Duration) error {
+	work, cut := context.WithCancel(context.WithoutCancel(ctx))
+	defer cut()
 	tick := time.NewTicker(s.interval)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		s.startPasses(ctx)
+		s.startPasses(ctx, work)
 		select {
 		case <-ctx.Done():
 		case <-tick.C:
 		}
 	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.passes.Wait()
+	}()
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return nil
+	case <-timer.C:
+		select {
+		case <-done:
+			return nil
+		default:
+		}
+	}
+	cut()
+	<-done
+	return fmt.Errorf("processing still running after server.shutdown_timeout (%s) was cut off: %w", grace, context.DeadlineExceeded)
 }
 
-// startPasses starts a pass for each project that has none running.
-func (s *serverProcessor) startPasses(ctx context.Context) {
+// startPasses starts a pass for each project that has none running. Passes start
+// until ctx is done and work under work.
+func (s *serverProcessor) startPasses(ctx, work context.Context) {
 	projects, err := s.st.ListProjects(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -108,7 +133,7 @@ func (s *serverProcessor) startPasses(ctx context.Context) {
 		entry.busy = true
 		s.mu.Unlock()
 		if idle {
-			s.passes.Go(func() { s.process(ctx, p, entry) })
+			s.passes.Go(func() { s.process(ctx, work, p, entry) })
 		}
 	}
 	s.mu.Lock()
@@ -139,7 +164,7 @@ func (s *serverProcessor) processor(p domain.Project) (*projectProcessor, error)
 
 // process makes passes for the project until none of its work is left over,
 // giving up its slot between them.
-func (s *serverProcessor) process(ctx context.Context, p domain.Project, entry *projectProcessor) {
+func (s *serverProcessor) process(ctx, work context.Context, p domain.Project, entry *projectProcessor) {
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -151,7 +176,7 @@ func (s *serverProcessor) process(ctx context.Context, p domain.Project, entry *
 			return
 		case s.slots <- struct{}{}:
 		}
-		if !s.pass(ctx, p, entry.proc) {
+		if !s.pass(ctx, work, p, entry.proc) {
 			return
 		}
 	}
@@ -159,7 +184,7 @@ func (s *serverProcessor) process(ctx context.Context, p domain.Project, entry *
 
 // pass makes one bounded pass in the slot the caller took, frees the slot and
 // reports whether work is left over. A failure is logged, never returned.
-func (s *serverProcessor) pass(ctx context.Context, p domain.Project, proc *processor.Processor) (more bool) {
+func (s *serverProcessor) pass(ctx, work context.Context, p domain.Project, proc *processor.Processor) (more bool) {
 	defer func() {
 		<-s.slots
 		if r := recover(); r != nil {
@@ -170,12 +195,13 @@ func (s *serverProcessor) pass(ctx context.Context, p domain.Project, proc *proc
 	if ctx.Err() != nil {
 		return false
 	}
-	res, err := proc.Once(ctx, processor.PassOptions{OneBatch: true})
+	res, err := proc.Once(work, processor.PassOptions{OneBatch: true, Stop: ctx.Done()})
 	if err != nil {
-		if ctx.Err() != nil {
+		// run reports a pass it cut off.
+		if work.Err() != nil {
 			return false
 		}
-		if _, perr := s.st.GetProject(ctx, p.ID); errors.Is(perr, store.ErrNotFound) {
+		if _, perr := s.st.GetProject(work, p.ID); errors.Is(perr, store.ErrNotFound) {
 			s.log.Debug("project deleted during its processing pass", "project", p.Slug)
 			return false
 		}

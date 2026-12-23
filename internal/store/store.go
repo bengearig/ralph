@@ -430,6 +430,10 @@ type Store interface {
 	// FailDelivery stores the message, sets the next attempt and clears the
 	// claim. An unknown ID returns ErrNotFound.
 	FailDelivery(ctx context.Context, id int64, message string, next time.Time) error
+	// ReleaseDelivery undoes the claim of an undelivered delivery that was not
+	// attempted to its end: it clears the claim and takes 1 from the attempts.
+	// An unknown or delivered ID returns ErrNotFound.
+	ReleaseDelivery(ctx context.Context, id int64) error
 	// UpdateDeliveryDue sets the next attempt of the consumer's undelivered
 	// delivery of one of the project's events, and changes nothing else. When
 	// there is none, or the event is another project's, it returns ErrNotFound.
@@ -560,6 +564,8 @@ type Store interface {
 	// FailIndexItem stores the message, sets the next attempt and clears the
 	// claim, leaving the attempts as they are. An unknown ID returns ErrNotFound.
 	FailIndexItem(ctx context.Context, id int64, message string, next time.Time) error
+	// ReleaseIndexItem is ReleaseDelivery for an inbox row.
+	ReleaseIndexItem(ctx context.Context, id int64) error
 	// CompleteIndexOwner deletes the owner's inbox row; it is a no-op when the
 	// owner has none.
 	CompleteIndexOwner(ctx context.Context, owner Owner) error

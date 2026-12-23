@@ -31,14 +31,16 @@ While it serves, it also does the work of "ralph process" for every
 project: every processor.interval it delivers recorded events to webhooks, Jira
 cards and issue write-back and embeds queued text, as the server's configuration
 says. Every project shares those settings, and the environment of serve must
-hold the secrets they name.
+hold the secrets they name. With --no-processor or server.processor false it
+does none of that work, which stays queued.
 
 The server listens on server.listen. An address that is not loopback is refused
 without --allow-non-loopback; TLS must then be provided by a reverse proxy.
 
-On SIGINT or SIGTERM it stops processing and accepting requests, gives those in
-flight up to server.shutdown_timeout to finish and exits 0. If any had to be cut
-off, it exits 1.
+On SIGINT or SIGTERM it stops accepting requests and starting deliveries and
+embeddings, gives those in flight up to server.shutdown_timeout to finish and
+exits 0. If any had to be cut off, it exits 1; a delivery or embedding cut off is
+tried again after a restart.
 
 Examples:
 
@@ -51,3 +53,4 @@ ralph serve --db /var/lib/ralph/server.db
 | `--allow-non-loopback` |  | bool | `false` | allow listening on an address that is not loopback |
 | `--db` |  | string |  | database file (overrides storage.path) |
 | `--listen` |  | string |  | host:port to listen on (overrides server.listen) |
+| `--no-processor` |  | bool | `false` | do no delivery or embedding, leaving the work queued ("ralph process" cannot do it for a database with several projects) |

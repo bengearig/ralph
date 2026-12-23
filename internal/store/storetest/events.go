@@ -69,6 +69,33 @@ func claimOptions(projectID int64, consumers ...string) event.ClaimOptions {
 
 var eventCases = []Case{
 	{
+		Name:   "release-delivery-undoes-the-claim-and-its-attempt",
+		Covers: []string{"ReleaseDelivery", "CreateDeliveries", "ClaimDeliveries", "CompleteDelivery", "AppendEvent"},
+		Run: func(t *testing.T, st store.Store) {
+			p := newProject(t, st)
+			e := newEvent(t, st, p.ID)
+			noErr(t, "CreateDeliveries", st.CreateDeliveries(t.Context(), []event.Delivery{
+				{EventID: e.ID, Consumer: "a", NextAttemptAt: eventTime},
+			}))
+			o := claimOptions(p.ID, "a")
+			first := claim(t, st, o)
+			if len(first) != 1 {
+				t.Fatalf("claimed %d deliveries, want 1", len(first))
+			}
+			noErr(t, "ReleaseDelivery", st.ReleaseDelivery(t.Context(), first[0].ID))
+			// A second release takes no attempt below none.
+			noErr(t, "ReleaseDelivery again", st.ReleaseDelivery(t.Context(), first[0].ID))
+			again := claim(t, st, o)
+			if len(again) != 1 || again[0].Attempts != 1 {
+				t.Fatalf("claimed again = %+v, want the delivery with 1 attempt", again)
+			}
+
+			noErr(t, "CompleteDelivery", st.CompleteDelivery(t.Context(), first[0].ID, eventTime))
+			wantErr(t, "ReleaseDelivery of a delivered one", st.ReleaseDelivery(t.Context(), first[0].ID), store.ErrNotFound)
+			wantErr(t, "ReleaseDelivery of an unknown ID", st.ReleaseDelivery(t.Context(), 999999), store.ErrNotFound)
+		},
+	},
+	{
 		Name:   "update-delivery-due-moves-only-the-undelivered-delivery-of-the-consumer",
 		Covers: []string{"UpdateDeliveryDue", "CreateDeliveries", "ClaimDeliveries", "FailDelivery", "CompleteDelivery", "ListDeliveries", "AppendEvent"},
 		Run: func(t *testing.T, st store.Store) {
