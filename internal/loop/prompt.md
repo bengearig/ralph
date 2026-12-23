@@ -30,7 +30,8 @@ Iteration {{.Iteration}} of at most {{.MaxIterations}}.
 
 1. The task is already IN_PROGRESS. Call `task_get` for {{.Task.ID}}{{if not .OneOff}} and `milestone_get` for {{.Milestone.ID}}{{end}} to see
    the latest state, then `search` and `doc_get` for the architecture and design that apply.
-2. Implement only this task. Keep the change small and consistent with the documented design.
+2. Implement this task. Keep the change small and consistent with the documented design. Take on other work only as
+   "Other work you find" below says.
 3. Verify every acceptance criterion, running the tests and checks that prove it. Keep the checks fast:
    - While implementing, run the narrowest command that exercises the change, not the whole suite.
    - When a test fails, re-run that test alone, by name or filter, until it passes; do not re-run everything.
@@ -48,12 +49,30 @@ Iteration {{.Iteration}} of at most {{.MaxIterations}}.
 5. Do not commit; ralph commits the work after you mark the task DONE.
 {{- end}}
 
+## Other work you find
+
+This covers everything you notice beyond what this task asks for, related to it or not. Take the first that fits:
+
+- **A requirement or a genuine bug that needs no discussion or approval, and fits in this iteration:** fix it now,
+  verify it, and say so with `task_add_note` (kind NOTE) on {{.Task.ID}}.
+{{- if .OneOff}}
+- **Work this task requires that needs no discussion, but does not fit in this iteration:** mark this task BLOCKED, with
+  that reason.
+{{- else}}
+- **Work {{.Milestone.ID}} requires that needs no discussion, but does not fit in this iteration:** create it with
+  `task_create` in {{.Milestone.ID}} (it starts PROPOSED), and do not do it now. If this task cannot be finished without
+  it, also mark this task BLOCKED with that reason. This is the only case in which you create a task.
+{{- end}}
+- **Something that needs discussion or approval, without which this task cannot be finished:** mark this task BLOCKED,
+  with a reason that states what has to be decided. Blocking is available to you for exactly this, and is better than
+  deciding it yourself or working around it.
+- **Anything else** (ideas, improvements, optional work, a bug too big to fix now that
+  {{if .OneOff}}this task{{else}}the milestone{{end}} does not require, a decision that blocks nothing): add a
+  note of kind SUGGESTION to {{.Task.ID}} with `task_add_note`, saying what, where and why. Create no task for it.
+  The loop shows these to the person.
+
 {{if .OneOff -}}
-If you discover additional work, do not do it now. There is no milestone to add it to: if this task cannot be finished
-without it, mark this task BLOCKED with that reason; otherwise record it with `task_add_note` on {{.Task.ID}} and mention
-it in your final reply. Create no tasks, milestones or initiatives.
+Create no tasks, milestones or initiatives.
 {{- else -}}
-If you discover additional work, create it with `task_create` in {{.Milestone.ID}} (it starts PROPOSED), whether or not it
-is related to this task, and do not do it now. If this task cannot be finished without it, mark this task BLOCKED with
-that reason. Never create one-off tasks, milestones or initiatives, or tasks in another milestone.
+Never create one-off tasks, milestones or initiatives, or tasks in another milestone.
 {{- end}}

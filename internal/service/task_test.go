@@ -491,6 +491,13 @@ func TestAddTaskNote(t *testing.T) {
 		v.Notes[1].ID != "N-2" || v.Notes[1].Kind != "ITERATION" || v.Notes[1].Body != "second" {
 		t.Errorf("notes = %+v", v.Notes)
 	}
+	if _, err := svc.AddTaskNote(ctx, id, domain.NoteSuggestion, "third"); err != nil {
+		t.Fatal(err)
+	}
+	read, err := svc.GetTask(ctx, id)
+	if err != nil || len(read.Notes) != 3 || read.Notes[2].Kind != "SUGGESTION" || read.Notes[2].Body != "third" {
+		t.Errorf("read = %+v, %v", read.Notes, err)
+	}
 	if _, err := svc.AddTaskNote(ctx, id, domain.NoteGeneral, " \n"); !errors.Is(err, domain.ErrInvalid) {
 		t.Errorf("blank body: %v", err)
 	}

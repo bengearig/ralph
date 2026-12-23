@@ -55,6 +55,8 @@ type Outcome struct {
 	Commits    []string `json:"commits"`
 	Blocked    []string `json:"blocked"`
 	Proposed   []string `json:"proposed"`
+	// Suggestions holds those made during this run, oldest first.
+	Suggestions []Suggestion `json:"suggestions"`
 	// Stashes holds the messages of the stashes that set aside unfinished
 	// work before another task started.
 	Stashes []string `json:"stashes"`
@@ -65,16 +67,17 @@ type Outcome struct {
 
 func newOutcome(plan Plan) Outcome {
 	return Outcome{
-		Milestone:  plan.Milestone.ID,
-		OneOff:     plan.OneOff,
-		Branch:     plan.Branch,
-		StopReason: StopError,
-		Done:       []string{},
-		Commits:    []string{},
-		Blocked:    []string{},
-		Proposed:   []string{},
-		Stashes:    []string{},
-		Logs:       []string{},
+		Milestone:   plan.Milestone.ID,
+		OneOff:      plan.OneOff,
+		Branch:      plan.Branch,
+		StopReason:  StopError,
+		Done:        []string{},
+		Commits:     []string{},
+		Blocked:     []string{},
+		Proposed:    []string{},
+		Suggestions: []Suggestion{},
+		Stashes:     []string{},
+		Logs:        []string{},
 	}
 }
 
@@ -193,6 +196,7 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 		res, err := r.runSession(ctx, ws, plan, task, iter, prompt, now(), &out, f)
 		out.CostUSD += res.CostUSD
 		stats := fmt.Sprintf("%d turns · %s", res.Turns, FormatCost(res.CostUSD))
+		r.collectSuggestions(ctx, taskID, task, &out, f)
 
 		switch {
 		case errors.Is(err, harness.ErrToolsUnavailable):

@@ -392,6 +392,16 @@ func TestClaudeMDSectionUsesNames(t *testing.T) {
 	}
 }
 
+func TestClaudeMDSectionSaysWhatToDoAfterALoop(t *testing.T) {
+	t.Parallel()
+	flat := strings.Join(strings.Fields(ClaudeMDSection()), " ")
+	want := "After running or checking a loop, present its suggestions (`SUGGESTION` notes) and the reasons of any `BLOCKED` tasks " +
+		"to the person, and agree with them what to do. Do not turn a suggestion into work without their agreement."
+	if !strings.Contains(flat, want) {
+		t.Errorf("section lacks %q:\n%s", want, flat)
+	}
+}
+
 func TestCommand(t *testing.T) {
 	t.Parallel()
 	h := New(config.ClaudeCodeConfig{Binary: "/usr/bin/claude", Model: "sonnet", PermissionMode: "auto", MaxBudgetUSD: 0.5, ExtraArgs: []string{"--max-turns", "40"}})

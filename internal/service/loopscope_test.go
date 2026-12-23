@@ -149,7 +149,7 @@ func TestLoopScopeMilestone(t *testing.T) {
 	svc := w.restricted(t, LoopScope{MilestoneID: w.looped})
 	looped := domain.FormatID(domain.KindMilestone, w.looped)
 
-	checkRefused(t, w, svc, refusedInAnyLoop(), []string{"task_create", looped, "BLOCKED"}, "")
+	checkRefused(t, w, svc, refusedInAnyLoop(), []string{"task_create", looped, "BLOCKED", "SUGGESTION"}, "")
 
 	_, id := newTask(t, svc, TaskInput{MilestoneID: w.looped, Title: "Found"})
 	if _, err := svc.ImportTask(t.Context(), ImportTaskInput{MilestoneID: w.looped, Title: "Imported", Status: domain.StatusProposed, Reason: "found"}); err != nil {
@@ -181,7 +181,7 @@ func TestLoopScopeOneOff(t *testing.T) {
 	)
 
 	hidden := domain.FormatID(domain.KindMilestone, w.oneOffMilestoneID)
-	checkRefused(t, w, svc, calls, []string{"task_add_note", "BLOCKED"}, hidden)
+	checkRefused(t, w, svc, calls, []string{"task_add_note", "BLOCKED", "SUGGESTION"}, hidden)
 
 	if _, err := svc.AddTaskNote(t.Context(), w.oneOffTask, domain.NoteGeneral, "found more"); err != nil {
 		t.Errorf("AddTaskNote: %v", err)

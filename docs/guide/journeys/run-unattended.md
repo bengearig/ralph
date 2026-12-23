@@ -42,6 +42,7 @@ ralph loop --milestone M-1 --json > /tmp/outcome.json
 |---|---|
 | `stop_reason` | [Why the run stopped](../systems/loop.md#how-a-run-ends). |
 | `done`, `blocked`, `proposed` | Task IDs. |
+| `suggestions` | The [suggestions](../systems/loop.md#suggestions) made during the run, each with its task, note ID and text. |
 | `commits` | The commits the run made. |
 | `cost_usd` | What Claude Code reported spending. |
 | `logs` | The prompt and transcript files. |
@@ -49,7 +50,7 @@ ralph loop --milestone M-1 --json > /tmp/outcome.json
 Write it outside the repository. An untracked file there can stop the loop, or end up in a task's commit.
 
 A run refused before it starts, for example for an unmerged dependency, writes no document. With
-`--initiative --merge`, the document has the `result` of the whole chain and its `steps`.
+`--initiative --merge`, the document has the `result` of the whole chain, its `steps` and the `suggestions` of them all.
 
 Keep these in mind when you write the script:
 

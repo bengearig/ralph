@@ -317,12 +317,13 @@ func TestTaskNotes(t *testing.T) {
 	}
 	add(map[string]any{"body": "plain"})
 	add(map[string]any{"body": "iter", "kind": "ITERATION"})
-	v := add(map[string]any{"body": "back", "kind": "kickback"})
-	if len(v.Notes) != 3 {
+	add(map[string]any{"body": "back", "kind": "kickback"})
+	v := add(map[string]any{"body": "maybe", "kind": "suggestion"})
+	if len(v.Notes) != 4 {
 		t.Fatalf("notes = %+v", v.Notes)
 	}
-	wantKinds := []string{"NOTE", "ITERATION", "KICKBACK"}
-	wantBodies := []string{"plain", "iter", "back"}
+	wantKinds := []string{"NOTE", "ITERATION", "KICKBACK", "SUGGESTION"}
+	wantBodies := []string{"plain", "iter", "back", "maybe"}
 	for i, n := range v.Notes {
 		if n.Kind != wantKinds[i] || n.Body != wantBodies[i] {
 			t.Errorf("note %d = %+v, want %s %q", i, n, wantKinds[i], wantBodies[i])
@@ -339,7 +340,7 @@ func TestTaskNotes(t *testing.T) {
 
 	callTool(t, cs, "note_delete", map[string]any{"id": got.Notes[1].ID})
 	got = decodeTool[service.TaskView](t, callTool(t, cs, "task_get", map[string]any{"id": "T-1"}))
-	if g := ids(got.Notes, func(n service.NoteView) string { return n.Body }); !slices.Equal(g, []string{"plain", "back"}) {
+	if g := ids(got.Notes, func(n service.NoteView) string { return n.Body }); !slices.Equal(g, []string{"plain", "back", "maybe"}) {
 		t.Errorf("after delete notes = %v", g)
 	}
 }
