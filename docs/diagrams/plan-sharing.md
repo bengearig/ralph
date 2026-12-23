@@ -5,9 +5,9 @@ The three ways clones share one plan, and how IDs stay distinguishable.
 ```mermaid
 flowchart TB
     subgraph hostedroute["Hosted ralph"]
-        ha["Clone A in remote mode"] --> hapi["Hosted API with API keys"]
-        hb["Clone B in remote mode"] --> hapi
-        hapi --> hpg[("Postgres store: one plan for the project")]
+        ha["Clone A in remote mode (planned)"] --> hapi["Hosted API with API keys"]
+        hb["Clone B in remote mode (planned)"] --> hapi
+        hapi --> hpg[("SQLite on the server's disk (Postgres planned): one plan for the project")]
     end
 
     subgraph exportroute["Committed export"]

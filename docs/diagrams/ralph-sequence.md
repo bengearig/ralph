@@ -112,26 +112,28 @@ sequenceDiagram
 
 ## Hosted
 
+Remote mode and MCP over HTTP are planned and not built.
+
 ```mermaid
 sequenceDiagram
     actor P as Person
     participant H as Agent harness
-    participant L as CLI or stdio MCP in remote mode
-    participant API as API and HTTP MCP server
+    participant L as CLI or stdio MCP in remote mode (planned)
+    participant API as API server (HTTP MCP planned)
     participant Au as Identity and access
     participant A as Application services
-    participant S as Postgres store
+    participant S as SQLite store (Postgres planned)
     participant G as Local git
     participant R as Pull request host
 
     Note over P,R: Receive and Articulate
     P->>H: Brief
-    H->>API: MCP tool call with an API key
+    H->>API: MCP tool call with an API key (planned)
     API->>Au: Authenticate the key
     Au-->>API: The principal and its project access
     API->>A: Run the use case for the project
     A->>S: Write rows scoped to the project
-    A-->>H: Structured result
+    A-->>H: Structured result (planned)
     H->>P: Questions, then answers, repeated for each task
 
     Note over P,R: Loop
@@ -141,7 +143,7 @@ sequenceDiagram
     loop For each TODO task in order
         L->>API: Mark the task IN_PROGRESS
         L->>H: Start a fresh headless session with the task
-        H->>API: Read the task and documents over HTTP MCP
+        H->>API: Read the task and documents over HTTP MCP (planned)
         H->>G: Edit files and run the tests
         L->>G: Commit with the task trailer
         L->>API: Record the commit and mark the task DONE
