@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -169,7 +170,7 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 // UpdateMilestone applies the patch and replaces the dependencies, when set,
 // in one transaction. It returns ErrArchived when the initiative is archived
 // and an error wrapping domain.ErrInvalid for a blank title, a position below
-// 1 or invalid dependencies.
+// 1 or invalid dependencies. A patch that changes nothing records no event.
 func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatch) (MilestoneView, error) {
 	var view MilestoneView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -180,7 +181,7 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		if err := tx.requireWritable(ctx, domain.KindMilestone, id); err != nil {
 			return err
 		}
-		previous := m.Title
+		before := m
 		if p.Title != nil {
 			if err := domain.RequireText("title", *p.Title); err != nil {
 				return err
@@ -196,6 +197,16 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 			}
 			m.Position = *p.Position
 		}
+		dependenciesChanged := false
+		if p.DependsOn != nil {
+			if dependenciesChanged, err = tx.dependenciesDiffer(ctx, m, *p.DependsOn); err != nil {
+				return err
+			}
+		}
+		if m == before && !dependenciesChanged {
+			view, err = tx.milestoneViewOf(ctx, m, false, parent.Implicit)
+			return err
+		}
 		if err := tx.store.UpdateMilestone(ctx, &m); err != nil {
 			return err
 		}
@@ -204,7 +215,7 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 				return err
 			}
 		}
-		if p.DependsOn != nil {
+		if dependenciesChanged {
 			if err := tx.setDependencies(ctx, id, *p.DependsOn); err != nil {
 				return err
 			}
@@ -213,9 +224,22 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 		if err != nil {
 			return err
 		}
-		return tx.record(ctx, event.MilestoneUpdated, domain.KindMilestone, id, view, renamed(previous, m.Title))
+		return tx.record(ctx, event.MilestoneUpdated, domain.KindMilestone, id, view, renamed(before.Title, m.Title))
 	})
 	return view, err
+}
+
+// dependenciesDiffer validates dependsOn and reports whether it is another set
+// than the stored one.
+func (s *Service) dependenciesDiffer(ctx context.Context, m domain.Milestone, dependsOn []int64) (bool, error) {
+	if err := s.validateDependencies(ctx, m.ID, dependsOn); err != nil {
+		return false, err
+	}
+	stored, err := s.store.ListMilestoneDependencies(ctx, s.projectID, m.InitiativeID)
+	if err != nil {
+		return false, err
+	}
+	return !slices.Equal(slices.Sorted(slices.Values(dependsOn)), slices.Sorted(slices.Values(stored[m.ID]))), nil
 }
 
 // milestoneViewOf builds the view with the milestone's tasks and dependencies.

@@ -2,12 +2,14 @@ package service
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -102,6 +104,67 @@ func TestCreateTask(t *testing.T) {
 	mustCreate(t, st.SetInitiativeArchived(ctx, in, time.Now()))
 	if _, err := svc.CreateTask(ctx, TaskInput{MilestoneID: ms, Title: "X"}); !errors.Is(err, ErrArchived) {
 		t.Errorf("archived initiative: err = %v, want ErrArchived", err)
+	}
+}
+
+func TestUpdateTaskUnchanged(t *testing.T) {
+	t.Parallel()
+	svc, st, p := taskSvc(t, 0)
+	ctx := t.Context()
+	in, ms := taskMilestone(t, svc)
+
+	_, id := newTask(t, svc, TaskInput{MilestoneID: ms, Title: "T", Description: "d", AcceptanceCriteria: "a"})
+	mustSet(t, svc, id, domain.StatusTodo, "ready")
+	stored := mustGetTask(t, svc, id)
+
+	for name, patch := range map[string]TaskPatch{
+		"empty":         {},
+		"stored values": {Title: strPtr(" T "), Description: strPtr("\n d \n"), AcceptanceCriteria: strPtr(" a "), Position: &stored.Position},
+	} {
+		row, err := st.GetTask(ctx, id)
+		mustCreate(t, err)
+		events := len(eventsOf(t, st, p.ID))
+		got, err := svc.UpdateTask(ctx, id, patch)
+		// An update's view has no notes.
+		want := stored
+		want.Notes = nil
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: view = %+v, %v; want %+v", name, got, err, want)
+		}
+		after, err := st.GetTask(ctx, id)
+		mustCreate(t, err)
+		if !after.UpdatedAt.Equal(row.UpdatedAt) {
+			t.Errorf("%s: updated_at moved from %v to %v", name, row.UpdatedAt, after.UpdatedAt)
+		}
+		requireTypes(t, eventsAfter(t, st, p.ID, events))
+	}
+
+	row, err := st.GetTask(ctx, id)
+	mustCreate(t, err)
+	events := len(eventsOf(t, st, p.ID))
+	_, err = svc.UpdateTask(ctx, id, TaskPatch{AcceptanceCriteria: strPtr("b")})
+	mustCreate(t, err)
+	after, err := st.GetTask(ctx, id)
+	mustCreate(t, err)
+	if !after.UpdatedAt.After(row.UpdatedAt) {
+		t.Errorf("a change left updated_at at %v", row.UpdatedAt)
+	}
+	requireTypes(t, eventsAfter(t, st, p.ID, events), event.TaskUpdated)
+
+	mustSet(t, svc, id, domain.StatusInProgress, "")
+	mustSet(t, svc, id, domain.StatusDone, "")
+	if _, err := svc.UpdateTask(ctx, id, TaskPatch{}); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("DONE: err = %v, want ErrInvalid", err)
+	}
+	cancelled := readyTask(t, svc, ms, "Cancelled")
+	mustSet(t, svc, cancelled, domain.StatusCancelled, "")
+	if _, err := svc.UpdateTask(ctx, cancelled, TaskPatch{}); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("CANCELLED: err = %v, want ErrInvalid", err)
+	}
+	open := readyTask(t, svc, ms, "Open")
+	mustCreate(t, st.SetInitiativeArchived(ctx, in, time.Now()))
+	if _, err := svc.UpdateTask(ctx, open, TaskPatch{}); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: err = %v, want ErrArchived", err)
 	}
 }
 

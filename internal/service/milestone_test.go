@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -168,6 +169,94 @@ func TestListMilestones(t *testing.T) {
 	}
 	if _, err := svc.ListMilestones(ctx, 999, ListOptions{}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("unknown initiative: err = %v", err)
+	}
+}
+
+func TestUpdateMilestoneUnchanged(t *testing.T) {
+	t.Parallel()
+	svc, st, p := projectService(t)
+	ctx := t.Context()
+	in := newInitiative(t, svc, "A")
+	first := milestoneID(t, newMilestone(t, svc, MilestoneInput{InitiativeID: in, Title: "First"}))
+	second := milestoneID(t, newMilestone(t, svc, MilestoneInput{InitiativeID: in, Title: "Second"}))
+	target := newMilestone(t, svc, MilestoneInput{InitiativeID: in, Title: "Target", Description: "d", DependsOn: []int64{first, second}})
+	id := milestoneID(t, target)
+	newTask(t, svc, TaskInput{MilestoneID: id, Title: "One"})
+	bare := milestoneID(t, newMilestone(t, svc, MilestoneInput{InitiativeID: in, Title: "Bare"}))
+
+	for name, c := range map[string]struct {
+		id    int64
+		patch MilestonePatch
+	}{
+		"empty":                {id, MilestonePatch{}},
+		"stored values":        {id, MilestonePatch{Title: strPtr("  Target "), Description: strPtr("\n d \n"), Position: &target.Position}},
+		"same dependencies":    {id, MilestonePatch{DependsOn: &[]int64{first, second}}},
+		"reordered":            {id, MilestonePatch{DependsOn: &[]int64{second, first}}},
+		"empty against none":   {bare, MilestonePatch{DependsOn: &[]int64{}}},
+		"nil slice, none held": {bare, MilestonePatch{DependsOn: new([]int64)}},
+	} {
+		before, err := svc.GetMilestone(ctx, c.id)
+		mustCreate(t, err)
+		row, err := st.GetMilestone(ctx, c.id)
+		mustCreate(t, err)
+		events := len(eventsOf(t, st, p.ID))
+		got, err := svc.UpdateMilestone(ctx, c.id, c.patch)
+		if err != nil || !reflect.DeepEqual(got, before) {
+			t.Errorf("%s: view = %+v, %v; want %+v", name, got, err, before)
+		}
+		after, err := st.GetMilestone(ctx, c.id)
+		mustCreate(t, err)
+		if !after.UpdatedAt.Equal(row.UpdatedAt) {
+			t.Errorf("%s: updated_at moved from %v to %v", name, row.UpdatedAt, after.UpdatedAt)
+		}
+		requireTypes(t, eventsAfter(t, st, p.ID, events))
+	}
+
+	for _, c := range []struct {
+		name  string
+		patch MilestonePatch
+	}{
+		{"title", MilestonePatch{Title: strPtr("Renamed")}},
+		{"description", MilestonePatch{Description: strPtr("")}},
+		{"position", MilestonePatch{Position: new(9)}},
+		{"dependency removed", MilestonePatch{DependsOn: &[]int64{first}}},
+		{"dependency added", MilestonePatch{DependsOn: &[]int64{second, first}}},
+		{"dependencies cleared", MilestonePatch{DependsOn: &[]int64{}}},
+	} {
+		row, err := st.GetMilestone(ctx, id)
+		mustCreate(t, err)
+		events := len(eventsOf(t, st, p.ID))
+		_, err = svc.UpdateMilestone(ctx, id, c.patch)
+		mustCreate(t, err)
+		after, err := st.GetMilestone(ctx, id)
+		mustCreate(t, err)
+		if !after.UpdatedAt.After(row.UpdatedAt) {
+			t.Errorf("%s: updated_at stayed at %v", c.name, row.UpdatedAt)
+		}
+		requireTypes(t, eventsAfter(t, st, p.ID, events), event.MilestoneUpdated)
+	}
+
+	_, err := svc.UpdateMilestone(ctx, first, MilestonePatch{DependsOn: &[]int64{second}})
+	mustCreate(t, err)
+	events := len(eventsOf(t, st, p.ID))
+	for name, c := range map[string]struct {
+		id   int64
+		deps []int64
+	}{
+		"duplicate": {first, []int64{second, second}},
+		"cycle":     {second, []int64{first}},
+		"self":      {first, []int64{first}},
+		"unknown":   {first, []int64{999}},
+	} {
+		if _, err := svc.UpdateMilestone(ctx, c.id, MilestonePatch{DependsOn: &c.deps}); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+	requireTypes(t, eventsAfter(t, st, p.ID, events))
+
+	mustCreate(t, st.SetInitiativeArchived(ctx, in, time.Now()))
+	if _, err := svc.UpdateMilestone(ctx, id, MilestonePatch{}); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: err = %v, want ErrArchived", err)
 	}
 }
 

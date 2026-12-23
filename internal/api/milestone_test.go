@@ -150,6 +150,28 @@ func TestUpdateMilestone(t *testing.T) {
 	if got = patch(`{"depends_on":[]}`); got.DependsOn != nil {
 		t.Errorf("cleared to %+v", got)
 	}
+
+	patch(`{"depends_on":["` + a + `","` + b + `"]}`)
+	number, err := domain.ParseID(domain.KindMilestone, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.store.GetMilestone(t.Context(), number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := f.do(http.MethodGet, target, "").Header().Get("ETag")
+	for _, body := range []string{`{}`, `{"title":" Manual ","depends_on":["` + b + `","` + a + `"]}`} {
+		w := f.do(http.MethodPatch, target, body)
+		decoded[service.MilestoneView](t, w, http.StatusOK)
+		if next := w.Header().Get("ETag"); tag == "" || next != tag {
+			t.Errorf("PATCH %s: ETag %q, was %q", body, next, tag)
+		}
+	}
+	// The tag has the time to the second only.
+	if after, err := f.store.GetMilestone(t.Context(), number); err != nil || !after.UpdatedAt.Equal(row.UpdatedAt) {
+		t.Errorf("updated_at moved from %v to %v, %v", row.UpdatedAt, after.UpdatedAt, err)
+	}
 }
 
 func TestMilestoneDependencyRefusals(t *testing.T) {

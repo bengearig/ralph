@@ -147,6 +147,26 @@ func TestUpdateTask(t *testing.T) {
 	}
 
 	patch(`{"description":"d","acceptance_criteria":"c"}`)
+	number, err := domain.ParseID(domain.KindTask, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.store.GetTask(t.Context(), number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := f.do(http.MethodGet, tasksPath+"/"+id, "").Header().Get("ETag")
+	for _, body := range []string{`{}`, `{"title":" New ","description":"d"}`} {
+		w := f.do(http.MethodPatch, tasksPath+"/"+id, body)
+		decoded[service.TaskView](t, w, http.StatusOK)
+		if next := w.Header().Get("ETag"); tag == "" || next != tag {
+			t.Errorf("PATCH %s: ETag %q, was %q", body, next, tag)
+		}
+	}
+	// The tag has the time to the second only.
+	if after, err := f.store.GetTask(t.Context(), number); err != nil || !after.UpdatedAt.Equal(row.UpdatedAt) {
+		t.Errorf("updated_at moved from %v to %v, %v", row.UpdatedAt, after.UpdatedAt, err)
+	}
 	f.move(id, domain.StatusTodo)
 	before := f.taskState()
 	for _, body := range []string{`{"description":""}`, `{"acceptance_criteria":" "}`} {
