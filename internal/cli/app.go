@@ -16,7 +16,6 @@ import (
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
 	"github.com/bengearig/ralph/internal/loop"
@@ -28,8 +27,8 @@ import (
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
-	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/storecheck"
+	"github.com/bengearig/ralph/internal/storeopen"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -122,16 +121,13 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
-	dbPath := config.StoragePath(projectDir, cfg)
-	if err := fscheck.CheckWith(dbPath, cfg.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
-		return nil, err
-	}
-	st, err := sqlite.Open(ctx, dbPath, rt.StoreOptions...)
+	storeOpts := rt.openOptions(projectDir, cfg)
+	st, err := storeopen.Open(ctx, storeOpts)
 	if err != nil {
 		return nil, err
 	}
 	// Before wireApp, so a refused database gets no project.
-	if err := checkStoreID(ctx, st, projectDir, dbPath, cfg); err != nil {
+	if err := checkStoreID(ctx, st, projectDir, storeopen.Location(storeOpts), cfg); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
 	a, err := wireApp(ctx, st, rt, projectDir, cfg, opts)
@@ -140,6 +136,17 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 	}
 	a.json = asJSON
 	return a, nil
+}
+
+// openOptions is how a command opens the configured store, taking a relative database path from baseDir.
+func (rt Runtime) openOptions(baseDir string, cfg *config.Config) storeopen.Options {
+	return storeopen.Options{
+		Config:           cfg,
+		BaseDir:          baseDir,
+		LookupEnv:        func(name string) (string, bool) { return lookupEnviron(rt.Environ, name) },
+		SQLite:           rt.StoreOptions,
+		DetectFileSystem: rt.DetectFileSystem,
+	}
 }
 
 func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string, cfg *config.Config, opts []appOption) (*app, error) {
@@ -218,12 +225,12 @@ func takenStoreIDs(projectDir string, cfg *config.Config) func() (map[string]boo
 
 // checkStoreID gives the database an identifier and refuses one that differs
 // from the checkout's record.
-func checkStoreID(ctx context.Context, st store.Store, projectDir, dbPath string, cfg *config.Config) error {
+func checkStoreID(ctx context.Context, st store.Store, projectDir, database string, cfg *config.Config) error {
 	id, err := store.EnsureStoreIDAvoiding(ctx, st, nil, takenStoreIDs(projectDir, cfg))
 	if err != nil {
 		return err
 	}
-	return storecheck.Verify(filepath.Join(projectDir, names.ProjectDir), dbPath, id)
+	return storecheck.Verify(filepath.Join(projectDir, names.ProjectDir), database, id)
 }
 
 // appOption adjusts an app before its processor is built.

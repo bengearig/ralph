@@ -104,7 +104,7 @@ variable when it needs it.
 | `RALPH_BITBUCKET_TOKEN` | `pr.bitbucket_cloud.token_env` | A Bitbucket Cloud token. |
 | `RALPH_JIRA_EMAIL` | `task_manager.jira.email_env` | The email of your Jira account. |
 | `RALPH_JIRA_TOKEN` | `task_manager.jira.token_env` | A Jira API token. |
-| `RALPH_POSTGRES_URL` | `storage.postgres.url_env` | A Postgres connection URL. Postgres support is planned, so nothing reads it yet. |
+| `RALPH_POSTGRES_URL` | `storage.postgres.url_env` | A Postgres connection URL. Postgres support is planned: the variable is checked, but nothing connects with it. |
 
 Set them in the environment ralph runs in, including the shell you start Claude Code from. To read a secret from another
 variable, change the setting to its name. A webhook names its secret variable when you add it, not in these settings.

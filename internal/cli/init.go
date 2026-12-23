@@ -14,12 +14,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/harness"
 	_ "github.com/bengearig/ralph/internal/harness/claudecode" // registers the claude_code installer
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
-	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/storeopen"
 )
 
 const (
@@ -148,16 +147,19 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored = func(path string) bool {
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	dbPath := config.StoragePath(dir, loaded.Config)
+	storeOpts := rt.openOptions(dir, loaded.Config)
 	// After the config file, so a refused user has somewhere to set the override.
-	if err := fscheck.CheckWith(dbPath, loaded.Config.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
+	if err := storeopen.Check(storeOpts); err != nil {
 		return nil, err
 	}
-	action, err = initDatabase(ctx, rt, dbPath, loaded.Config.ProjectName(dir), dryRun)
+	action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
 	if err != nil {
 		return nil, err
 	}
-	rows = append(rows, initRow{Path: relPath(dir, dbPath), Action: label(action)})
+	// A Postgres store has no database file to report.
+	if loaded.Config.Storage.Driver == config.StorageDriverSQLite {
+		rows = append(rows, initRow{Path: relPath(dir, config.StoragePath(dir, loaded.Config)), Action: label(action)})
+	}
 
 	ignorePath := filepath.Join(dir, ".gitignore")
 	giRow := initRow{Path: relPath(dir, ignorePath)}
@@ -247,17 +249,21 @@ func initConfigFile(path string, force, dryRun bool) (string, error) {
 	return action, nil
 }
 
-func initDatabase(ctx context.Context, rt Runtime, path, project string, dryRun bool) (string, error) {
+// initDatabase opens the store, unless dryRun, and gives it its project. The
+// action says what happens to a SQLite database file.
+func initDatabase(ctx context.Context, o storeopen.Options, project string, dryRun bool) (string, error) {
 	action := actionUnchanged
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		action = actionCreated
-	} else if err != nil {
-		return "", err
+	if o.Config.Storage.Driver == config.StorageDriverSQLite {
+		if _, err := os.Stat(config.StoragePath(o.BaseDir, o.Config)); errors.Is(err, fs.ErrNotExist) {
+			action = actionCreated
+		} else if err != nil {
+			return "", err
+		}
 	}
 	if dryRun {
 		return action, nil
 	}
-	st, err := sqlite.Open(ctx, path, rt.StoreOptions...)
+	st, err := storeopen.Open(ctx, o)
 	if err != nil {
 		return "", err
 	}
