@@ -89,6 +89,93 @@ var indexInboxCases = []Case{
 		},
 	},
 	{
+		Name:   "enqueue-replaces-a-claimed-row-keeping-its-times-and-retry-state",
+		Covers: []string{"EnqueueIndex", "ClaimIndexItems", "FailIndexItem", "CompleteIndexItem", "ReleaseIndexItem", "ListIndexItems"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owner := w.owners()["task"]
+			enqueue(t, st, w.project.ID, owner, inboxTime)
+			o := claimIndexOptions(w.project.ID)
+			first := claimIndex(t, st, o)
+			later := o.Now.Add(time.Hour)
+			noErr(t, "FailIndexItem", st.FailIndexItem(t.Context(), first[0].ID, "boom", later))
+			o.IgnoreWait = true
+			claimed := claimIndex(t, st, o)
+			if len(claimed) != 1 {
+				t.Fatalf("claimed = %+v, want one row", claimed)
+			}
+			old := claimed[0].ID
+
+			enqueue(t, st, w.project.ID, owner, inboxTime.Add(3*time.Hour))
+			check := func(label string) int64 {
+				t.Helper()
+				got, err := st.ListIndexItems(t.Context(), w.project.ID, false, 0)
+				noErr(t, "ListIndexItems", err)
+				if len(got) != 1 {
+					t.Fatalf("%s: rows = %+v, want one", label, got)
+				}
+				it := got[0]
+				if it.ID == old || it.Owner != owner || it.ProjectID != w.project.ID || !it.ClaimedUntil.IsZero() || it.Attempts != 2 || it.LastError != "boom" {
+					t.Fatalf("%s: row = %+v, want an unclaimed row with a new ID, attempts 2 and error boom", label, it)
+				}
+				sameTime(t, label+": queued at", it.QueuedAt, inboxTime)
+				sameTime(t, label+": next attempt", it.NextAttemptAt, later)
+				return it.ID
+			}
+			id := check("after enqueueing")
+			wantErr(t, "CompleteIndexItem of the replaced row", st.CompleteIndexItem(t.Context(), old), store.ErrNotFound)
+			wantErr(t, "FailIndexItem of the replaced row", st.FailIndexItem(t.Context(), old, "late", o.Now), store.ErrNotFound)
+			wantErr(t, "ReleaseIndexItem of the replaced row", st.ReleaseIndexItem(t.Context(), old), store.ErrNotFound)
+			if got := check("after using the old ID"); got != id {
+				t.Fatalf("row ID = %d, want %d", got, id)
+			}
+			if got := claimIndex(t, st, o); len(got) != 1 || got[0].ID != id {
+				t.Fatalf("claim of the new row = %+v, want ID %d", got, id)
+			}
+		},
+	},
+	{
+		Name:   "enqueue-keeps-the-id-of-an-unclaimed-row",
+		Covers: []string{"EnqueueIndex", "ClaimIndexItems", "FailIndexItem", "ReleaseIndexItem", "ListIndexItems"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owner := w.owners()["task"]
+			enqueue(t, st, w.project.ID, owner, inboxTime)
+			listed, err := st.ListIndexItems(t.Context(), w.project.ID, false, 0)
+			noErr(t, "ListIndexItems", err)
+			id := listed[0].ID
+			check := func(label string) {
+				t.Helper()
+				enqueue(t, st, w.project.ID, owner, inboxTime.Add(time.Hour))
+				got, err := st.ListIndexItems(t.Context(), w.project.ID, false, 0)
+				noErr(t, "ListIndexItems", err)
+				if len(got) != 1 || got[0].ID != id {
+					t.Fatalf("%s: rows = %+v, want only ID %d", label, got, id)
+				}
+			}
+			check("never claimed")
+			o := claimIndexOptions(w.project.ID)
+			claimIndex(t, st, o)
+			noErr(t, "ReleaseIndexItem", st.ReleaseIndexItem(t.Context(), id))
+			check("released")
+			claimIndex(t, st, o)
+			noErr(t, "FailIndexItem", st.FailIndexItem(t.Context(), id, "boom", o.Now))
+			check("failed")
+		},
+	},
+	{
+		Name:   "enqueue-in-a-missing-project-leaves-a-claimed-row",
+		Covers: []string{"EnqueueIndex", "ClaimIndexItems", "CompleteIndexItem"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owner := w.owners()["task"]
+			enqueue(t, st, w.project.ID, owner, inboxTime)
+			claimed := claimIndex(t, st, claimIndexOptions(w.project.ID))
+			wantErr(t, "EnqueueIndex in a missing project", st.EnqueueIndex(t.Context(), 999999, owner, inboxTime), store.ErrNotFound)
+			noErr(t, "CompleteIndexItem", st.CompleteIndexItem(t.Context(), claimed[0].ID))
+		},
+	},
+	{
 		Name:   "list-index-items-shows-failed-ones-newest-first-up-to-the-limit",
 		Covers: []string{"ListIndexItems", "EnqueueIndex", "ClaimIndexItems", "FailIndexOwner"},
 		Run: func(t *testing.T, st store.Store) {

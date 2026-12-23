@@ -573,10 +573,13 @@ type Store interface {
 	DeleteOriginIDs(ctx context.Context, rows []OriginID) error
 
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
-	// due at the given time. An owner already queued keeps its attempts, error
-	// and next attempt. A missing project returns ErrNotFound and an owner that
-	// is not an initiative, milestone, task or document an error wrapping
-	// domain.ErrInvalid.
+	// due at the given time. An owner already queued keeps its queued time,
+	// attempts, error and next attempt. Its row keeps its ID unless it has a
+	// claim, expired or not: then, in one transaction, an unclaimed row with a
+	// new ID replaces it, so that completing or failing the claimed one returns
+	// ErrNotFound and the owner stays queued. A missing project returns
+	// ErrNotFound and an owner that is not an initiative, milestone, task or
+	// document an error wrapping domain.ErrInvalid.
 	EnqueueIndex(ctx context.Context, projectID int64, owner Owner, at time.Time) error
 	// ClaimIndexItems atomically claims inbox rows of the project whose claim is
 	// empty or expired, whose ID is above AfterID and, unless IgnoreWait is set,
