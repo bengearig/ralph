@@ -39,10 +39,10 @@ type rejection struct {
 func (e *rejection) Error() string { return e.reason }
 
 // withAuthentication requires a usable API key for every request but a health
-// check, unknown routes included.
+// check and a read of the API description, unknown routes included.
 func (s *server) withAuthentication(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := s.mux.Handler(r); pattern == healthRoute {
+		if _, pattern := s.mux.Handler(r); pattern == healthRoute || pattern == openAPIRoute {
 			next.ServeHTTP(w, r)
 			return
 		}

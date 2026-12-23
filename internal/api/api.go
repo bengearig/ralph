@@ -27,7 +27,7 @@ type Options struct {
 	// server reports itself unavailable.
 	Healthy func(context.Context) error
 	// Identity holds the principals and keys that requests are authenticated
-	// against. When nil only the health check is served.
+	// against. When nil only the health check and the API description are served.
 	Identity store.IdentityStore
 	// Projects resolves the project named in a request's path.
 	Projects ProjectStore
@@ -107,6 +107,7 @@ func newServer(opts Options) *server {
 		s.tracker = noTracker
 	}
 	s.register(healthRoute, s.health)
+	s.handle(openAPIRoute, nil, false, s.openAPI)
 	s.projectRoutes()
 	s.repositoryRoutes()
 	s.principalRoutes()

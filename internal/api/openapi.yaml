@@ -1,0 +1,3421 @@
+openapi: 3.0.3
+info:
+  title: ralph API
+  version: v1
+  description: |-
+    The HTTP API served by `ralph serve`. It holds the plans of many projects: initiatives,
+    milestones, tasks, documents, their events, webhooks, issue sources and cards.
+
+    **Versioning.** The version is the first part of every path. Within v1, routes, response fields,
+    optional request fields and query parameters, error codes, event types and enum values may be
+    added. Clients ignore response fields they do not know.
+
+    **Authentication and access.** Requests send `Authorization: Bearer <key>`, except the health
+    check and this description. Keys and grants are read on every request. Each operation states the
+    access it needs:
+
+    - none: no key.
+    - read: a read or write grant on the project.
+    - write: a write grant on the project.
+    - admin: a server administrator; no grant is needed.
+    - admin+write: a server administrator who also has a write grant on the project.
+
+    The administrator right alone gives no access to a project's plan. A project that does not exist
+    and one the caller has no grant on answer the same `not_found`.
+
+    **Archived projects, initiatives and documents.** An archived project can be read and searched, and
+    every change to its plan, documents, webhooks, deliveries, sources and card jobs is `archived`.
+    Creating or changing what is under an archived initiative or document is `archived` too.
+
+    **Requests.** A route with a request body requires `Content-Type: application/json`; a body whose
+    fields are all optional is still sent, as `{}`. An unknown field, an unknown query parameter, a
+    body on a route that takes none and data after the JSON value are `invalid`. Booleans are `true`
+    or `false`. A list-valued parameter is repeated. Bodies larger than the server's limit are
+    `too_large`. The health check ignores query parameters and a body.
+
+    **IDs and times.** IDs are accepted in display form in any case (`T-12`, `t-12`) or as a bare
+    number, and returned in display form. Events and card jobs use plain integers. Webhooks and
+    principals are addressed by name, API keys by prefix. Times are RFC 3339 in UTC.
+
+    **Partial updates.** `PATCH` changes only the fields present; a field that is absent or `null` is
+    unchanged.
+
+    **Paging.** A list takes `limit` and `cursor` and answers `items` and, unless it is the last page,
+    `next_cursor`. Send the same filters with every page.
+
+    **Concurrent edits.** A read of a single resource sends an `ETag`. An operation that accepts
+    `If-Match` is refused with `version_mismatch` when the resource no longer has that tag; without the
+    header the last write wins. An operation that does not accept `If-Match` answers `invalid` when
+    one is sent.
+
+    **Errors.** Every error has the `Error` body, except the health check's 503. Every response has an
+    `X-Request-Id` header. A path that is not a route is `not_found`, and a known path with another
+    method is `method_not_allowed` with an `Allow` header.
+
+security:
+  - bearer: []
+
+tags:
+  - name: server
+  - name: initiatives
+  - name: milestones
+  - name: tasks
+  - name: one-off tasks
+  - name: documents
+  - name: search
+  - name: events
+  - name: webhooks
+  - name: sources
+  - name: cards
+  - name: projects
+  - name: repositories
+  - name: principals
+  - name: keys
+  - name: grants
+
+paths:
+  /v1/health:
+    get:
+      tags: [server]
+      operationId: getHealth
+      summary: Report whether the server can serve requests
+      description: "Access: none."
+      security: []
+      responses:
+        "200":
+          description: The server can serve requests.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+        "503":
+          description: The server cannot serve requests.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+
+  /v1/openapi.yaml:
+    get:
+      tags: [server]
+      operationId: getDescription
+      summary: Read this description
+      description: "Access: none."
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI description of the API.
+          content:
+            application/yaml:
+              schema: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+
+  /v1/projects/{slug}/initiatives:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [initiatives]
+      operationId: listInitiatives
+      summary: List the initiatives
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of initiatives.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InitiativePage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [initiatives]
+      operationId: createInitiative
+      summary: Create an initiative
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateInitiative"}
+      responses:
+        "201":
+          description: The initiative created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [initiatives]
+      operationId: getInitiative
+      summary: Read an initiative
+      description: "Access: read."
+      responses:
+        "200":
+          description: The initiative.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    patch:
+      tags: [initiatives]
+      operationId: updateInitiative
+      summary: Change an initiative
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateInitiative"}
+      responses:
+        "200":
+          description: The initiative as changed.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [initiatives]
+      operationId: deleteInitiative
+      summary: Delete an initiative with what is under it
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/Force"}
+        - {$ref: "#/components/parameters/DryRun"}
+        - {$ref: "#/components/parameters/IfMatch"}
+      responses:
+        "200":
+          description: What was removed, or what a dry run would remove.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Deletion"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/archive:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [initiatives]
+      operationId: archiveInitiative
+      summary: Archive an initiative
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ArchiveInitiative"}
+      responses:
+        "200":
+          description: The archived initiative, with the documents promoted.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/unarchive:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [initiatives]
+      operationId: unarchiveInitiative
+      summary: Unarchive an initiative
+      description: "Access: write."
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [milestones]
+      operationId: listMilestones
+      summary: List the milestones
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of milestones.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MilestonePage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [milestones]
+      operationId: createMilestone
+      summary: Create a milestone
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateMilestone"}
+      responses:
+        "201":
+          description: The milestone created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [milestones]
+      operationId: getMilestone
+      summary: Read a milestone
+      description: "Access: read."
+      responses:
+        "200":
+          description: The milestone.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    patch:
+      tags: [milestones]
+      operationId: updateMilestone
+      summary: Change a milestone
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateMilestone"}
+      responses:
+        "200":
+          description: The milestone as changed.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [milestones]
+      operationId: deleteMilestone
+      summary: Delete a milestone with its tasks
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/Force"}
+        - {$ref: "#/components/parameters/DryRun"}
+        - {$ref: "#/components/parameters/IfMatch"}
+      responses:
+        "200":
+          description: What was removed, or what a dry run would remove.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Deletion"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}/next-task:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [tasks]
+      operationId: getNextTask
+      summary: Read the next task to work on in a milestone
+      description: |-
+        Access: read.
+
+        A milestone with no next task is `not_found`.
+      responses:
+        "200":
+          description: The task, as a read of it sends it.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/status:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [milestones]
+      operationId: getStatus
+      summary: Report the progress of the initiatives and one-off tasks
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - {$ref: "#/components/parameters/IncludeArchived"}
+      responses:
+        "200":
+          description: The progress.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Status"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [tasks]
+      operationId: listTasks
+      summary: List the tasks, without their notes
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - name: milestone_id
+          in: query
+          schema: {type: string}
+          description: Only the tasks of this milestone.
+        - name: statuses
+          in: query
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/TaskStatus"}
+          description: Only the tasks in one of these statuses. Repeat the parameter.
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of tasks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [tasks]
+      operationId: createTask
+      summary: Create a task
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateTask"}
+      responses:
+        "201":
+          description: The task created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    get:
+      tags: [tasks]
+      operationId: getTask
+      summary: Read a task with its notes
+      description: "Access: read."
+      responses:
+        "200":
+          description: The task.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    patch:
+      tags: [tasks]
+      operationId: updateTask
+      summary: Change a task
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateTask"}
+      responses:
+        "200":
+          description: The task as changed.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [tasks]
+      operationId: deleteTask
+      summary: Delete a task with its notes
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/Force"}
+        - {$ref: "#/components/parameters/DryRun"}
+        - {$ref: "#/components/parameters/IfMatch"}
+      responses:
+        "200":
+          description: What was removed, or what a dry run would remove.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Deletion"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/status:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [tasks]
+      operationId: setTaskStatus
+      summary: Move a task to another status
+      description: |-
+        Access: write.
+
+        A task that fails too often is moved to `BLOCKED` rather than back to `TODO`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SetTaskStatus"}
+      responses:
+        "200":
+          description: The task as moved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/notes:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [tasks]
+      operationId: addTaskNote
+      summary: Add a note to a task
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AddTaskNote"}
+      responses:
+        "201":
+          description: The task with its notes.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/notes/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+        description: A note ID, such as `N-3`.
+    delete:
+      tags: [tasks]
+      operationId: deleteNote
+      summary: Delete a task note
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/DryRun"}
+      responses:
+        "200":
+          description: What was removed, or what a dry run would remove.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Deletion"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/one-off-tasks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [one-off tasks]
+      operationId: listOneOffTasks
+      summary: List the one-off tasks
+      description: |-
+        Access: read.
+
+        A one-off task is read, changed, moved, noted and deleted through the task routes.
+      parameters:
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of one-off tasks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [one-off tasks]
+      operationId: createOneOffTask
+      summary: Create a one-off task
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateOneOffTask"}
+      responses:
+        "201":
+          description: The task created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/convert:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [one-off tasks]
+      operationId: convertOneOffTask
+      summary: Turn a one-off task into an ordinary initiative
+      description: "Access: write."
+      responses:
+        "200":
+          description: The task with the initiative and milestone that now hold it.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConvertedOneOffTask"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/documents:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [documents]
+      operationId: listDocuments
+      summary: List the documents, without their bodies
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - name: project_only
+          in: query
+          schema: {type: boolean, default: false}
+          description: Only project-wide documents. It cannot be combined with `initiative_id`.
+        - name: kind
+          in: query
+          schema: {$ref: "#/components/schemas/DocumentKind"}
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of documents.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DocumentPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [documents]
+      operationId: createDocument
+      summary: Create a document
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateDocument"}
+      responses:
+        "201":
+          description: The document created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/documents/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/DocumentID"}
+    get:
+      tags: [documents]
+      operationId: getDocument
+      summary: Read a document with its body
+      description: "Access: read."
+      responses:
+        "200":
+          description: The document.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    patch:
+      tags: [documents]
+      operationId: updateDocument
+      summary: Change a document
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateDocument"}
+      responses:
+        "200":
+          description: The document as changed.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [documents]
+      operationId: deleteDocument
+      summary: Delete a document
+      description: "Access: write."
+      parameters:
+        - {$ref: "#/components/parameters/DryRun"}
+        - {$ref: "#/components/parameters/IfMatch"}
+      responses:
+        "200":
+          description: What was removed, or what a dry run would remove.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Deletion"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/documents/{id}/archive:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/DocumentID"}
+    post:
+      tags: [documents]
+      operationId: archiveDocument
+      summary: Archive a document
+      description: "Access: write."
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/documents/{id}/unarchive:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/DocumentID"}
+    post:
+      tags: [documents]
+      operationId: unarchiveDocument
+      summary: Unarchive a document
+      description: "Access: write."
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/documents/{id}/promote:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/DocumentID"}
+    post:
+      tags: [documents]
+      operationId: promoteDocument
+      summary: Make an initiative's document project-wide
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MoveDocument"}
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/documents/{id}/return:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/DocumentID"}
+    post:
+      tags: [documents]
+      operationId: returnDocument
+      summary: Give a promoted document back to its initiative
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MoveDocument"}
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/search:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [search]
+      operationId: search
+      summary: Search initiatives, milestones, tasks and documents
+      description: |-
+        Access: read.
+
+        Search is not paged. It searches by keyword when the server has no embedding provider, and is
+        `unavailable` when the provider cannot be reached.
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: {type: string}
+        - name: kinds
+          in: query
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/ResourceKind"}
+          description: Only these kinds. Repeat the parameter.
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1}
+          description: The most hits to return. The server has a default.
+        - {$ref: "#/components/parameters/IncludeArchived"}
+      responses:
+        "200":
+          description: The hits, best first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SearchResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/index:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [search]
+      operationId: getIndexStatus
+      summary: Report what is left to index
+      description: "Access: read."
+      responses:
+        "200":
+          description: The state of the search index.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/IndexStatus"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/events:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: List the events, oldest first
+      description: "Access: read."
+      parameters:
+        - name: type
+          in: query
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/EventType"}
+          description: Only these types. Repeat the parameter.
+        - name: kind
+          in: query
+          schema: {$ref: "#/components/schemas/ResourceKind"}
+        - name: resource_id
+          in: query
+          schema: {type: string}
+          description: Only the events of this resource. It needs `kind`.
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EventPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/events/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    get:
+      tags: [events]
+      operationId: getEvent
+      summary: Read an event
+      description: "Access: read."
+      responses:
+        "200":
+          description: The event.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Event"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhooks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [webhooks]
+      operationId: listWebhooks
+      summary: List the webhooks, by name
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of webhooks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebhookPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [webhooks]
+      operationId: addWebhook
+      summary: Add a webhook
+      description: |-
+        Access: admin+write.
+
+        The secret is read from the server's environment and never sent over the API.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AddWebhook"}
+      responses:
+        "201":
+          description: The webhook added.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Webhook"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhooks/{name}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/WebhookName"}
+    delete:
+      tags: [webhooks]
+      operationId: removeWebhook
+      summary: Remove a webhook
+      description: "Access: admin+write."
+      responses:
+        "204":
+          description: The webhook is removed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhooks/{name}/activate:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/WebhookName"}
+    post:
+      tags: [webhooks]
+      operationId: activateWebhook
+      summary: Activate a webhook
+      description: "Access: admin+write."
+      responses:
+        "200":
+          description: The webhook.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Webhook"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhooks/{name}/deactivate:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/WebhookName"}
+    post:
+      tags: [webhooks]
+      operationId: deactivateWebhook
+      summary: Deactivate a webhook
+      description: "Access: admin+write."
+      responses:
+        "200":
+          description: The webhook.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Webhook"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhooks/{name}/test:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/WebhookName"}
+    post:
+      tags: [webhooks]
+      operationId: testWebhook
+      summary: Send a test ping to a webhook
+      description: |-
+        Access: admin+write.
+
+        A ping the receiver refuses, or that cannot be signed, answers 200 with `ok` false.
+      responses:
+        "200":
+          description: The outcome of the ping.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebhookTestResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhook-deliveries:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [webhooks]
+      operationId: listWebhookDeliveries
+      summary: List the webhook deliveries, newest first
+      description: "Access: read."
+      parameters:
+        - name: webhook
+          in: query
+          schema: {type: string}
+          description: Only the deliveries of this webhook.
+        - name: only_failed
+          in: query
+          schema: {type: boolean, default: false}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of deliveries.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebhookDeliveryPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/webhooks/{name}/deliveries/{event_id}/retry:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/WebhookName"}
+      - name: event_id
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    post:
+      tags: [webhooks]
+      operationId: retryWebhookDelivery
+      summary: Make an undelivered delivery due now
+      description: "Access: write."
+      responses:
+        "200":
+          description: The delivery.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebhookDelivery"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/from-issue:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [sources]
+      operationId: createInitiativeFromIssue
+      summary: Create an initiative from an issue
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/FromIssue"}
+      responses:
+        "201":
+          description: The initiative created, with its source.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/one-off-tasks/from-issue:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [sources]
+      operationId: createOneOffTaskFromIssue
+      summary: Create a one-off task from an issue
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/FromIssue"}
+      responses:
+        "201":
+          description: The task created, with its source.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/source:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [sources]
+      operationId: getInitiativeSource
+      summary: Read an initiative's source issue
+      description: "Access: read."
+      responses:
+        "200":
+          description: The source.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/source/check:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [sources]
+      operationId: checkInitiativeSource
+      summary: Check whether the source issue has drifted
+      description: "Access: write."
+      responses:
+        "200":
+          description: The outcome of the check.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InitiativeSourceCheck"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/source/accept:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [sources]
+      operationId: acceptInitiativeSource
+      summary: Record the source issue's text as reviewed
+      description: "Access: write."
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/source/refresh:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [sources]
+      operationId: refreshInitiativeSource
+      summary: Replace the brief with the source issue's text
+      description: "Access: write."
+      responses:
+        "200":
+          description: The source and the document keeping the previous brief.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceRefresh"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/source:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    get:
+      tags: [sources]
+      operationId: getTaskSource
+      summary: Read a one-off task's source issue
+      description: |-
+        Access: read.
+
+        The task source routes are for one-off tasks; another task is `invalid`.
+      responses:
+        "200":
+          description: The source.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/source/check:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [sources]
+      operationId: checkTaskSource
+      summary: Check whether a one-off task's source issue has drifted
+      description: "Access: write."
+      responses:
+        "200":
+          description: The outcome of the check.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskSourceCheck"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/source/accept:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [sources]
+      operationId: acceptTaskSource
+      summary: Record the text of a one-off task's source issue as reviewed
+      description: "Access: write."
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/source/refresh:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [sources]
+      operationId: refreshTaskSource
+      summary: Replace a one-off task's description with its source issue's text
+      description: "Access: write."
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceRefresh"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/cards:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [cards]
+      operationId: listCards
+      summary: List the card records
+      description: "Access: read."
+      parameters:
+        - name: kind
+          in: query
+          schema: {$ref: "#/components/schemas/CardKind"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of card records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRecordPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/cards:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [cards]
+      operationId: listInitiativeCards
+      summary: List an initiative's card records
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of card records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRecordPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}/cards:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [cards]
+      operationId: listMilestoneCards
+      summary: List a milestone's card records
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of card records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRecordPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/cards:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    get:
+      tags: [cards]
+      operationId: listTaskCards
+      summary: List a task's card records
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of card records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRecordPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/card-jobs/sync:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [cards]
+      operationId: queueCardSync
+      summary: Queue a sync of the cards
+      description: |-
+        Access: write.
+
+        A request identical to a queued job returns that job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueueCardSync"}
+      responses:
+        "202":
+          description: The queued job.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardJob"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/card-jobs/reconcile:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [cards]
+      operationId: queueCardReconcile
+      summary: Queue a reconcile of the task manager's cards
+      description: |-
+        Access: write.
+
+        A request identical to a queued job returns that job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueueCardReconcile"}
+      responses:
+        "202":
+          description: The queued job.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardJob"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/card-jobs:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [cards]
+      operationId: listCardJobs
+      summary: List the card jobs, newest first
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of card jobs.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardJobPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/card-jobs/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    get:
+      tags: [cards]
+      operationId: getCardJob
+      summary: Read a card job
+      description: "Access: read."
+      responses:
+        "200":
+          description: The job.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardJob"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: List the projects, in creation order
+      description: "Access: admin."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of projects.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project
+      description: "Access: admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateProject"}
+      responses:
+        "201":
+          description: The project created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/admin/projects/{slug}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [projects]
+      operationId: getAnyProject
+      summary: Read a project without a grant on it
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The project.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: Read a project with its repositories
+      description: "Access: read."
+      responses:
+        "200":
+          description: The project.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    patch:
+      tags: [projects]
+      operationId: renameProject
+      summary: Rename a project
+      description: "Access: admin."
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RenameProject"}
+      responses:
+        "200":
+          description: The project as renamed.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Delete an archived project and everything in it
+      description: "Access: admin."
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          schema: {type: string}
+          description: The project's slug again.
+        - {$ref: "#/components/parameters/DryRun"}
+        - {$ref: "#/components/parameters/IfMatch"}
+      responses:
+        "200":
+          description: What was removed, or what a dry run would remove.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Deletion"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/archive:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [projects]
+      operationId: archiveProject
+      summary: Archive a project
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/unarchive:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [projects]
+      operationId: unarchiveProject
+      summary: Unarchive a project
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/repositories:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [repositories]
+      operationId: addRepository
+      summary: Bind a repository to a project
+      description: "Access: admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AddRepository"}
+      responses:
+        "201":
+          description: The repository.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/repositories/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/RepositoryID"}
+    patch:
+      tags: [repositories]
+      operationId: updateRepository
+      summary: Change a repository binding
+      description: "Access: admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateRepository"}
+      responses:
+        "200":
+          description: The repository.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [repositories]
+      operationId: removeRepository
+      summary: Remove a repository binding
+      description: "Access: admin."
+      responses:
+        "204":
+          description: The repository is removed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/repositories/{id}/primary:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/RepositoryID"}
+    post:
+      tags: [repositories]
+      operationId: setPrimaryRepository
+      summary: Make a repository the project's primary one
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The repository.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/principals:
+    get:
+      tags: [principals]
+      operationId: listPrincipals
+      summary: List the principals, in creation order
+      description: "Access: admin."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of principals.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PrincipalPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [principals]
+      operationId: createPrincipal
+      summary: Create a principal
+      description: "Access: admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreatePrincipal"}
+      responses:
+        "201":
+          description: The principal created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Principal"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/principals/{name}:
+    parameters:
+      - {$ref: "#/components/parameters/PrincipalName"}
+    get:
+      tags: [principals]
+      operationId: getPrincipal
+      summary: Read a principal
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The principal.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Principal"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    patch:
+      tags: [principals]
+      operationId: updatePrincipal
+      summary: Give or take the administrator right
+      description: "Access: admin."
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdatePrincipal"}
+      responses:
+        "200":
+          description: The principal as changed.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Principal"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/principals/{name}/disable:
+    parameters:
+      - {$ref: "#/components/parameters/PrincipalName"}
+    post:
+      tags: [principals]
+      operationId: disablePrincipal
+      summary: Disable a principal, rejecting all of its keys
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The principal.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Principal"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/principals/{name}/enable:
+    parameters:
+      - {$ref: "#/components/parameters/PrincipalName"}
+    post:
+      tags: [principals]
+      operationId: enablePrincipal
+      summary: Enable a principal
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The principal.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Principal"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/principals/{name}/keys:
+    parameters:
+      - {$ref: "#/components/parameters/PrincipalName"}
+    get:
+      tags: [keys]
+      operationId: listPrincipalKeys
+      summary: List a principal's keys
+      description: "Access: admin."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of keys.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KeyPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [keys]
+      operationId: createKey
+      summary: Issue a key to a principal
+      description: |-
+        Access: admin.
+
+        This response is the only one that holds the key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateKey"}
+      responses:
+        "201":
+          description: The key.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NewKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/keys:
+    get:
+      tags: [keys]
+      operationId: listKeys
+      summary: List every key
+      description: "Access: admin."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of keys.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KeyPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/keys/{prefix}/revoke:
+    parameters:
+      - name: prefix
+        in: path
+        required: true
+        schema: {type: string}
+        description: The prefix that identifies the key.
+    post:
+      tags: [keys]
+      operationId: revokeKey
+      summary: Revoke a key
+      description: "Access: admin."
+      responses:
+        "200":
+          description: The key.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Key"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/grants:
+    get:
+      tags: [grants]
+      operationId: listGrants
+      summary: List the grants
+      description: "Access: admin."
+      parameters:
+        - name: principal
+          in: query
+          schema: {type: string}
+          description: Only this principal's grants.
+        - name: project
+          in: query
+          schema: {type: string}
+          description: Only the grants on the project with this slug.
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of grants.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GrantPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/grants/{principal}/{project}:
+    parameters:
+      - name: principal
+        in: path
+        required: true
+        schema: {type: string}
+        description: The principal's name.
+      - name: project
+        in: path
+        required: true
+        schema: {type: string}
+        description: The project's slug.
+    put:
+      tags: [grants]
+      operationId: setGrant
+      summary: Grant a principal a role on a project
+      description: "Access: admin."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SetGrant"}
+      responses:
+        "200":
+          description: The grant.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Grant"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [grants]
+      operationId: removeGrant
+      summary: Remove a grant
+      description: "Access: admin."
+      responses:
+        "204":
+          description: The grant is removed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: "An API key, sent as `Authorization: Bearer <key>`."
+
+  parameters:
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: {type: string}
+      description: The project's slug.
+    InitiativeID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+      description: An initiative ID, such as `I-3` or `3`.
+    MilestoneID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+      description: A milestone ID, such as `M-3` or `3`.
+    TaskID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+      description: A task ID, such as `T-3` or `3`.
+    DocumentID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+      description: A document ID, such as `D-3` or `3`.
+    RepositoryID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+      description: A repository ID, such as `R-3` or `3`.
+    WebhookName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string}
+      description: The webhook's name.
+    PrincipalName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string}
+      description: The principal's name.
+    InitiativeFilter:
+      name: initiative_id
+      in: query
+      schema: {type: string}
+      description: Only what belongs to this initiative.
+    IncludeArchived:
+      name: include_archived
+      in: query
+      schema: {type: boolean, default: false}
+    Force:
+      name: force
+      in: query
+      schema: {type: boolean, default: false}
+      description: Delete even what the delete would otherwise refuse with `needs_force`.
+    DryRun:
+      name: dry_run
+      in: query
+      schema: {type: boolean, default: false}
+      description: Apply every check and report what would be removed, removing nothing.
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      description: The most items in the page.
+    Cursor:
+      name: cursor
+      in: query
+      schema: {type: string}
+      description: The `next_cursor` of the previous page of the same list.
+    IfMatch:
+      name: If-Match
+      in: header
+      schema: {type: string}
+      description: |-
+        Entity tags, or `*`. The request is refused with `version_mismatch` unless one is the
+        resource's current tag. A weak tag never matches.
+
+  headers:
+    ETag:
+      schema: {type: string}
+      description: A strong tag of the representation sent, for `If-Match`.
+    RequestID:
+      schema: {type: string}
+      description: The ID the server gave the request, also in its log.
+
+  responses:
+    BadRequest:
+      description: "Codes: `invalid`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: "Codes: `unauthenticated`. The key is missing, malformed, unknown, revoked or expired, or its principal is disabled."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        WWW-Authenticate:
+          schema: {type: string, enum: [Bearer]}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: "Codes: `forbidden`. The caller lacks the access the operation needs."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: "Codes: `not_found`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    MethodNotAllowed:
+      description: "Codes: `method_not_allowed`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Allow:
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Conflict:
+      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `conflict`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    PreconditionFailed:
+      description: "Codes: `version_mismatch`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    TooLarge:
+      description: "Codes: `too_large`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    InternalError:
+      description: "Codes: `internal`. The cause is only in the server's log, under the request ID."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unavailable:
+      description: "Codes: `busy`, `unavailable`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Retry-After:
+          schema: {type: integer}
+          description: Sent with `busy`.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {$ref: "#/components/schemas/ErrorDetail"}
+    ErrorDetail:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: {$ref: "#/components/schemas/ErrorCode"}
+        message: {type: string}
+        request_id: {type: string}
+    ErrorCode:
+      type: string
+      enum:
+        - unauthenticated
+        - forbidden
+        - not_found
+        - method_not_allowed
+        - invalid
+        - invalid_transition
+        - archived
+        - needs_force
+        - document_choice_required
+        - last_admin
+        - conflict
+        - version_mismatch
+        - too_large
+        - busy
+        - unavailable
+        - internal
+
+    TaskStatus:
+      type: string
+      enum: [PROPOSED, TODO, IN_PROGRESS, BLOCKED, CANCELLED, DONE]
+    MilestoneStatus:
+      type: string
+      enum: [EMPTY, ARTICULATING, READY, IN_PROGRESS, BLOCKED, DONE, CANCELLED]
+    TaskCounts:
+      type: object
+      description: The number of tasks in each status; a status without tasks is left out.
+      additionalProperties: {type: integer}
+    NoteKind:
+      type: string
+      enum: [NOTE, KICKBACK, ITERATION]
+    DocumentKind:
+      type: string
+      enum: [brief, architecture, design, decision, reference, note]
+    ResourceKind:
+      type: string
+      enum: [initiative, milestone, task, document]
+    CardKind:
+      type: string
+      enum: [initiative, milestone, task]
+    Role:
+      type: string
+      enum: [read, write]
+    SearchMode:
+      type: string
+      enum: [vector, keyword]
+    DriftState:
+      type: string
+      enum: [no_drift, drift_flagged, drift_still_flagged, drift_cleared]
+    EventType:
+      type: string
+      enum:
+        - initiative.created
+        - initiative.updated
+        - initiative.archived
+        - initiative.unarchived
+        - initiative.deleted
+        - initiative.source_linked
+        - initiative.source_updated
+        - milestone.created
+        - milestone.updated
+        - milestone.status_changed
+        - milestone.deleted
+        - milestone.merged
+        - task.created
+        - task.updated
+        - task.status_changed
+        - task.deleted
+        - task.merged
+        - document.created
+        - document.updated
+        - document.archived
+        - document.unarchived
+        - document.deleted
+        - pull_request.recorded
+        - pull_request.cleared
+
+    IDInput:
+      description: An ID in display form, or a bare number.
+      oneOf:
+        - {type: string}
+        - {type: integer, format: int64, minimum: 1}
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ok, unavailable]}
+
+    OriginID:
+      type: object
+      required: [store, id]
+      properties:
+        store: {type: string}
+        id: {type: string}
+    Card:
+      type: object
+      required: [key, url]
+      properties:
+        key: {type: string}
+        url: {type: string}
+        pending: {type: string, enum: [create, update]}
+        last_error: {type: string}
+    PullRequest:
+      type: object
+      required: [provider, namespace, repository, number]
+      properties:
+        provider: {type: string}
+        namespace: {type: string}
+        repository: {type: string}
+        number: {type: integer}
+        url: {type: string}
+
+    Initiative:
+      type: object
+      required: [id, slug, title, brief, created_at, updated_at]
+      properties:
+        id: {type: string}
+        slug: {type: string}
+        title: {type: string}
+        brief: {type: string}
+        parent_card: {type: string}
+        sprint: {type: string}
+        branch: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        archived_at: {type: string, format: date-time}
+        promoted_documents:
+          type: array
+          items: {type: string}
+        card: {$ref: "#/components/schemas/Card"}
+        source: {$ref: "#/components/schemas/Source"}
+        origin_ids:
+          type: array
+          items: {$ref: "#/components/schemas/OriginID"}
+    Milestone:
+      type: object
+      required: [id, initiative_id, slug, title, description, position, status, task_counts, created_at, updated_at]
+      properties:
+        id: {type: string}
+        initiative_id: {type: string}
+        slug: {type: string}
+        title: {type: string}
+        description: {type: string}
+        position: {type: integer}
+        status: {$ref: "#/components/schemas/MilestoneStatus"}
+        task_counts: {$ref: "#/components/schemas/TaskCounts"}
+        depends_on:
+          type: array
+          items: {type: string}
+        branch: {type: string}
+        base_commit: {type: string}
+        head_commit: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        merged_at: {type: string, format: date-time}
+        archived: {type: boolean}
+        pull_request: {$ref: "#/components/schemas/PullRequest"}
+        card: {$ref: "#/components/schemas/Card"}
+        origin_ids:
+          type: array
+          items: {$ref: "#/components/schemas/OriginID"}
+    Task:
+      type: object
+      required: [id, title, description, acceptance_criteria, status, allowed_next, position, failure_count, created_at, updated_at]
+      properties:
+        id: {type: string}
+        milestone_id: {type: string, description: "Left out for a one-off task."}
+        one_off: {type: boolean}
+        title: {type: string}
+        description: {type: string}
+        acceptance_criteria: {type: string}
+        status: {$ref: "#/components/schemas/TaskStatus"}
+        allowed_next:
+          type: array
+          items: {$ref: "#/components/schemas/TaskStatus"}
+        position: {type: integer}
+        failure_count: {type: integer}
+        blocked_reason: {type: string}
+        commit: {type: string}
+        notes:
+          type: array
+          items: {$ref: "#/components/schemas/Note"}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        archived: {type: boolean}
+        card: {$ref: "#/components/schemas/Card"}
+        source: {$ref: "#/components/schemas/Source"}
+        origin_ids:
+          type: array
+          items: {$ref: "#/components/schemas/OriginID"}
+    Note:
+      type: object
+      required: [id, kind, body, created_at]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/NoteKind"}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+    Document:
+      type: object
+      required: [id, kind, slug, title, created_at, updated_at]
+      properties:
+        id: {type: string}
+        initiative_id: {type: string}
+        origin_initiative_id: {type: string}
+        kind: {$ref: "#/components/schemas/DocumentKind"}
+        slug: {type: string}
+        title: {type: string}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        archived_at: {type: string, format: date-time}
+        archived: {type: boolean}
+        origin_ids:
+          type: array
+          items: {$ref: "#/components/schemas/OriginID"}
+    ConvertedOneOffTask:
+      type: object
+      required: [task, initiative, milestone]
+      properties:
+        task: {$ref: "#/components/schemas/Task"}
+        initiative: {$ref: "#/components/schemas/Initiative"}
+        milestone: {$ref: "#/components/schemas/Milestone"}
+
+    Status:
+      type: object
+      required: [initiatives, one_off_tasks]
+      properties:
+        initiatives:
+          type: array
+          items: {$ref: "#/components/schemas/InitiativeStatus"}
+        one_off_tasks:
+          type: array
+          items: {$ref: "#/components/schemas/Task"}
+    InitiativeStatus:
+      type: object
+      required: [id, title, task_counts, milestones, documents]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        task_counts: {$ref: "#/components/schemas/TaskCounts"}
+        milestones:
+          type: array
+          items: {$ref: "#/components/schemas/Milestone"}
+        documents: {type: integer}
+    Deletion:
+      type: object
+      required: [id, kind, deleted]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [initiative, milestone, task, document, note, project]}
+        deleted:
+          type: object
+          description: The number of rows removed of each sort; zero counts are left out.
+          additionalProperties: {type: integer}
+        dependents:
+          type: array
+          items: {type: string}
+
+    SearchResult:
+      type: object
+      required: [mode, hits, pending]
+      properties:
+        mode: {$ref: "#/components/schemas/SearchMode"}
+        hits:
+          type: array
+          items: {$ref: "#/components/schemas/SearchHit"}
+        pending: {type: integer}
+        warnings:
+          type: array
+          items: {type: string}
+    SearchHit:
+      type: object
+      required: [id, kind, title, score, snippet]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/ResourceKind"}
+        title: {type: string}
+        initiative_id: {type: string}
+        score: {type: number}
+        snippet: {type: string}
+    IndexStatus:
+      type: object
+      required: [mode, model, queued, pending, failed]
+      properties:
+        mode: {$ref: "#/components/schemas/SearchMode"}
+        model: {type: string, description: "Empty in keyword mode."}
+        queued: {type: integer}
+        pending: {type: integer}
+        failed:
+          type: array
+          items: {$ref: "#/components/schemas/IndexFailure"}
+    IndexFailure:
+      type: object
+      required: [id, kind, attempts, last_error, queued_at, next_attempt_at]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/ResourceKind"}
+        attempts: {type: integer}
+        last_error: {type: string}
+        queued_at: {type: string, format: date-time}
+        next_attempt_at: {type: string, format: date-time}
+
+    Event:
+      type: object
+      required: [id, type, version, kind, resource_id, payload, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        type: {$ref: "#/components/schemas/EventType"}
+        version: {type: integer}
+        kind: {$ref: "#/components/schemas/ResourceKind"}
+        resource_id: {type: string}
+        payload: {$ref: "#/components/schemas/EventPayload"}
+        actor: {type: string, description: "The principal who made the change; left out for none."}
+        created_at: {type: string, format: date-time}
+    EventPayload:
+      type: object
+      required: [resource]
+      properties:
+        resource:
+          type: object
+          description: The resource as it was after the change, or before a delete.
+          additionalProperties: true
+        from: {type: string}
+        to: {type: string}
+        previous_title: {type: string}
+
+    Webhook:
+      type: object
+      required: [name, url, secret_env, events, active, created_at]
+      properties:
+        name: {type: string}
+        url: {type: string, description: "The scheme and host only."}
+        secret_env: {type: string}
+        events:
+          type: array
+          description: Empty means every type.
+          items: {$ref: "#/components/schemas/EventType"}
+        active: {type: boolean}
+        created_at: {type: string, format: date-time}
+    WebhookDelivery:
+      type: object
+      required: [webhook, event_id, event_type, attempts, last_status, last_error, delivered, delivered_at, updated_at]
+      properties:
+        webhook: {type: string}
+        event_id: {type: integer, format: int64}
+        event_type: {$ref: "#/components/schemas/EventType"}
+        attempts: {type: integer}
+        last_status: {type: integer}
+        last_error: {type: string}
+        delivered: {type: boolean}
+        delivered_at: {type: string, description: "An RFC 3339 time, empty while undelivered."}
+        updated_at: {type: string, format: date-time}
+    WebhookTestResult:
+      type: object
+      required: [webhook, ok, status, error]
+      properties:
+        webhook: {type: string}
+        ok: {type: boolean}
+        status: {type: integer, description: "The receiver's HTTP status, 0 when it gave none."}
+        error: {type: string}
+
+    Source:
+      type: object
+      required: [provider, namespace, repository, number, drift]
+      properties:
+        provider: {type: string}
+        namespace: {type: string}
+        repository: {type: string}
+        number: {type: integer}
+        url: {type: string}
+        revision: {type: string}
+        checked_at: {type: string, format: date-time}
+        drift_flagged_at: {type: string, format: date-time}
+        drift: {type: boolean}
+    InitiativeSourceCheck:
+      type: object
+      required: [initiative, ref, state, checked_at]
+      properties:
+        initiative: {type: string}
+        ref: {type: string}
+        state: {$ref: "#/components/schemas/DriftState"}
+        checked_at: {type: string, format: date-time}
+        drift_flagged_at: {type: string, format: date-time}
+    TaskSourceCheck:
+      type: object
+      required: [task, ref, state, checked_at]
+      properties:
+        task: {type: string}
+        ref: {type: string}
+        state: {$ref: "#/components/schemas/DriftState"}
+        checked_at: {type: string, format: date-time}
+        drift_flagged_at: {type: string, format: date-time}
+    SourceRefresh:
+      type: object
+      required: [source]
+      properties:
+        source: {$ref: "#/components/schemas/Source"}
+        previous_brief: {type: string, description: "The document that keeps the previous brief."}
+
+    CardRecord:
+      type: object
+      required: [resource_id, kind, provider, key, url]
+      properties:
+        resource_id: {type: string}
+        kind: {$ref: "#/components/schemas/CardKind"}
+        provider: {type: string}
+        key: {type: string}
+        url: {type: string}
+        parent_key: {type: string}
+        last_error: {type: string}
+        attempted_at: {type: string, format: date-time}
+        synced_at: {type: string, format: date-time}
+    CardJob:
+      type: object
+      required: [id, kind, params, state, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [sync, reconcile]}
+        params: {$ref: "#/components/schemas/CardJobParams"}
+        state: {type: string, enum: [queued, running, done, failed]}
+        report:
+          type: object
+          description: The JSON report of `cards sync` or `cards reconcile`.
+          additionalProperties: true
+        error: {type: string}
+        requested_by: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+    CardJobParams:
+      type: object
+      properties:
+        initiative_id: {type: string}
+        include_archived: {type: boolean}
+        created_after: {type: string, format: date}
+        apply: {type: boolean}
+
+    Project:
+      type: object
+      required: [id, slug, name, repositories]
+      properties:
+        id: {type: string}
+        slug: {type: string}
+        name: {type: string}
+        archived_at: {type: string, format: date-time}
+        repositories:
+          type: array
+          description: The primary repository first.
+          items: {$ref: "#/components/schemas/Repository"}
+    Repository:
+      type: object
+      required: [id, name, remote_url, base_branch, primary]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        remote_url: {type: string}
+        base_branch: {type: string}
+        primary: {type: boolean}
+    Principal:
+      type: object
+      required: [name, kind, admin, created_at]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [api_key]}
+        admin: {type: boolean}
+        created_at: {type: string, format: date-time}
+        disabled_at: {type: string, format: date-time}
+    Key:
+      type: object
+      required: [prefix, name, principal, state, created_at]
+      properties:
+        prefix: {type: string}
+        name: {type: string}
+        principal: {type: string}
+        state: {type: string, enum: [active, revoked, expired, disabled]}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+        expires_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        revoked_by: {type: string}
+    NewKey:
+      type: object
+      required: [prefix, name, principal, state, created_at, key]
+      properties:
+        prefix: {type: string}
+        name: {type: string}
+        principal: {type: string}
+        state: {type: string, enum: [active, revoked, expired, disabled]}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+        expires_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        revoked_by: {type: string}
+        key: {type: string, description: "The full key."}
+    Grant:
+      type: object
+      required: [principal, project, role, created_at]
+      properties:
+        principal: {type: string}
+        project: {type: string}
+        role: {$ref: "#/components/schemas/Role"}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+
+    InitiativePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Initiative"}
+        next_cursor: {type: string}
+    MilestonePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Milestone"}
+        next_cursor: {type: string}
+    TaskPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Task"}
+        next_cursor: {type: string}
+    DocumentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Document"}
+        next_cursor: {type: string}
+    EventPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Event"}
+        next_cursor: {type: string}
+    WebhookPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Webhook"}
+        next_cursor: {type: string}
+    WebhookDeliveryPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/WebhookDelivery"}
+        next_cursor: {type: string}
+    CardRecordPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CardRecord"}
+        next_cursor: {type: string}
+    CardJobPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CardJob"}
+        next_cursor: {type: string}
+    ProjectPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Project"}
+        next_cursor: {type: string}
+    PrincipalPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Principal"}
+        next_cursor: {type: string}
+    KeyPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Key"}
+        next_cursor: {type: string}
+    GrantPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Grant"}
+        next_cursor: {type: string}
+
+    CreateInitiative:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1}
+        slug: {type: string, minLength: 1}
+        brief: {type: string}
+        parent_card: {type: string}
+        sprint: {type: string}
+    UpdateInitiative:
+      type: object
+      additionalProperties: false
+      properties:
+        title: {type: string, nullable: true}
+        brief: {type: string, nullable: true}
+        parent_card: {type: string, nullable: true}
+        sprint: {type: string, nullable: true}
+    ArchiveInitiative:
+      type: object
+      additionalProperties: false
+      properties:
+        promote:
+          description: |-
+            The initiative's documents to make project-wide: `all`, `none` or a list of document IDs.
+            Absent or an empty list makes no choice, which is `document_choice_required` for an
+            initiative with documents.
+          oneOf:
+            - {type: string, enum: [all, none]}
+            - type: array
+              items: {$ref: "#/components/schemas/IDInput"}
+    CreateMilestone:
+      type: object
+      additionalProperties: false
+      required: [initiative_id, title]
+      properties:
+        initiative_id: {$ref: "#/components/schemas/IDInput"}
+        title: {type: string, minLength: 1}
+        slug: {type: string, minLength: 1}
+        description: {type: string}
+        position: {type: integer, minimum: 0}
+        depends_on:
+          type: array
+          items: {$ref: "#/components/schemas/IDInput"}
+    UpdateMilestone:
+      type: object
+      additionalProperties: false
+      properties:
+        title: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        position: {type: integer, minimum: 0, nullable: true}
+        depends_on:
+          type: array
+          nullable: true
+          description: Replaces the whole set; an empty list clears it.
+          items: {$ref: "#/components/schemas/IDInput"}
+    CreateTask:
+      type: object
+      additionalProperties: false
+      required: [milestone_id, title]
+      properties:
+        milestone_id: {$ref: "#/components/schemas/IDInput"}
+        title: {type: string, minLength: 1}
+        description: {type: string}
+        acceptance_criteria: {type: string}
+        position: {type: integer, minimum: 0}
+    UpdateTask:
+      type: object
+      additionalProperties: false
+      properties:
+        title: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        acceptance_criteria: {type: string, nullable: true}
+        position: {type: integer, minimum: 0, nullable: true}
+    SetTaskStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {$ref: "#/components/schemas/TaskStatus"}
+        reason: {type: string, description: "Required to move to `BLOCKED`."}
+    AddTaskNote:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1}
+        kind: {$ref: "#/components/schemas/NoteKind"}
+    CreateOneOffTask:
+      type: object
+      additionalProperties: false
+      required: [title]
+      description: "`description` and `acceptance_criteria` are given together or not at all."
+      properties:
+        title: {type: string, minLength: 1}
+        description: {type: string}
+        acceptance_criteria: {type: string}
+    CreateDocument:
+      type: object
+      additionalProperties: false
+      required: [kind, title]
+      properties:
+        initiative_id:
+          description: Left out for a project-wide document.
+          oneOf:
+            - {type: string}
+            - {type: integer, format: int64, minimum: 1}
+        kind: {$ref: "#/components/schemas/DocumentKind"}
+        title: {type: string, minLength: 1}
+        slug: {type: string, minLength: 1}
+        body: {type: string}
+    UpdateDocument:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [brief, architecture, design, decision, reference, note, null]
+          nullable: true
+        title: {type: string, nullable: true}
+        body: {type: string, nullable: true}
+    MoveDocument:
+      type: object
+      additionalProperties: false
+      properties:
+        slug: {type: string, minLength: 1, description: "A new slug, for one already taken."}
+    FromIssue:
+      type: object
+      additionalProperties: false
+      required: [issue]
+      properties:
+        issue: {type: string, minLength: 1, description: "`owner/repository#number` or an issue URL."}
+    AddWebhook:
+      type: object
+      additionalProperties: false
+      required: [name, url, secret_env]
+      properties:
+        name: {type: string, minLength: 1}
+        url:
+          type: string
+          minLength: 1
+          description: Without user information, a query or a fragment.
+        secret_env:
+          type: string
+          minLength: 1
+          description: The server environment variable that holds the signing secret.
+        events:
+          type: array
+          description: Absent or empty means every type.
+          items: {$ref: "#/components/schemas/EventType"}
+    QueueCardSync:
+      type: object
+      additionalProperties: false
+      properties:
+        initiative_id:
+          oneOf:
+            - {type: string}
+            - {type: integer, format: int64, minimum: 1}
+        include_archived: {type: boolean}
+    QueueCardReconcile:
+      type: object
+      additionalProperties: false
+      properties:
+        created_after: {type: string, format: date}
+        apply: {type: boolean, description: "It needs `created_after`."}
+    CreateProject:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+        slug: {type: string, minLength: 1}
+    RenameProject:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, nullable: true}
+    AddRepository:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+        remote_url: {type: string}
+        base_branch: {type: string}
+        primary: {type: boolean}
+    UpdateRepository:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, nullable: true}
+        remote_url: {type: string, nullable: true}
+        base_branch: {type: string, nullable: true}
+    CreatePrincipal:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,63}$"}
+        admin: {type: boolean}
+    UpdatePrincipal:
+      type: object
+      additionalProperties: false
+      properties:
+        admin: {type: boolean, nullable: true}
+    CreateKey:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+        expires:
+          type: string
+          description: Whole days, such as `90d`, or a positive Go duration. Absent means no expiry.
+    SetGrant:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {$ref: "#/components/schemas/Role"}

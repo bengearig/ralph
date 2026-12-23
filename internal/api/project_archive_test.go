@@ -180,6 +180,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"GET /v1/projects/{slug}/card-jobs":                        {alpha + "/card-jobs", "", http.StatusOK},
 		"GET /v1/projects/{slug}/card-jobs/{id}":                   {alpha + "/card-jobs/1", "", http.StatusOK},
 		healthRoute:                                                {"/v1/health", "", http.StatusOK},
+		openAPIRoute:                                               {"/v1/openapi.yaml", "", http.StatusOK},
 		"GET /v1/projects":                                         {"/v1/projects", "", http.StatusOK},
 		"POST /v1/projects":                                        {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
 		"GET /v1/admin/projects/{slug}":                            {"/v1/admin/projects/alpha", "", http.StatusOK},
