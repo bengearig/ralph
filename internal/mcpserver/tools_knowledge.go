@@ -188,34 +188,34 @@ func (t *tools) projectGet(ctx context.Context, _ *mcp.CallToolRequest, _ struct
 	return nil, v, toolError(err)
 }
 
-func (t *tools) registerKnowledge(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_create", Annotations: write("Create document"),
+func (t *tools) registerKnowledge(ts toolset) {
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_create", Annotations: write("Create document"),
 		Description: "Create a markdown document. Omit initiative_id for project-wide documents such as overall architecture."}, t.docCreate)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_list", Annotations: readOnly("List documents"),
+	addTool(ts, capRead, &mcp.Tool{Name: "doc_list", Annotations: readOnly("List documents"),
 		Description: "List documents (without bodies), optionally filtered by initiative, project scope, or kind. Archived documents and those of archived initiatives are hidden unless include_archived is set."}, t.docList)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_get", Annotations: readOnly("Get document"),
+	addTool(ts, capRead, &mcp.Tool{Name: "doc_get", Annotations: readOnly("Get document"),
 		Description: "Get a document including its body."}, t.docGet)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_update", Annotations: write("Update document"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_update", Annotations: write("Update document"),
 		Description: "Edit a document's kind, title, or body. Omitted fields are unchanged; body replaces the whole body."}, t.docUpdate)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_archive", Annotations: write("Archive document"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_archive", Annotations: write("Archive document"),
 		Description: archivePolicy + "Archives the document: it is hidden from lists and search and becomes read-only."}, t.docArchive)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_unarchive", Annotations: write("Unarchive document"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_unarchive", Annotations: write("Unarchive document"),
 		Description: "Reverse doc_archive. A document in an archived initiative stays hidden and read-only until the initiative is unarchived; the view's archived field says so."}, t.docUnarchive)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_promote", Annotations: write("Promote document to project-wide"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_promote", Annotations: write("Promote document to project-wide"),
 		Description: "Make an initiative's document project-wide, so it outlives the initiative and stays visible when the initiative is archived. " +
 			"The view keeps origin_initiative_id as a link back. Refused if the document is already project-wide or is itself archived. " +
 			"Refused when a project-wide document already has the slug, naming that document; retry with a new slug."}, t.docPromote)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_return", Annotations: write("Return document to its initiative"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_return", Annotations: write("Return document to its initiative"),
 		Description: "Reverse doc_promote: move a promoted document back to its origin initiative and clear the origin link. " +
 			"Refused when the document has no origin, when the origin initiative or the document is archived, " +
 			"or when a document in the origin initiative already has the slug, naming that document; retry with a new slug."}, t.docReturn)
-	mcp.AddTool(s, &mcp.Tool{Name: "doc_delete", Annotations: destructive("Delete document"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "doc_delete", Annotations: destructive("Delete document"),
 		Description: deletePolicy + "Removes only that document and its search index entries; nothing else cascades and nothing blocks it."}, t.docDelete)
-	mcp.AddTool(s, &mcp.Tool{Name: "search", Annotations: readOnly("Search"),
+	addTool(ts, capRead, &mcp.Tool{Name: "search", Annotations: readOnly("Search"),
 		Description: "Semantic search across initiatives, milestones, tasks, and documents, ranked by embedding similarity. " +
 			"It fails with a clear error when the embedding provider is unavailable; there is no keyword fallback, so tell the user. " +
 			"With embeddings.provider none it is keyword-only. The result reports the mode and how many chunks are pending embedding. " +
 			"Archived items are excluded unless include_archived is set."}, t.search)
-	mcp.AddTool(s, &mcp.Tool{Name: "project_get", Annotations: readOnly("Get project"),
+	addTool(ts, capRead, &mcp.Tool{Name: "project_get", Annotations: readOnly("Get project"),
 		Description: "Get the project and its repositories, the primary first, with each one's remote URL and base branch. Repositories are changed through the " + names.Binary + " CLI, not through this server."}, t.projectGet)
 }

@@ -52,6 +52,7 @@ type Options struct {
 	// Lister lists the files of an imported directory; nil means importer.GitLister{}.
 	Lister importer.FileLister
 	// DriftInput builds the drift check input for a milestone. Nil disables milestone_drift and milestone_reconcile.
+	// It is not used with NoCheckout.
 	DriftInput func(ctx context.Context, milestoneID int64) (drift.Input, error)
 	// Connected says the plan is on a server, which runs what a local project
 	// runs itself.
@@ -59,6 +60,13 @@ type Options struct {
 	// Unavailable, when set, is why the plan cannot be reached: every tool call
 	// reports it, and svc is not used and may be nil.
 	Unavailable error
+	// NoWrite leaves out the tools that change the plan and need no checkout.
+	NoWrite bool
+	// NoCheckout leaves out the tools that need the files or git of a checkout,
+	// and keeps the others from running git.
+	NoCheckout bool
+	// SchemaCache, when set, spares servers that share it from rebuilding the tool schemas.
+	SchemaCache *mcp.SchemaCache
 }
 
 // New builds an MCP server over svc. A nil log discards the SDK's logs.
@@ -79,9 +87,13 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 	s := mcp.NewServer(&mcp.Implementation{Name: names.MCPServerName, Title: "RALPH workflow store", Version: version}, &mcp.ServerOptions{
 		Instructions: ins,
 		Logger:       log,
+		SchemaCache:  opts.SchemaCache,
 	})
 	t := &tools{connected: opts.Connected, svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
-	if err := t.register(s); err != nil {
+	if opts.NoCheckout {
+		t.driftInput = nil
+	}
+	if err := t.register(toolset{server: s, noWrite: opts.NoWrite, noCheckout: opts.NoCheckout}); err != nil {
 		panic(err)
 	}
 	registerPrompts(s)
@@ -102,6 +114,41 @@ func refuseToolCalls(err error) mcp.Middleware {
 			res.SetError(err)
 			return res, nil
 		}
+	}
+}
+
+// capability is what a tool needs, which decides the servers that offer it.
+type capability int
+
+const (
+	// capRead changes nothing and needs only the plan; every server has it.
+	capRead capability = iota
+	// capWrite changes the plan and needs only the plan.
+	capWrite
+	// capCheckout needs the files or git of a checkout, whether or not it writes.
+	capCheckout
+)
+
+type toolset struct {
+	server              *mcp.Server
+	noWrite, noCheckout bool
+}
+
+func (ts toolset) offers(c capability) bool {
+	switch c {
+	case capRead:
+		return true
+	case capWrite:
+		return !ts.noWrite
+	case capCheckout:
+		return !ts.noCheckout
+	}
+	return false
+}
+
+func addTool[In, Out any](ts toolset, c capability, tool *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
+	if ts.offers(c) {
+		mcp.AddTool(ts.server, tool, h)
 	}
 }
 
@@ -170,15 +217,15 @@ const archivePolicy = "Archiving is reversible, unlike deleting; prefer it for w
 
 const forcePolicy = "Never pass force without the user's explicit approval. "
 
-func (t *tools) register(s *mcp.Server) error {
-	mcp.AddTool(s, &mcp.Tool{Name: "status", Annotations: readOnly("Status"),
+func (t *tools) register(ts toolset) error {
+	addTool(ts, capRead, &mcp.Tool{Name: "status", Annotations: readOnly("Status"),
 		Description: "Summarize progress: per initiative, its milestones with derived status and task counts. Tasks outside any initiative (one-off tasks) are listed apart, in one_off_tasks; a one-off task has one_off true and no milestone_id. Archived initiatives are hidden unless include_archived is set."}, t.status)
-	if err := t.registerPlanning(s); err != nil {
+	if err := t.registerPlanning(ts); err != nil {
 		return err
 	}
-	t.registerTasks(s)
-	t.registerKnowledge(s)
-	t.registerImports(s)
-	t.registerDrift(s)
+	t.registerTasks(ts)
+	t.registerKnowledge(ts)
+	t.registerImports(ts)
+	t.registerDrift(ts)
 	return nil
 }

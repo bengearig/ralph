@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -147,11 +148,13 @@ type initiativeArchiveIn struct {
 	Promote promoteChoice `json:"promote,omitempty"`
 }
 
-func initiativeArchiveSchema() (*jsonschema.Schema, error) {
+// initiativeArchiveSchema is built once: an mcp.SchemaCache keys a given schema
+// by its pointer, so a new one for each server would grow the cache without bound.
+var initiativeArchiveSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	return jsonschema.For[initiativeArchiveIn](&jsonschema.ForOptions{
 		TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[promoteChoice](): promoteSchema()},
 	})
-}
+})
 
 func (t *tools) initiativeArchive(ctx context.Context, _ *mcp.CallToolRequest, in initiativeArchiveIn) (*mcp.CallToolResult, service.InitiativeView, error) {
 	id, err := domain.ParseID(domain.KindInitiative, in.ID)
@@ -320,42 +323,42 @@ func (t *tools) milestoneDelete(ctx context.Context, _ *mcp.CallToolRequest, in 
 	return nil, v, toolError(err)
 }
 
-func (t *tools) registerPlanning(s *mcp.Server) error {
+func (t *tools) registerPlanning(ts toolset) error {
 	archiveSchema, err := initiativeArchiveSchema()
 	if err != nil {
 		return fmt.Errorf("initiative_archive schema: %w", err)
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_create", Annotations: write("Create initiative"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "initiative_create", Annotations: write("Create initiative"),
 		Description: "Record a newly received set of instructions as an initiative. Put the instructions verbatim in brief. " +
 			"The result's confirm_outline says whether Receive must ask the user before creating the outline."}, t.initiativeCreate)
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_list", Annotations: readOnly("List initiatives"),
+	addTool(ts, capRead, &mcp.Tool{Name: "initiative_list", Annotations: readOnly("List initiatives"),
 		Description: "List initiatives. Archived ones are hidden unless include_archived is set."}, t.initiativeList)
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_get", Annotations: readOnly("Get initiative"),
+	addTool(ts, capRead, &mcp.Tool{Name: "initiative_get", Annotations: readOnly("Get initiative"),
 		Description: "Get an initiative with its brief."}, t.initiativeGet)
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_update", Annotations: write("Update initiative"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "initiative_update", Annotations: write("Update initiative"),
 		Description: "Edit an initiative's title, brief or optional fields. Omitted fields are unchanged; an empty string removes an optional field."}, t.initiativeUpdate)
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_delete", Annotations: destructive("Delete initiative"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "initiative_delete", Annotations: destructive("Delete initiative"),
 		Description: deletePolicy + forcePolicy + "Cascades to the initiative's milestones, their tasks and notes, and its documents. " +
 			"Refused without force when the initiative has milestones or documents, and while a loop is running on one of its milestones."}, t.initiativeDelete)
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_archive", Annotations: write("Archive initiative"), InputSchema: archiveSchema,
+	addTool(ts, capWrite, &mcp.Tool{Name: "initiative_archive", Annotations: write("Archive initiative"), InputSchema: archiveSchema,
 		Description: archivePolicy + "Archives the initiative: it and its milestones, tasks, and documents are hidden from lists, status, and search " +
 			"and become read-only. Its initiative-scoped documents stay hidden unless promoted to project-wide: pass promote as an array of document IDs, " +
 			"\"all\", or \"none\". Refused, changing nothing, when the initiative has such documents and no promote was given; the error lists them with a suggested selection " +
 			"(design and decision documents), so ask the user, then rerun with promote. The result's promoted_documents lists what was promoted. " +
 			"Refused while a loop is running on one of its milestones."}, t.initiativeArchive)
-	mcp.AddTool(s, &mcp.Tool{Name: "initiative_unarchive", Annotations: write("Unarchive initiative"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "initiative_unarchive", Annotations: write("Unarchive initiative"),
 		Description: "Reverse initiative_archive, making the initiative and its contents visible and editable again. " +
 			"Refused while a loop is running on one of its milestones."}, t.initiativeUnarchive)
 
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_create", Annotations: write("Create milestone"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "milestone_create", Annotations: write("Create milestone"),
 		Description: "Add a milestone to an initiative. Each milestone becomes one branch and, by default, one pull request, so keep it independently reviewable. depends_on lists milestones (M-n, possibly in other initiatives) that must finish first; cycles are refused."}, t.milestoneCreate)
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_list", Annotations: readOnly("List milestones"),
+	addTool(ts, capRead, &mcp.Tool{Name: "milestone_list", Annotations: readOnly("List milestones"),
 		Description: "List milestones with derived status and task counts, optionally for one initiative. Milestones of archived initiatives are hidden unless include_archived is set."}, t.milestoneList)
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_get", Annotations: readOnly("Get milestone"),
+	addTool(ts, capRead, &mcp.Tool{Name: "milestone_get", Annotations: readOnly("Get milestone"),
 		Description: "Get a milestone with its tasks in loop order. waiting_on lists the dependencies that are not yet satisfied and why; it is omitted when there are none or when git cannot be checked."}, t.milestoneGet)
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_update", Annotations: write("Update milestone"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "milestone_update", Annotations: write("Update milestone"),
 		Description: "Edit a milestone's title, description, position, repository, or dependencies. Omitted fields are unchanged. depends_on replaces the whole set (milestones may be in other initiatives; cycles are refused); an empty array clears it."}, t.milestoneUpdate)
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_delete", Annotations: destructive("Delete milestone"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "milestone_delete", Annotations: destructive("Delete milestone"),
 		Description: deletePolicy + forcePolicy + "Cascades to the milestone's tasks and their notes. " +
 			"Refused without force when the milestone has tasks, and while a loop is running on it."}, t.milestoneDelete)
 	return nil

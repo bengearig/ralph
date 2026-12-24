@@ -183,19 +183,19 @@ func (t *tools) taskImport(ctx context.Context, _ *mcp.CallToolRequest, in taskI
 	return nil, v, toolError(err)
 }
 
-func (t *tools) registerImports(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "import_queue", Annotations: write("Queue imports"),
+func (t *tools) registerImports(ts toolset) {
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_queue", Annotations: write("Queue imports"),
 		Description: importWorkflow + "import_queue is the first step: it queues project-relative files or directories, " +
 			"skipping (not failing on) paths that are missing, outside the project, too large, or not text; unchanged files already imported are left alone. " +
 			"With as_new it is the fast path: each file becomes one new document verbatim and is marked done, with no integration, so skip import_get and import_resolve."}, t.importQueue)
-	mcp.AddTool(s, &mcp.Tool{Name: "import_list", Annotations: readOnly("List imports"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_list", Annotations: readOnly("List imports"),
 		Description: importWorkflow + "import_list shows records without content; filter by statuses (pending and deferred still need work)."}, t.importList)
-	mcp.AddTool(s, &mcp.Tool{Name: "import_get", Annotations: readOnly("Get import"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_get", Annotations: readOnly("Get import"),
 		Description: importWorkflow + "import_get returns one record with its content snapshot and linked documents; read it, then integrate it into documents."}, t.importGet)
-	mcp.AddTool(s, &mcp.Tool{Name: "import_resolve", Annotations: write("Resolve import"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_resolve", Annotations: write("Resolve import"),
 		Description: importWorkflow + "import_resolve is the last step for a pending or deferred record: status done, skipped, or deferred, with links to the documents created, updated, or decided. " +
 			"skipped and deferred require a note; for deferred, list the open contradictions in note."}, t.importResolve)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_import", Annotations: write("Import task"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_import", Annotations: write("Import task"),
 		Description: "Create a task directly in a chosen status, for importing an existing tracker. status may be PROPOSED, TODO, BLOCKED, DONE, or CANCELLED; " +
 			"IN_PROGRESS is not allowed. TODO needs a description and acceptance criteria. BLOCKED uses reason as the blocked reason. " +
 			"reason is recorded as a general note, and source says where the item came from."}, t.taskImport)

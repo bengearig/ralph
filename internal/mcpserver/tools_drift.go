@@ -111,14 +111,14 @@ func (t *tools) milestoneReconcile(ctx context.Context, _ *mcp.CallToolRequest, 
 	return nil, milestoneReconcileOut{Before: before, After: after}, nil
 }
 
-func (t *tools) registerDrift(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_drift", Annotations: readOnly("Check milestone drift"),
+func (t *tools) registerDrift(ts toolset) {
+	addTool(ts, capCheckout, &mcp.Tool{Name: "milestone_drift", Annotations: readOnly("Check milestone drift"),
 		Description: "Check a milestone for drift: the branch no longer matching the recorded branch, base, head and task commits, " +
 			"typically after a rebase, squash, amend, reset or rename. The report's state is one of branch_missing, unrecorded, merged, " +
 			"unchanged, ahead, behind or diverged, and each DONE task is found by a matcher: present, trailer, patch_id, subject or missing. " +
 			"This changes no record. In a clone of a hosted project it first fetches the recorded branch, creating or fast-forwarding the local one. A report that is not unchanged is a result, not an error; to resolve it, ask the user and use milestone_reconcile " +
 			"or the /" + names.CommandNamespace + ":reconcile command."}, t.milestoneDrift)
-	mcp.AddTool(s, &mcp.Tool{Name: "milestone_reconcile", Annotations: destructive("Reconcile milestone drift"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "milestone_reconcile", Annotations: destructive("Reconcile milestone drift"),
 		Description: "Resolve a milestone's drift and return the drift report before and after. The actions apply in the order branch (point the record at an " +
 			"existing local branch, e.g. after a rename), reopen (send DONE tasks back to TODO; needs a reason), accept (record the branch tip, base and each " +
 			"DONE task's matched commit). They are validated first and applied in one transaction, so a failure changes nothing. Accepting never reopens a task " +
