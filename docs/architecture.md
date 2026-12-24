@@ -48,8 +48,8 @@ flowchart TB
             postgres["Postgres with pgvector"]
         end
         subgraph embedport["Embedder"]
-            ollama["Local model"]
-            gcp["GCP embeddings (planned)"]
+            ollama["Local model (Ollama, default)"]
+            vertex["Google Vertex AI"]
             noembed["None: keyword search only"]
         end
         subgraph harnessport["Harness"]
@@ -280,13 +280,13 @@ flowchart LR
     subgraph local["Local"]
         l1["CLI and stdio MCP"]
         l2["SQLite in the repository,<br/>or Postgres"]
-        l3["Local embeddings model"]
+        l3["Local embeddings model<br/>(Vertex AI can be selected)"]
         l4["Loop in a local process"]
     end
     subgraph hosted["Hosted"]
         h1["API server<br/>(HTTP MCP planned)"]
         h2["SQLite on the server's disk,<br/>or Postgres"]
-        h3["Local embeddings model or none<br/>(GCP embeddings planned)"]
+        h3["Vertex AI, a local embeddings model<br/>or none"]
         h4["Loop in a hosted worker<br/>(future)"]
         h5["Connected clones: CLI, stdio MCP and loop<br/>on each person's machine"]
     end

@@ -87,6 +87,45 @@ invalid config:
 correct it, then check with `ralph config validate`. The [configuration pages](../configuration/README.md) list every
 key.
 
+### Vertex AI settings
+
+With `embeddings.provider: vertex`, these follow `invalid config:`.
+
+```text
+embeddings.vertex.project: must be set to a Google Cloud project ID
+```
+
+```text
+embeddings.vertex.project: "<value>" is not a valid Google Cloud project ID
+```
+
+```text
+embeddings.vertex.location: must be set to a region; the model is served from regions such as us-central1, not global, us or eu
+```
+
+```text
+embeddings.vertex.location: "<value>" is not a region; the model is served from regions such as us-central1, not global, us or eu
+```
+
+```text
+embeddings.vertex.model: "<value>" is not supported; it must be gemini-embedding-001, as gemini-embedding-2 and other models are not supported
+```
+
+```text
+embeddings.vertex.dimensions: <n> is not valid; it must be from 128 to 3072
+```
+
+**Cause:** a [Vertex AI setting](../configuration/search-and-embeddings.md#vertex-ai) is missing or not allowed.
+**Fix:** correct it.
+
+```text
+embeddings.vertex.dimensions: <n> is not listed in storage.postgres.vector_dimensions; add it there and run `ralph db migrate` (the Postgres store indexes at most 2000)
+```
+
+**Cause:** the Postgres store indexes only the listed lengths, and Vertex AI's must be one of them. **Fix:** add it to
+`storage.postgres.vector_dimensions` and run `ralph db migrate`, or choose a listed length. A length above 2000 needs
+SQLite.
+
 ## The database
 
 ### Busy
@@ -299,10 +338,34 @@ ollama model "<model>" is not installed (run `ollama pull <model>`)
 `embeddings.provider` to `none` for [keyword search](../systems/search.md).
 
 ```text
+embedding provider unavailable: vertex: <what went wrong>; the log has the details
+```
+
+**Cause:** the call to Vertex AI failed. If the time limit ran out too, `context deadline exceeded` follows what went
+wrong. Google's own error is in the log only: your terminal for a `ralph` command, the server's log for a
+[hosted server](hosted-server.md#embed-with-vertex-ai). If the message came from the agent in Claude Code, run
+the same search with `ralph search` to see it. **Fix:** go by what went wrong:
+
+| The message says | Fix |
+|---|---|
+| ``could not use Google credentials: set up Application Default Credentials (`gcloud auth application-default login` or GOOGLE_APPLICATION_CREDENTIALS)`` | [Set up the credentials](../configuration/search-and-embeddings.md#set-up-vertex-ai) where ralph runs. |
+| `Google denied access: check the credentials, that aiplatform.googleapis.com is enabled and that the account has roles/aiplatform.user` | Check each of those for the project in `embeddings.vertex.project`. |
+| `the model is not available for the configured project and location: check embeddings.vertex.project and embeddings.vertex.location` | Correct the project, or use a region that serves the model. |
+| `rate limit or quota exceeded, try again later` | Wait, or ask Google for more quota. |
+| ``Google rejected the request; if a text is too long, lower embeddings.chunk.max_chars and run `ralph index --rebuild` (for a server, `ralph server reindex --all`)`` | For a long text, do as it says. Otherwise read the log. |
+| `Vertex AI is unavailable, try again later` | Try again. |
+| `could not reach Vertex AI, check the network and try again` | Check the network. A slow one may need a longer `embeddings.timeout`. |
+| `unexpected response from Vertex AI: <what was wrong>` | Read the log, and try again. |
+
+Text that was not embedded stays queued and is tried again.
+
+```text
 nothing is embedded for the configured model "<model>"; run "ralph index"
 ```
 
-**Cause:** the index is new, or you changed the model. **Fix:** run `ralph index`.
+**Cause:** the index is new, or you changed the provider, the model or the dimensions. **Fix:** run `ralph index`. A
+[hosted server](hosted-server.md#processing-and-reindexing) says `run "ralph server reindex --all"` instead; its
+administrator runs that.
 
 ## Background work
 

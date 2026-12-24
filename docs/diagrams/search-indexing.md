@@ -16,7 +16,7 @@ flowchart TD
     end
 
     subgraph processor["Processor: background poll, one pass and exit, or automatically before another command"]
-        p1["Take queued chunks from the indexing inbox"] --> p2["Embed them with the configured model, adding the document prefix"]
+        p1["Take queued chunks from the indexing inbox"] --> p2["Embed them with the configured model, marked as documents: a prefix for Ollama, a task type for Vertex AI"]
         p2 --> p3{"Embedder reachable?"}
         p3 -- no --> p4["Record the error, keep the items queued, and report it"]
         p3 -- yes --> p5["Store the vectors and remove the items from the inbox"]
@@ -32,9 +32,9 @@ flowchart TD
         k3 --> k5["Score with BM25 over the searching project's chunks (code shared by both stores)"]
         k4 --> k5
         q0 -- no --> h1{"Is any chunk that passes the filters embedded with the configured model?"}
-        h1 -- "no, and some are waiting" --> h2["Fail, saying to run ralph index"]
+        h1 -- "no, and some are waiting" --> h2["Fail, saying to run ralph index, or on a server ralph server reindex --all"]
         h1 -- "no, and none are waiting" --> q8
-        h1 -- yes --> q2["Embed the query with the configured model, adding the query prefix"]
+        h1 -- yes --> q2["Embed the query with the configured model, marked as a query: a prefix for Ollama, a task type for Vertex AI"]
         q2 --> q3{"Embedder reachable?"}
         q3 -- no --> q4["Fail with a clear error"]
         q3 -- yes --> q5["Similarity search over chunks embedded with the configured model, in this project, leaving out archived items unless asked for them"]

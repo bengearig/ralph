@@ -33,7 +33,7 @@ runs `ALTER EXTENSION vector UPDATE`.
 | `storage.driver` | `postgres`. |
 | `storage.postgres.url_env` | The name of the environment variable that holds the connection URL, `RALPH_POSTGRES_URL` unless you change it. |
 | `storage.postgres.project` | The slug of this checkout's project. |
-| `storage.postgres.vector_dimensions` | The embedding lengths to index. |
+| `storage.postgres.vector_dimensions` | The embedding lengths to index. With Vertex AI, it must include `embeddings.vertex.dimensions`. |
 
 [Project and storage](../configuration/project-and-storage.md#storage) gives their defaults and allowed values.
 `storage.path` and `storage.allow_unsafe_path` concern the SQLite file only.
@@ -202,8 +202,16 @@ a loop then claims its milestone on the server, which refuses a second clone.
 
 - **Search by meaning is approximate** for the lengths in `storage.postgres.vector_dimensions`, which are indexed.
   Embeddings of other lengths are compared one by one, which gives exact results and gets slower as the plan grows.
-  After changing the embedding model, run `ralph index` as usual, and if the new model's length differs, list it and
-  run `ralph db migrate`.
+  After changing the embedding provider or model, run `ralph index` as usual (on a server,
+  `ralph server reindex --all`), and if the new vectors' length differs, list it and run `ralph db migrate`.
+- **Vertex AI needs its length listed.** With `embeddings.provider: vertex`, ralph refuses settings whose
+  `embeddings.vertex.dimensions` is not in `storage.postgres.vector_dimensions`, which takes lengths up to 2000:
+
+  ```text
+  embeddings.vertex.dimensions: <n> is not listed in storage.postgres.vector_dimensions; add it there and run `ralph db migrate` (the Postgres store indexes at most 2000)
+  ```
+
+  See [the Postgres store](../configuration/search-and-embeddings.md#the-postgres-store).
 - **Keyword search** ranks as with SQLite, with two differences: accents are not folded, so `cafe` does not find
   `café`, and the English stemmer is a newer revision.
 - **NUL characters and invalid UTF-8 are refused**, though SQLite stores them. ralph strips and changes nothing: the

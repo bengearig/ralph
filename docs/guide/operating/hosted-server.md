@@ -347,9 +347,10 @@ The test reports a failure in its `ok` and `error` fields. A failed delivery is 
 embeds text for search. See [on a server](../systems/events-and-processing.md#on-a-server). To serve without that work,
 which then stays queued, start it with `--no-processor`.
 
-Search by meaning needs [Ollama](../configuration/search-and-embeddings.md#ollama) or another configured provider. Set
-`embeddings.provider` to `none` for keyword search. After changing the embedding model or the chunking settings,
-rebuild the index, with the settings the server runs with:
+Search by meaning needs a provider: [Ollama](../configuration/search-and-embeddings.md#ollama), the default, or
+[Vertex AI](#embed-with-vertex-ai). Set `embeddings.provider` to `none` for keyword search. One provider serves every
+project. After changing the provider, the embedding model or dimensions, or the chunking settings, rebuild the index,
+with the settings the server runs with:
 
 ```sh
 ralph server reindex recipes --config "$SERVER_CONFIG"
@@ -357,7 +358,46 @@ ralph server reindex --all --config "$SERVER_CONFIG"
 api "$API/v1/projects/recipes/index"
 ```
 
-The command only queues the text; the running server embeds it.
+The command only queues the text; the running server embeds it. Restart the server first, so that it embeds with the new
+settings.
+
+### Embed with Vertex AI
+
+Enable the API and grant `roles/aiplatform.user` to the server's service account, as under
+[set up Vertex AI](../configuration/search-and-embeddings.md#set-up-vertex-ai). `ralph serve` reads no project config
+file, so put the settings in the server's settings file, `server.yaml`, below what it already holds:
+
+```yaml
+embeddings:
+  provider: vertex
+  vertex:
+    project: <project ID>
+    location: us-central1
+```
+
+Environment variables work too: `RALPH_EMBEDDINGS__PROVIDER`, `RALPH_EMBEDDINGS__VERTEX__PROJECT` and
+`RALPH_EMBEDDINGS__VERTEX__LOCATION`. With Postgres, the
+[dimensions must be listed](../configuration/search-and-embeddings.md#the-postgres-store).
+
+The server takes its credentials from its own environment, by Application Default Credentials. On Google Cloud, attach
+the service account to whatever runs the server. Elsewhere, set the path of its key file where the server starts:
+
+```sh
+export GOOGLE_APPLICATION_CREDENTIALS=<path to key file>
+ralph serve --config "$SERVER_CONFIG"
+```
+
+Guard that file as you would any secret. Restart the server when the variable or a setting changes.
+
+The server starts without checking the credentials. If they are missing or refused, changes are still saved and their
+text stays queued, while a search by meaning answers `503` with the code `unavailable`. That answer and the index status
+give a short message; Google's own error, which can name your project and service account, goes to the server's log
+only.
+
+The server sends Google [the text of every project](../configuration/search-and-embeddings.md#what-is-sent-to-google)
+and every search query, and Google [charges](../configuration/search-and-embeddings.md#cost) for them.
+
+After switching an existing server to Vertex AI, restart it and run `ralph server reindex --all` as above.
 
 ## Network and TLS
 

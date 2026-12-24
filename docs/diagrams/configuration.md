@@ -17,8 +17,8 @@ flowchart TD
         st -- "sqlite (default)" --> s1["SQLite file at storage.path"]
         st -- postgres --> s2["PostgreSQL 16+ with pgvector 0.8+, several projects per database<br/>storage.postgres.url_env: variable holding the URL (default RALPH_POSTGRES_URL), which is never printed<br/>storage.postgres.project: slug of the checkout's project (no default)<br/>storage.postgres.vector_dimensions: embedding lengths to index (default 768)"]
         em{"Embedder"}
-        em -- ollama --> a3["Local embedding model"]
-        em -. "planned" .-> a4["GCP embeddings"]
+        em -- "ollama (default)" --> a3["Local embedding model"]
+        em -- vertex --> a4["Google Vertex AI<br/>embeddings.vertex: project and region, with Application Default Credentials"]
         em -- none --> a5["No embeddings: keyword search only"]
         hs{"Harness"}
         hs -- claude_code --> a6["Claude Code"]
