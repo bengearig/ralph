@@ -17,6 +17,30 @@ Tests that run `go build`, such as the release packaging tests, are skipped by `
 Add `-count=1` to bypass the test cache, and `-v` to see each test's time. The race detector is several times slower,
 so use it on the packages you changed while iterating and on everything before a pull request.
 
+## PostgreSQL tests
+
+The tests of the PostgreSQL store need a PostgreSQL 16 or later server with pgvector 0.8 or later. They read its
+connection URL from `RALPH_TEST_POSTGRES_URL` and skip with a message when it is unset. With
+`RALPH_TEST_REQUIRE_POSTGRES=1` they fail instead, which keeps a run that was meant to include them from passing
+without them.
+
+With Docker, `scripts/test-postgres.sh` starts a `pgvector/pgvector:pg16` container, or reuses the one it started
+before, and prints its URL:
+
+```sh
+RALPH_TEST_POSTGRES_URL=$(scripts/test-postgres.sh) RALPH_TEST_REQUIRE_POSTGRES=1 \
+    go test ./internal/store/postgres/...
+```
+
+Remove the container with `docker rm -f ralph-test-postgres`. For a server of your own, give the `postgres://` URL of a
+superuser: the tests create databases and install the `vector` extension in them.
+
+Each test works in a schema, or for a few in a database, of its own and drops it when it ends. The conformance test runs
+the groups of `internal/store/storetest` that are listed in `internal/store/postgres/conformance_test.go`; add a group
+there when its methods are written. A parity test compares the table and column names of the SQLite and PostgreSQL
+schemas, so a new SQLite migration needs a matching PostgreSQL one. A difference that is meant to stay is listed in
+`internal/store/postgres/parity_test.go`.
+
 ## The generated CLI reference
 
 The pages under `docs/guide/reference` are generated from the command tree by a test in `internal/cli`, which fails
@@ -78,10 +102,10 @@ package is only compared with itself run the same way.
 
 ## Conventions
 
-- **No real network.** Use `httptest` or a fake. Never point a test at a port that may hang instead of refusing the
-  connection: a closed local port is not guaranteed to refuse, and on some machines it holds the connection until a
-  default timeout expires, so tests that only needed a failure wait for that timeout. Use a local server that answers
-  with an error.
+- **No real network.** The local server of the [PostgreSQL tests](#postgresql-tests) is the exception. Use `httptest`
+  or a fake. Never point a test at a port that may hang instead of refusing the connection: a closed local port is not
+  guaranteed to refuse, and on some machines it holds the connection until a default timeout expires, so tests that only
+  needed a failure wait for that timeout. Use a local server that answers with an error.
 - **No fixed `time.Sleep` to wait for something.** Poll for the condition with a deadline. A fixed sleep is either too
   long on every run or too short on a slow one. The narrow exception is a sleep that cannot be replaced by polling,
   marked on the same line with `// allow-sleep: <reason>` and a non-empty reason.
@@ -146,6 +170,8 @@ which runs no tests.
   check. Each test step runs `go test -json` once and keeps its output in a JSON file, and a following step runs the
   time guard on that file. The log shows only the package results and the output of failed tests, filtered by
   `scripts/filter-test-output.sh`; the full per-test output is in the JSON file.
+  Each job that runs tests, in this workflow and the release workflow, has a `pgvector/pgvector:pg16` service and sets
+  both variables of the [PostgreSQL tests](#postgresql-tests), so none of them is skipped there.
 - **cross-compile** without cgo, for linux/amd64 only. To save Actions minutes, the test steps also set
   `CI_NATIVE_ONLY`, which skips the packaging tests that build for another platform.
 - **lint** and **format**, `scripts/lint.sh` and `scripts/lint.sh fmt`, with the pinned linter.

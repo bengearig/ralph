@@ -13,6 +13,21 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ralph-test-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      RALPH_TEST_POSTGRES_URL: postgres://postgres:ralph-test-secret@127.0.0.1:5432/postgres?sslmode=disable
+      RALPH_TEST_REQUIRE_POSTGRES: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -47,6 +62,21 @@ jobs:
 
   test-cli:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ralph-test-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      RALPH_TEST_POSTGRES_URL: postgres://postgres:ralph-test-secret@127.0.0.1:5432/postgres?sslmode=disable
+      RALPH_TEST_REQUIRE_POSTGRES: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

@@ -14,6 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/bengearig/ralph/internal/store"
 )
 
 const (
@@ -35,6 +37,8 @@ type Store struct {
 	tx     pgx.Tx
 	schema string
 }
+
+var _ store.Store = (*Store)(nil)
 
 type options struct {
 	schema      string
@@ -132,6 +136,12 @@ func (s *Store) Close() error {
 	}
 	s.pool.Close()
 	return nil
+}
+
+// InTx runs fn atomically with a store bound to the transaction; a nested call
+// joins it.
+func (s *Store) InTx(ctx context.Context, fn func(store.Store) error) error {
+	return s.inTx(ctx, func(tx *Store) error { return fn(tx) })
 }
 
 // inTx runs fn in a transaction that holds the schema's write lock; a nested
