@@ -12,7 +12,7 @@ How ralph indexes your plan and documents, and how many results a search returns
 
 | Key | Default | Meaning |
 |---|---|---|
-| `embeddings.provider` | `ollama` | `ollama` or `none`. With `none` nothing is embedded and search matches keywords only. |
+| `embeddings.provider` | `ollama` | `ollama`, `vertex` or `none`. With `none` nothing is embedded and search matches keywords only. |
 | `embeddings.timeout` | `30s` | The time limit of each embedding request. A positive duration. |
 | `embeddings.chunk.max_chars` | `2000` | A whole number, at least 100. Documents are split on headings and packed into chunks of up to this many characters. |
 | `embeddings.chunk.overlap_chars` | `200` | A whole number, 0 or more and less than `max_chars`. Characters repeated between the pieces of a section too big for one chunk. 0 repeats none. |
@@ -42,8 +42,8 @@ ralph index
 
 ## Vertex AI
 
-This build does not accept `vertex` as an `embeddings.provider` yet, so these have no effect. They
-are checked when the provider is `vertex`. There is no setting for an endpoint, key or credentials.
+These are checked when the provider is `vertex`. There is no setting for an endpoint, key or
+credentials.
 
 | Key | Default | Meaning |
 |---|---|---|

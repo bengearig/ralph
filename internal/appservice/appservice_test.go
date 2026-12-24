@@ -12,6 +12,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
+	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
@@ -51,6 +52,30 @@ func TestOptionsComeFromTheConfiguration(t *testing.T) {
 	cfg.TaskManager.Provider = "jira"
 	if got := appservice.Options(cfg, nil); got.CardProvider != "jira" {
 		t.Errorf("CardProvider = %q, want jira", got.CardProvider)
+	}
+}
+
+func TestOptionsSelectTheEmbedder(t *testing.T) { // allow-serial: sets environment variables
+	// A missing file, so that any look-up of credentials fails.
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(t.TempDir(), "missing.json"))
+	cfg := load(t, "RALPH_EMBEDDINGS__PROVIDER=vertex",
+		"RALPH_EMBEDDINGS__VERTEX__PROJECT=test-project", "RALPH_EMBEDDINGS__VERTEX__LOCATION=us-central1")
+
+	idx := appservice.Options(cfg, nil).Index
+	if got, want := idx.Model(), "vertex/gemini-embedding-001 dimensions=768"; got != want {
+		t.Errorf("vertex Model() = %q, want %q", got, want)
+	}
+	if _, err := idx.Embedder.Embed(t.Context(), embed.Document, []string{"a"}); !errors.Is(err, embed.ErrUnavailable) {
+		t.Errorf("Embed without credentials = %v, want embed.ErrUnavailable", err)
+	}
+
+	ollamaCfg := load(t, "RALPH_EMBEDDINGS__PROVIDER=ollama")
+	want := ollama.FromConfig(ollamaCfg.Embeddings).Model()
+	if got := appservice.Options(ollamaCfg, nil).Index.Model(); got != want {
+		t.Errorf("ollama Model() = %q, want %q", got, want)
+	}
+	if got := appservice.Options(load(t, "RALPH_EMBEDDINGS__PROVIDER=none"), nil).Index; got.Embedder != nil {
+		t.Errorf("none: Embedder = %T, want none", got.Embedder)
 	}
 }
 

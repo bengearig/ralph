@@ -20,6 +20,7 @@ import (
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/embed/vertex"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
@@ -103,6 +104,8 @@ type app struct {
 	// cardPoll and cardPatience time the wait for a server's card job; zero
 	// means the client's defaults. Tests set them.
 	cardPoll, cardPatience time.Duration
+	// vertexOptions are passed to the Vertex embedder; tests set them.
+	vertexOptions []vertex.Option
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -241,7 +244,8 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 ) (*app, error) {
 	var err error
 	log := newLogger(rt.Err, cfg.Log)
-	svcOpts := appservice.Options(cfg, log)
+	a := newApp(rt, projectDir, cfg, log, opts)
+	svcOpts := appservice.Options(cfg, log, a.vertexOptions...)
 	if svcOpts.LoopScope, err = loopScope(rt, projectDir, cfg); err != nil {
 		return nil, err
 	}
@@ -252,7 +256,6 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 	if err != nil {
 		return nil, err
 	}
-	a := newApp(rt, projectDir, cfg, log, opts)
 	a.useLocal(svc, st, project)
 	if a.local.proc, err = a.newProcessor(svcOpts.Index); err != nil {
 		return nil, err
@@ -359,6 +362,10 @@ func withBuildVersion(v version.Info) appOption {
 
 func withCardWait(poll, patience time.Duration) appOption {
 	return func(a *app) { a.cardPoll, a.cardPatience = poll, patience }
+}
+
+func withVertexOptions(o []vertex.Option) appOption {
+	return func(a *app) { a.vertexOptions = o }
 }
 
 func withHarnessLookup(f harnessLookup) appOption {
@@ -474,7 +481,7 @@ func (b *builder) appOptions() []appOption {
 	return []appOption{
 		withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker),
 		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness), withBuildVersion(b.buildVersion),
-		withCardWait(b.cardPoll, b.cardPatience),
+		withCardWait(b.cardPoll, b.cardPatience), withVertexOptions(b.vertexOptions),
 	}
 }
 

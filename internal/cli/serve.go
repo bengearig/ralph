@@ -111,7 +111,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		newHandler = api.New
 	}
 	env := func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) }
-	services := appservice.NewFactory(st, cfg, log)
+	services := appservice.NewFactory(st, cfg, log, b.vertexOptions...)
 	proc := b.newServerProcessor(st, cfg, log, services)
 	handler := newHandler(api.Options{
 		Logger:         log,

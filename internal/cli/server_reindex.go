@@ -60,7 +60,7 @@ with the settings "` + names.Binary + ` serve" runs with.`,
 }
 
 func (a adminRun) reindex(ctx context.Context, projects []domain.Project) error {
-	services := appservice.NewFactory(a.st, a.cfg, a.log)
+	services := appservice.NewFactory(a.st, a.cfg, a.log, a.vertexOptions...)
 	reports := make([]reindexReport, 0, len(projects))
 	for _, p := range projects {
 		svc, err := services.Service(p.ID, domain.Principal{})

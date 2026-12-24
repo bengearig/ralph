@@ -195,7 +195,7 @@ receive:
   # created right away and then shown. Revisions always ask.
   confirm_outline: false
 embeddings:
-  # ollama | none. With none the index holds chunks without embeddings and
+  # ollama | vertex | none. With none the index holds chunks without embeddings and
   # search is keyword-only.
   provider: ollama
   # Per-request limit for embedding calls.

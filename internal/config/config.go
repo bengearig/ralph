@@ -100,7 +100,7 @@ var (
 	logFormats = []string{"text", "json"}
 
 	storageDrivers     = []string{StorageDriverSQLite, StorageDriverPostgres}
-	embeddingProviders = []string{"ollama", "none"}
+	embeddingProviders = []string{"ollama", "vertex", "none"}
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 	prProviders        = []string{PRGitHub, PRBitbucketCloud}
