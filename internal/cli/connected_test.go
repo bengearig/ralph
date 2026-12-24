@@ -24,6 +24,7 @@ import (
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/remote"
+	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/version"
 )
 
@@ -133,6 +134,20 @@ func TestConnectedClonePlanningRoundTrip(t *testing.T) {
 		t.Error("a missing task was shown")
 	}
 	e.noDatabase()
+}
+
+func TestConnectedCloneSearchNamesTheServerReindex(t *testing.T) {
+	t.Parallel()
+	// With no processor nothing is embedded, so the embedder is never called.
+	e := newConnectEnv(t, "RALPH_EMBEDDINGS__PROVIDER=ollama")
+	e.mustJoin()
+	e.ok("doc", "create", "Migrations", "--kind", "note", "--body", "text")
+
+	_, err := e.command("search", "migrations")
+	const want = `run "ralph server reindex --all"`
+	if !errors.Is(err, search.ErrNotIndexed) || !strings.Contains(err.Error(), want) {
+		t.Errorf("search = %v, want search.ErrNotIndexed saying %s", err, want)
+	}
 }
 
 func TestConnectedCloneImports(t *testing.T) {

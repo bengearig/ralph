@@ -102,7 +102,7 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 			return Result{}, err
 		}
 		if pending > 0 {
-			return Result{}, fmt.Errorf("%w %q; run \"%s index\"", ErrNotIndexed, model, names.Binary)
+			return Result{}, fmt.Errorf("%w %q; run %q", ErrNotIndexed, model, ix.reindexCommand())
 		}
 		return Result{Mode: ModeVector, Hits: []Hit{}}, nil
 	}
@@ -135,9 +135,16 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 	res := Result{Mode: ModeVector, Hits: toHits(best), Pending: pending}
 	if pending > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf(
-			"%d chunk(s) are not embedded yet and were not searched; run \"%s index\"", pending, names.Binary))
+			"%d chunk(s) are not embedded yet and were not searched; run %q", pending, ix.reindexCommand()))
 	}
 	return res, nil
+}
+
+func (ix *Index) reindexCommand() string {
+	if ix.ReindexCommand == "" {
+		return names.Binary + " index"
+	}
+	return ix.ReindexCommand
 }
 
 func toHits(best []store.SimilarHit) []Hit {

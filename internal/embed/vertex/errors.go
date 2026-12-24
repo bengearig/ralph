@@ -21,7 +21,7 @@ const (
 		"check embeddings.vertex.project and embeddings.vertex.location"
 	msgQuota    = "rate limit or quota exceeded, try again later"
 	msgRejected = "Google rejected the request; if a text is too long, lower embeddings.chunk.max_chars " +
-		"and run `ralph index --rebuild`"
+		"and run `ralph index --rebuild` (for a server, `ralph server reindex --all`)"
 	msgUnavailable = "Vertex AI is unavailable, try again later"
 	msgUnreachable = "could not reach Vertex AI, check the network and try again"
 )

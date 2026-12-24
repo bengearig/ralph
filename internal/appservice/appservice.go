@@ -9,6 +9,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed/ollama"
 	"github.com/bengearig/ralph/internal/embed/vertex"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -58,6 +59,7 @@ type Factory struct {
 func NewFactory(st store.Store, cfg *config.Config, log *slog.Logger, vertexOptions ...vertex.Option) *Factory {
 	opts := Options(cfg, log, vertexOptions...)
 	opts.LoopGuard = service.ClaimGuard
+	opts.Index.ReindexCommand = names.Binary + " server reindex --all"
 	return &Factory{store: st, opts: opts}
 }
 

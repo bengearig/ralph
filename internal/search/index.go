@@ -30,6 +30,9 @@ type Index struct {
 	Timeout time.Duration
 	// Log is nil to discard.
 	Log *slog.Logger
+	// ReindexCommand is what search messages say to run; empty means a local
+	// index run.
+	ReindexCommand string
 }
 
 // Model returns the embedder's identity, or "" without an embedder.

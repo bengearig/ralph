@@ -313,6 +313,64 @@ func TestSearchPendingAndWarning(t *testing.T) {
 	}
 }
 
+func TestModelSwitchNeedsReindexing(t *testing.T) {
+	t.Parallel()
+	for name, dims := range map[string]int{"same length": 64, "shorter vectors": 16, "longer vectors": 128} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newSearchEnv(t, Chunker{MaxChars: 600})
+			best := e.doc(nil, "Storage", "sqlite migrations", true)
+			other := e.doc(nil, "Weather", "weather forecast", true)
+			third := e.doc(nil, "Git", "git branches", true)
+			all := []store.Owner{best, other, third}
+			q := Query{Text: "sqlite migrations"}
+
+			next := fake.New()
+			next.Name, next.Dims = "fake/next", dims
+			e.ix.Embedder = next
+			if _, err := e.search(q); !errors.Is(err, ErrNotIndexed) || !strings.Contains(err.Error(), `"fake/next"`) {
+				t.Fatalf("after the switch: err = %v, want ErrNotIndexed naming the new model", err)
+			}
+			if next.Calls() != 0 {
+				t.Errorf("embedder called %d times with nothing to compare", next.Calls())
+			}
+
+			if _, err := e.ix.EmbedOwner(t.Context(), e.st, other); err != nil {
+				t.Fatal(err)
+			}
+			res := e.mustSearch(q)
+			if got := owners(res); !sameOwners(got, []store.Owner{other}) {
+				t.Errorf("partly re-indexed: hits = %v, want only %v of the new model", got, other)
+			}
+			if res.Pending != 2 || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "2 chunk(s) are not embedded yet") {
+				t.Errorf("partly re-indexed: Pending = %d, Warnings = %q; want 2", res.Pending, res.Warnings)
+			}
+
+			if _, err := e.ix.Backfill(t.Context(), e.st, e.projectID, 0, nil); err != nil {
+				t.Fatal(err)
+			}
+			res = e.mustSearch(q)
+			if got := owners(res); len(got) != len(all) || got[0] != best {
+				t.Errorf("after Backfill: hits = %v, want all of %v with %v first", got, all, best)
+			}
+			if res.Pending != 0 || len(res.Warnings) != 0 {
+				t.Errorf("after Backfill: Pending = %d, Warnings = %q; want none", res.Pending, res.Warnings)
+			}
+			for _, o := range all {
+				chunks, err := e.st.OwnerChunks(t.Context(), o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range chunks {
+					if c.Model != next.Name || len(c.Embedding) != dims {
+						t.Errorf("%+v: model %q with %d dimensions, want %q with %d", o, c.Model, len(c.Embedding), next.Name, dims)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestSearchKeywordWhenEmbeddingsOff(t *testing.T) {
 	t.Parallel()
 	e := newSearchEnv(t, Chunker{MaxChars: 600})
