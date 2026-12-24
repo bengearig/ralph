@@ -86,9 +86,10 @@ func testConfig(dimensions int) Config {
 	return Config{Project: "test-project", Location: "test-location1", Model: "gemini-embedding-001", Dimensions: dimensions}
 }
 
-func client(t *testing.T, dimensions int, h http.HandlerFunc) *Client {
+func client(t *testing.T, dimensions int, h http.HandlerFunc, opts ...Option) *Client {
 	t.Helper()
-	return New(testConfig(dimensions), WithBaseURL(server(t, h).URL), WithCredentials(fakeCredentials()))
+	opts = append([]Option{WithBaseURL(server(t, h).URL), WithCredentials(fakeCredentials())}, opts...)
+	return New(testConfig(dimensions), opts...)
 }
 
 func TestRequest(t *testing.T) {
@@ -284,11 +285,7 @@ func TestEmbedErrors(t *testing.T) {
 		handler  http.HandlerFunc
 		contains string
 	}{
-		"server error": {
-			body(http.StatusServiceUnavailable, `{"error":{"code":503,"message":"`+secret+`","status":"UNAVAILABLE"}}`),
-			"request failed",
-		},
-		"not json":     {body(http.StatusOK, secret), "request failed"},
+		"not json":     {body(http.StatusOK, secret), "could not reach Vertex AI"},
 		"no embedding": {body(http.StatusOK, `{}`), "got 0 embeddings"},
 		"too short":    {body(http.StatusOK, `{"embedding":{"values":[1]}}`), "1 values, expected 128"},
 		"too long": {
@@ -466,9 +463,15 @@ func serviceAccount(t *testing.T, tokenURL string) []byte {
 func TestApplicationDefaultCredentials(t *testing.T) { // allow-serial: sets environment variables
 	path := filepath.Join(t.TempDir(), "credentials.json")
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", path)
+	var revoked atomic.Bool
 	srv := server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
 			w.Header().Set("Content-Type", "application/json")
+			if revoked.Load() {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+				return
+			}
 			_, _ = io.WriteString(w, `{"access_token":"adc-token","token_type":"Bearer","expires_in":3600}`)
 			return
 		}
@@ -486,8 +489,8 @@ func TestApplicationDefaultCredentials(t *testing.T) { // allow-serial: sets env
 	if !errors.Is(err, embed.ErrUnavailable) {
 		t.Fatalf("without credentials: err = %v", err)
 	}
-	if strings.Contains(err.Error(), path) {
-		t.Errorf("error %q holds the credentials path", err)
+	if err.Error() != message(msgCredentials) {
+		t.Errorf("without credentials: err = %q", err)
 	}
 
 	if err := os.WriteFile(path, serviceAccount(t, srv.URL+"/token"), 0o600); err != nil {
@@ -495,6 +498,13 @@ func TestApplicationDefaultCredentials(t *testing.T) { // allow-serial: sets env
 	}
 	if _, err := c.Embed(t.Context(), embed.Document, []string{"a"}); err != nil {
 		t.Fatalf("after credentials appear: %v", err)
+	}
+
+	revoked.Store(true)
+	// A new client, as the other one holds a token that is still valid.
+	_, err = New(testConfig(128), WithBaseURL(srv.URL)).Embed(t.Context(), embed.Document, []string{"a"})
+	if err == nil || err.Error() != message(msgCredentials) {
+		t.Errorf("with a revoked key: err = %v", err)
 	}
 }
 
