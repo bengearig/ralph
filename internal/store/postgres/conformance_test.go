@@ -12,10 +12,12 @@ import (
 func TestConformance(t *testing.T) {
 	t.Parallel()
 	postgrestest.URL(t)
-	storetest.Run(t, func(t *testing.T) store.Store {
+	factory := func(t *testing.T) store.Store {
 		s, _, _ := migratedStore(t)
 		return s
-	})
+	}
+	storetest.Run(t, factory)
+	storetest.RunIdentity(t, factory)
 }
 
 func TestPortTransaction(t *testing.T) {

@@ -48,6 +48,9 @@ type lockFixture struct {
 	event      event.Event
 	hook       webhook.Subscription
 	job        taskmanager.Job
+	principal  domain.Principal
+	key        domain.APIKey
+	grant      domain.Grant
 	deliveries []event.Delivery
 	// items are the inbox rows of the tasks 1 to 4, in that order.
 	items []store.IndexItem
@@ -564,6 +567,65 @@ func lockCases(f lockFixture) map[string]lockCase {
 			return err
 		}),
 
+		"CreatePrincipal": locked(func(ctx context.Context, s *Store) error {
+			return s.CreatePrincipal(ctx, &domain.Principal{Name: "new", Kind: domain.PrincipalAPIKey})
+		}),
+		"GetPrincipal": read(func(ctx context.Context, s *Store) error {
+			_, err := s.GetPrincipal(ctx, f.principal.ID)
+			return err
+		}),
+		"GetPrincipalByName": read(func(ctx context.Context, s *Store) error {
+			_, err := s.GetPrincipalByName(ctx, f.principal.Name)
+			return err
+		}),
+		"ListPrincipals": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListPrincipals(ctx)
+			return err
+		}),
+		"SetPrincipalAdmin": locked(func(ctx context.Context, s *Store) error {
+			return s.SetPrincipalAdmin(ctx, f.principal.ID, false)
+		}),
+		"SetPrincipalDisabled": locked(func(ctx context.Context, s *Store) error {
+			return s.SetPrincipalDisabled(ctx, f.principal.ID, nil)
+		}),
+		"CreateAPIKey": locked(func(ctx context.Context, s *Store) error {
+			k := testAPIKey(f.principal.ID, "bbbbbbbb")
+			return s.CreateAPIKey(ctx, &k)
+		}),
+		"GetAPIKeyByPrefix": read(func(ctx context.Context, s *Store) error {
+			_, err := s.GetAPIKeyByPrefix(ctx, f.key.Prefix)
+			return err
+		}),
+		"ListAPIKeys": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListAPIKeys(ctx, 0)
+			return err
+		}),
+		"RevokeAPIKey": locked(func(ctx context.Context, s *Store) error {
+			return s.RevokeAPIKey(ctx, f.key.ID, claimTime, nil)
+		}),
+		"TouchAPIKey": exempt(func(ctx context.Context, s *Store) error {
+			return s.TouchAPIKey(ctx, f.key.ID, claimTime)
+		}),
+		"SetGrant": locked(func(ctx context.Context, s *Store) error {
+			g := f.grant
+			return s.SetGrant(ctx, &g)
+		}),
+		"DeleteGrant": locked(func(ctx context.Context, s *Store) error {
+			return s.DeleteGrant(ctx, f.principal.ID, p)
+		}),
+		"GetGrant": read(func(ctx context.Context, s *Store) error {
+			_, err := s.GetGrant(ctx, f.principal.ID, p)
+			return err
+		}),
+		"ListGrants": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListGrants(ctx, store.GrantFilter{})
+			return err
+		}),
+		"CountUsableAdmins": read(func(ctx context.Context, s *Store) error {
+			_, err := s.CountUsableAdmins(ctx, claimTime)
+			return err
+		}),
+
 		"RestorePlan": locked(func(ctx context.Context, s *Store) error {
 			return s.RestorePlan(ctx, store.PlanSnapshot{ProjectID: p})
 		}),
@@ -623,6 +685,12 @@ func newLockFixture(t *testing.T, s *Store) lockFixture {
 	f.job = queueCardJob(t, s, p)
 	_, err = s.SetMetaIfAbsent(ctx, "key", "v")
 	must("SetMetaIfAbsent", err)
+	f.principal = domain.Principal{Name: "admin", Kind: domain.PrincipalAPIKey, Admin: true}
+	must("CreatePrincipal", s.CreatePrincipal(ctx, &f.principal))
+	f.key = testAPIKey(f.principal.ID, "aaaaaaaa")
+	must("CreateAPIKey", s.CreateAPIKey(ctx, &f.key))
+	f.grant = domain.Grant{PrincipalID: f.principal.ID, ProjectID: p, Role: domain.RoleWrite}
+	must("SetGrant", s.SetGrant(ctx, &f.grant))
 	return f
 }
 
