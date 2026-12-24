@@ -633,7 +633,7 @@ func TestStoreHealth(t *testing.T) {
 func TestServeGivesTheAPITheReceiveSettings(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
-	rt.Environ = []string{"RALPH_RECEIVE__CONFIRM_OUTLINE=true"}
+	rt.Environ = []string{"RALPH_RECEIVE__CONFIRM_OUTLINE=true", "RALPH_SERVER__PUBLIC_HOSTS=ralph.example"}
 	db := filepath.Join(t.TempDir(), "server.db")
 	given := make(chan api.Options, 1)
 	startServe(t, withDatabase(rt, db), func(b *builder) {
@@ -646,6 +646,9 @@ func TestServeGivesTheAPITheReceiveSettings(t *testing.T) {
 	case o := <-given:
 		if !o.ConfirmOutline {
 			t.Error("ConfirmOutline is not set")
+		}
+		if !slices.Equal(o.PublicHosts, []string{"ralph.example"}) {
+			t.Errorf("PublicHosts = %q", o.PublicHosts)
 		}
 	case <-time.After(waitLimit):
 		t.Fatal("serve built no handler")

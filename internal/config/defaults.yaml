@@ -260,6 +260,10 @@ server:
   shutdown_timeout: 15s
   # Largest request body, in bytes.
   max_body_bytes: 4194304
+  # Host names, each optionally with :port, that the MCP endpoint answers to
+  # besides loopback ones, such as the name a reverse proxy serves. Without a
+  # port an entry matches any port.
+  public_hosts: []
   # Deliver events and embed queued text while serving. When false the work
   # stays queued; `ralph serve --no-processor` does the same.
   processor: true

@@ -31,7 +31,32 @@ export RALPH_SERVER__LISTEN=127.0.0.1:9000
 | `server.idle_timeout` | `120s` | How long an idle keep-alive connection stays open. A positive duration. |
 | `server.shutdown_timeout` | `15s` | How long requests, deliveries and embeddings in flight may take to finish when the server stops. Any still running are then cut off, and `ralph serve` exits 1. A positive duration. |
 | `server.max_body_bytes` | `4194304` | The largest request body, in bytes. At least 1. |
+| `server.public_hosts` | `[]` | The hosts, besides loopback ones, that the MCP endpoint answers to; see [host names and origins](#host-names-and-origins). |
 | `server.processor` | `true` | `true` or `false`. `false` delivers no events, embeds nothing and runs no card jobs while serving; the work stays [queued](../systems/events-and-processing.md#on-a-server). |
+
+## Host names and origins
+
+The MCP endpoint, `/projects/{slug}/mcp`, accepts a request only if its `Host` header names `localhost`, a loopback IP
+address or an entry of `server.public_hosts`. Any other is answered `403` with the code `forbidden`, which protects
+against DNS rebinding. Behind a reverse proxy that passes the client's `Host` on, list the public name:
+
+```yaml
+server:
+  public_hosts: [ralph.example.com]
+```
+
+An entry is a host name or IP address, an IPv6 one in brackets, optionally with `:port`, and no scheme, path or
+wildcard. Names are compared without regard to case. An entry without a port matches any port. A client leaves the
+default port of `http` or `https` out of `Host`, so give an entry that port only if the client states it. In the
+environment, separate entries with commas and no spaces:
+
+```sh
+export RALPH_SERVER__PUBLIC_HOSTS=ralph.example.com,ralph.internal:8443
+```
+
+The endpoint also refuses, with `403`, a browser's cross-origin request, judged by its `Sec-Fetch-Site` header, or by
+`Origin` when there is none. A client that sends neither is not affected. The setting and these checks apply to the MCP
+endpoint only.
 
 ## Flags and the database
 

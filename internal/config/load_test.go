@@ -235,7 +235,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\n    vertex:\n        dimensions: 768\n        location: \"\"\n        model: gemini-embedding-001\n        project: \"\"\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nremote:\n    key_env: RALPH_API_KEY\n    project: \"\"\n    push_after_task: true\n    repository: \"\"\n    timeout: 30s\n    url: \"\"\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    processor: true\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    driver: sqlite\n    path: \"\"\n    postgres:\n        project: \"\"\n        url_env: RALPH_POSTGRES_URL\n        vector_dimensions:\n            - 768\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\n    vertex:\n        dimensions: 768\n        location: \"\"\n        model: gemini-embedding-001\n        project: \"\"\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nremote:\n    key_env: RALPH_API_KEY\n    project: \"\"\n    push_after_task: true\n    repository: \"\"\n    timeout: 30s\n    url: \"\"\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    processor: true\n    public_hosts: []\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    driver: sqlite\n    path: \"\"\n    postgres:\n        project: \"\"\n        url_env: RALPH_POSTGRES_URL\n        vector_dimensions:\n            - 768\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -904,21 +904,23 @@ func TestServerSettings(t *testing.T) {
 		ShutdownTimeout:   15 * time.Second,
 		MaxBodyBytes:      4194304,
 		Processor:         true,
+		PublicHosts:       []string{},
 	}
-	if l.Config.Server != want {
+	if !reflect.DeepEqual(l.Config.Server, want) {
 		t.Errorf("defaults = %+v, want %+v", l.Config.Server, want)
 	}
 
-	file := "server:\n  listen: \"[::1]:0\"\n  read_header_timeout: 1s\n  read_timeout: 2s\n  write_timeout: 3s\n  idle_timeout: 4s\n  shutdown_timeout: 5s\n  max_body_bytes: 6\n  processor: false\n"
+	file := "server:\n  listen: \"[::1]:0\"\n  read_header_timeout: 1s\n  read_timeout: 2s\n  write_timeout: 3s\n  idle_timeout: 4s\n  shutdown_timeout: 5s\n  max_body_bytes: 6\n  processor: false\n  public_hosts: [ralph.example, \"[2001:db8::1]:8443\"]\n"
 	l, err = load(t, file)
-	want = ServerConfig{Listen: "[::1]:0", ReadHeaderTimeout: time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 4 * time.Second, ShutdownTimeout: 5 * time.Second, MaxBodyBytes: 6}
-	if err != nil || l.Config.Server != want {
+	want = ServerConfig{Listen: "[::1]:0", ReadHeaderTimeout: time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 4 * time.Second, ShutdownTimeout: 5 * time.Second, MaxBodyBytes: 6, PublicHosts: []string{"ralph.example", "[2001:db8::1]:8443"}}
+	if err != nil || !reflect.DeepEqual(l.Config.Server, want) {
 		t.Fatalf("file: %+v, %v", l, err)
 	}
 
-	l, err = load(t, file, "RALPH_SERVER__LISTEN=localhost:65535", "RALPH_SERVER__MAX_BODY_BYTES=7", "RALPH_SERVER__SHUTDOWN_TIMEOUT=1m", "RALPH_SERVER__PROCESSOR=true")
+	l, err = load(t, file, "RALPH_SERVER__LISTEN=localhost:65535", "RALPH_SERVER__MAX_BODY_BYTES=7", "RALPH_SERVER__SHUTDOWN_TIMEOUT=1m", "RALPH_SERVER__PROCESSOR=true", "RALPH_SERVER__PUBLIC_HOSTS=a.example,b.example:443")
 	want.Listen, want.MaxBodyBytes, want.ShutdownTimeout, want.Processor = "localhost:65535", 7, time.Minute, true
-	if err != nil || l.Config.Server != want {
+	want.PublicHosts = []string{"a.example", "b.example:443"}
+	if err != nil || !reflect.DeepEqual(l.Config.Server, want) {
 		t.Fatalf("environment: %+v, %v", l, err)
 	}
 
@@ -951,6 +953,29 @@ func TestServerSettings(t *testing.T) {
 		"negative shutdown timeout":    {"shutdown_timeout", "-1s"},
 		"zero body limit":              {"max_body_bytes", "0"},
 		"negative body limit":          {"max_body_bytes", "-1"},
+		"empty public host":            {"public_hosts", `[""]`},
+		"public URL":                   {"public_hosts", `["https://ralph.example"]`},
+		"public host with a path":      {"public_hosts", `[ralph.example/mcp]`},
+		"public host with a slash":     {"public_hosts", `[ralph.example/]`},
+		"wildcard public host":         {"public_hosts", `["*"]`},
+		"wildcard public subdomain":    {"public_hosts", `["*.example"]`},
+		"wildcard public port":         {"public_hosts", `["ralph.example:*"]`},
+		"public host with no port":     {"public_hosts", `["ralph.example:"]`},
+		"public host with port 0":      {"public_hosts", `["ralph.example:0"]`},
+		"public host with large port":  {"public_hosts", `["ralph.example:65536"]`},
+		"public host with named port":  {"public_hosts", `["ralph.example:https"]`},
+		"public host with two ports":   {"public_hosts", `["ralph.example:1:2"]`},
+		"public host with a user":      {"public_hosts", `["me@ralph.example"]`},
+		"public host with a space":     {"public_hosts", `["ralph example"]`},
+		"public host with empty label": {"public_hosts", `["ralph..example"]`},
+		"public host ending in a dot":  {"public_hosts", `["ralph.example."]`},
+		"public host not in ASCII":     {"public_hosts", `["\u212Aey.example"]`},
+		"unbracketed public IPv6":      {"public_hosts", `["2001:db8::1"]`},
+		"unclosed public IPv6":         {"public_hosts", `["[2001:db8::1"]`},
+		"public IPv6 with a zone":      {"public_hosts", `["[fe80::1%eth0]"]`},
+		"bracketed public name":        {"public_hosts", `["[ralph.example]"]`},
+		"bracketed public IPv4":        {"public_hosts", `["[192.0.2.1]"]`},
+		"one bad public host":          {"public_hosts", `[ralph.example, "http://b.example"]`},
 	} {
 		key := "server." + tc.key
 		if _, err := load(t, "server:\n  "+tc.key+": "+tc.value+"\n"); err == nil || !strings.Contains(err.Error(), key+": ") {

@@ -180,7 +180,7 @@ func (f *mcpFixture) events(project domain.Project) []event.Event {
 // post sends a JSON-RPC body as an MCP client of an older protocol does.
 func (f *mcpFixture) post(slug, key string, body io.Reader, header ...string) *httptest.ResponseRecorder {
 	f.t.Helper()
-	req := httptest.NewRequestWithContext(f.t.Context(), http.MethodPost, "/projects/"+slug+"/mcp", body)
+	req := httptest.NewRequestWithContext(f.t.Context(), http.MethodPost, f.url(slug), body)
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
@@ -343,7 +343,7 @@ func TestMCPAnswersOnlyPost(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodDelete, http.MethodPut, http.MethodPatch, http.MethodOptions} {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
-			req := httptest.NewRequestWithContext(t.Context(), method, "/projects/alpha/mcp", nil)
+			req := httptest.NewRequestWithContext(t.Context(), method, f.url("alpha"), nil)
 			req.Header.Set("Authorization", "Bearer "+key)
 			req.Header.Set("Accept", "application/json, text/event-stream")
 			req.Header.Set("Mcp-Session-Id", "some-session")
