@@ -12,26 +12,30 @@ import (
 )
 
 // MilestoneInput is the input of CreateMilestone. An empty Slug is derived
-// from the title; Position 0 places the milestone last in its initiative.
+// from the title; Position 0 places the milestone last in its initiative; an
+// empty Repository is the primary repository.
 type MilestoneInput struct {
 	InitiativeID             int64
 	Title, Slug, Description string
+	Repository               string
 	Position                 int
 	DependsOn                []int64
 }
 
 // MilestonePatch changes the fields that are set. A nil DependsOn leaves the
-// dependencies; an empty non-nil slice clears them.
+// dependencies; an empty non-nil slice clears them. An empty Repository returns
+// the milestone to the primary repository.
 type MilestonePatch struct {
 	Title, Description *string
+	Repository         *string
 	Position           *int
 	DependsOn          *[]int64
 }
 
 // CreateMilestone creates a milestone and its dependencies in one
 // transaction. It returns ErrArchived when the initiative is archived and an
-// error wrapping domain.ErrInvalid for a blank title, a negative position or
-// invalid dependencies.
+// error wrapping domain.ErrInvalid for a blank title, a negative position, an
+// unknown repository or invalid dependencies.
 func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (MilestoneView, error) {
 	if err := s.refuseInLoop("a milestone"); err != nil {
 		return MilestoneView{}, err
@@ -59,8 +63,13 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 			}
 			pos = next
 		}
+		repo, err := tx.repositoryRef(ctx, in.Repository)
+		if err != nil {
+			return err
+		}
 		m := domain.Milestone{
 			InitiativeID: in.InitiativeID,
+			RepositoryID: repo,
 			Title:        strings.TrimSpace(in.Title),
 			Description:  strings.TrimSpace(in.Description),
 			Position:     pos,
@@ -158,6 +167,9 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 			return nil, err
 		}
 		v := milestoneView(m, tasks, archived[m.InitiativeID], implicit[m.InitiativeID])
+		if v.Repository, err = s.repositoryName(ctx, m.RepositoryID); err != nil {
+			return nil, err
+		}
 		v.DependsOn = formatDependsOn(deps[m.ID])
 		if v.Card, err = cards.view(ctx, domain.KindMilestone, m.ID); err != nil {
 			return nil, err
@@ -170,7 +182,9 @@ func (s *Service) ListMilestones(ctx context.Context, initiativeID int64, opts L
 // UpdateMilestone applies the patch and replaces the dependencies, when set,
 // in one transaction. It returns ErrArchived when the initiative is archived
 // and an error wrapping domain.ErrInvalid for a blank title, a position below
-// 1 or invalid dependencies. A patch that changes nothing records no event.
+// 1, an unknown repository or invalid dependencies. Moving a milestone with git
+// history to another repository is store.ErrConflict. A patch that changes
+// nothing records no event.
 func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatch) (MilestoneView, error) {
 	var view MilestoneView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -196,6 +210,11 @@ func (s *Service) UpdateMilestone(ctx context.Context, id int64, p MilestonePatc
 				return fmt.Errorf("%w: position must be at least 1", domain.ErrInvalid)
 			}
 			m.Position = *p.Position
+		}
+		if p.Repository != nil {
+			if err := tx.setRepository(ctx, &m, *p.Repository, milestoneRef(id)); err != nil {
+				return err
+			}
 		}
 		dependenciesChanged := false
 		if p.DependsOn != nil {
@@ -253,6 +272,9 @@ func (s *Service) milestoneViewOf(ctx context.Context, m domain.Milestone, archi
 		return MilestoneView{}, err
 	}
 	v := milestoneView(m, tasks, archived, implicit)
+	if v.Repository, err = s.repositoryName(ctx, m.RepositoryID); err != nil {
+		return MilestoneView{}, err
+	}
 	v.DependsOn = formatDependsOn(deps[m.ID])
 	return v, nil
 }

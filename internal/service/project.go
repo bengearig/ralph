@@ -213,7 +213,11 @@ func (s *Service) RemoveRepository(ctx context.Context, id int64) error {
 		var users []string
 		for _, m := range milestones {
 			if m.RepositoryID != nil && *m.RepositoryID == id {
-				users = append(users, domain.FormatID(domain.KindMilestone, m.ID))
+				w, err := tx.WorkOf(ctx, m.ID)
+				if err != nil {
+					return err
+				}
+				users = append(users, w.DisplayID)
 			}
 		}
 		if len(users) > 0 {

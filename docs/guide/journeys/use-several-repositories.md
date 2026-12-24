@@ -7,9 +7,9 @@ order: 10
 
 Your recipe app grows a mobile app in a second repository. You would like one plan for both.
 
-**Today ralph runs work in one repository per project.** A project can list other repositories, but ralph has no command
-or tool that plans a milestone into one, and its git commands work only on the project's own work tree. So give each
-repository its own project.
+**Today ralph runs work in one repository per project.** A project can list other repositories, and you can plan a
+milestone or a one-off task into one, but its git commands work only on the project's own work tree. So to have work run
+in both, give each repository its own project.
 
 ## One project per repository
 
@@ -52,35 +52,41 @@ a fragment. An ssh user name without a password, as in `git@github.com:owner/rep
 A milestone that names a repository belongs to it. Every other milestone belongs to whichever repository is primary at
 the time. So making another repository primary moves all those milestones to it.
 
-Milestones made with ralph's commands, its slash commands or its MCP tools name none. The only way one comes to name a
-repository is through the [plan files](../systems/plan-sharing.md): a milestone file's `repository` field, read by
-`ralph plan import` or `ralph plan rebuild`. It is empty for the primary repository, and no command's output shows it.
-That is why clones that share a plan must use the same repository names and the same primary.
+A milestone or one-off task made without naming one has none. Name it by the repository's name when you create it, or
+move a milestone later:
+
+```sh
+ralph milestone create <initiative ID> "Share recipes" --repo mobile
+ralph milestone update <ID> --repo mobile
+ralph milestone update <ID> --repo ""      # back to the primary
+ralph task quick "Fix the icon" --repo mobile
+ralph task convert <ID> --repo mobile
+```
+
+The agent's tools for these take a `repository` field. `milestone show` and `task show` print the repository when it is
+not the primary. Once a milestone has a recorded branch, commit or pull request, its repository cannot change.
+
+[Plan files](../systems/plan-sharing.md) carry it too, in a milestone file's `repository` field, empty for the primary
+repository. That is why clones that share a plan must use the same repository names and the same primary.
 
 ## What works for another repository
 
-For a milestone that names a repository other than the primary one:
+For a milestone or one-off task in a repository other than the primary one:
 
 | What | Works? |
 |---|---|
 | Planning, task statuses, documents, search, `ralph status` | Yes. |
-| `ralph milestone reconcile`, `ralph milestone merge`, `ralph pr create` | No. ralph refuses it. |
-| `ralph loop --initiative` with `--merge` | No. |
-| `ralph sync` | It does not record the milestone as merged. |
-| A milestone that depends on it, once it is finished | Its loop is refused, unless you pass `--force`. |
-| `ralph loop --milestone`, or `--initiative` without `--merge` | **Do not run it.** See below. |
+| `ralph loop`, `ralph milestone reconcile`, `ralph milestone merge`, `ralph pr create` | No. ralph refuses it. |
+| `ralph loop --initiative` | It stops at the milestone, unless the milestone is recorded as merged. |
+| `ralph loop --initiative` with `--merge`, before the initiative has a branch | No. ralph will not create the branch. |
+| `ralph sync` | It skips the milestone. |
+| A milestone that depends on it, once it is finished | Its loop is refused until the merge is recorded, unless you pass `--force`. |
 
 The refusal reads:
 
 ```text
-<milestone ID> belongs to repository "<name>", which is not the project's primary repository; git commands work on the project's own work tree only
+<ID> belongs to repository "<name>", which is not the project's primary repository; git commands work on the project's own work tree only
 ```
 
-The first loop run of such a milestone is not refused, and neither is its dry run. It creates the branch in **this**
-repository, from a branch named like the other repository's base branch, and runs the sessions and commits here. Every
-later run then refuses.
-
-If that happened, or a plan file named a repository by mistake, set `repository: ""` in the milestone's file under
-`.ralph/plan/milestones/` and run `ralph plan import`. The milestone then belongs to the primary repository and the git
-commands work on it again. If the commits do not belong in this repository,
-[throw the work away](review-agent-work.md#throw-a-tasks-work-away) and reopen the tasks.
+A refusal changes nothing in git or the plan. If a milestone names a repository by mistake, run
+`ralph milestone update <ID> --repo ""`.

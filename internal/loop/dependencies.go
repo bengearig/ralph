@@ -125,6 +125,9 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 		f.Fix = fmt.Sprintf("%s loop --milestone %s", names.Binary, dm.ID)
 	default:
 		in, err := input(ctx)
+		if other, ok := errors.AsType[*drift.OtherRepositoryError](err); ok {
+			return classifyElsewhere(f, dm, other.Repository), nil
+		}
 		if err != nil {
 			return f, err
 		}
@@ -176,6 +179,19 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 		}
 	}
 	return f, nil
+}
+
+// classifyElsewhere judges a DONE dependency of another repository, which git
+// here cannot check, by its merge record.
+func classifyElsewhere(f DependencyFinding, dm service.MilestoneView, repository string) DependencyFinding {
+	if dm.MergedAt != "" {
+		f.Satisfied, f.State = true, DependencySatisfied
+		return f
+	}
+	f.State = DependencyUnknown
+	f.Reason = fmt.Sprintf("is in repository %q, which this work tree cannot check", repository)
+	f.Fix = "once it is merged there, use --force"
+	return f
 }
 
 // mergedIntoInitiativeBranch reports whether the milestone is merged into its

@@ -49,6 +49,7 @@ warning.
 
 Unless --dry-run is set, sync also records every finished milestone it finds
 merged into the local base branch, so the plan knows the milestone merged.
+Milestones of repositories other than the primary one are skipped.
 
 Syncing is a person's action, so there is no MCP tool for it.
 

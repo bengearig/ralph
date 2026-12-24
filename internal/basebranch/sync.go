@@ -101,6 +101,11 @@ func gitMessage(err error) string {
 	return err.Error()
 }
 
+func otherRepository(err error) bool {
+	_, ok := errors.AsType[*drift.OtherRepositoryError](err)
+	return ok
+}
+
 // primaryBase is the base branch of the project's primary repository.
 func primaryBase(ctx context.Context, svc *service.Service) (string, error) {
 	proj, err := svc.GetProject(ctx)
@@ -300,8 +305,9 @@ func (r *SyncResult) retireBranch(ctx context.Context, svc *service.Service, cfg
 
 // NewlyMerged lists the DONE milestones, in initiatives that are not archived,
 // merged into the commit to but not into the commit from, in ascending
-// milestone ID order. A one-off is listed by its task ID. A milestone whose
-// check fails is skipped with a warning.
+// milestone ID order. A one-off is listed by its task ID. A milestone of
+// another repository is skipped, and one whose check fails is skipped with a
+// warning.
 func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, from, to string) ([]MergedMilestone, []string, error) {
 	svc = svc.WithImplicit()
 	out, warnings := []MergedMilestone{}, []string{}
@@ -345,7 +351,7 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 				}
 			}
 		}
-		if err != nil {
+		if err != nil && !otherRepository(err) {
 			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", display, err))
 		}
 	}
@@ -354,8 +360,9 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 
 // RecordMerges records, in ascending ID order, the DONE milestones of
 // initiatives that are not archived and not yet recorded as merged, that are
-// merged into baseRef, and returns their IDs. A milestone whose check or
-// recording fails is skipped with a warning. It writes nothing to git.
+// merged into baseRef, and returns their IDs. A milestone of another
+// repository is skipped, and one whose check or recording fails is skipped with
+// a warning. It writes nothing to git.
 func RecordMerges(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
 	return recordMerges(ctx, svc, svc.WithImplicit().RecordMilestoneMerged, cfg, projectDir, baseRef, now)
 }
@@ -398,6 +405,9 @@ func recordMerges(ctx context.Context, svc *service.Service, record recordFunc, 
 					continue
 				}
 			}
+		}
+		if otherRepository(err) {
+			continue
 		}
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", display, err))

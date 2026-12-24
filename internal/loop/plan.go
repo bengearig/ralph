@@ -16,7 +16,6 @@ import (
 	"github.com/bengearig/ralph/internal/harness"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // ErrNothingToLoop means the milestone has no IN_PROGRESS or TODO tasks.
@@ -82,6 +81,10 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	repo, err := drift.CheckRepository(ctx, p.Service, milestoneID, drift.PrimaryRepository)
+	if err != nil {
+		return Plan{}, err
+	}
 	var warnings []string
 	if !p.Force && p.Dependencies != nil {
 		unmet, err := p.Dependencies(ctx, milestoneID)
@@ -127,10 +130,6 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	}
 	st := p.Service.Store()
 	dm, err := st.GetMilestone(ctx, mID)
-	if err != nil {
-		return Plan{}, err
-	}
-	repo, err := store.MilestoneRepository(ctx, st, dm)
 	if err != nil {
 		return Plan{}, err
 	}

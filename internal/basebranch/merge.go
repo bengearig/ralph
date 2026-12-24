@@ -73,6 +73,9 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, err
 	}
 	res.Milestone, res.OneOff = work.DisplayID, work.OneOff
+	if _, err := drift.CheckRepository(ctx, svc, milestoneID, drift.PrimaryRepository); err != nil {
+		return res, err
+	}
 	if m.Status != domain.MilestoneDone {
 		kind := "milestone"
 		if work.OneOff {

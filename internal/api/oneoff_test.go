@@ -217,7 +217,7 @@ func TestOneOffValidation(t *testing.T) {
 	for _, w := range []*httptest.ResponseRecorder{
 		f.do(http.MethodPost, oneOffsPath+"?dry_run=true", `{"title":"x"}`),
 		f.do(http.MethodPost, oneOffsPath, `{"title":"x"}`, ifMatchHeader, "*"),
-		f.do(http.MethodPost, convertPath(id), `{}`),
+		f.do(http.MethodPost, convertPath(id), `{"title":"x"}`),
 		f.do(http.MethodPost, convertPath(id)+"?dry_run=true", ""),
 		f.do(http.MethodPost, convertPath(id), "", ifMatchHeader, "*"),
 		f.do(http.MethodPost, convertPath(planned), ""),

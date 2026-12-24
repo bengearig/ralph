@@ -130,7 +130,7 @@ func (s *Service) recordOneOffTaskIn(ctx context.Context, typ event.Type, f stor
 	}
 	t := tasks[0]
 	view := taskView(t, nil, false, true)
-	if view.Source, err = s.oneOffSource(ctx, t, true); err != nil {
+	if err := s.fillOneOff(ctx, &view, t); err != nil {
 		return err
 	}
 	return s.record(ctx, typ, domain.KindTask, t.ID, view, event.Change{})

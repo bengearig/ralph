@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/executor"
 	"github.com/bengearig/ralph/internal/git"
@@ -19,7 +20,6 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/stalebase"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // newLoopHarness builds the loop's harness; tests replace it.
@@ -53,6 +53,10 @@ suggestions field. Nothing is created from them.
 The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
+
+The loop works only on milestones and one-off tasks of the project's primary
+repository and refuses one of another repository. --initiative stops at such a
+milestone (exit code 3) unless it is recorded as merged.
 
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that
@@ -284,8 +288,8 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 	return err
 }
 
-// guardInitiativeBase applies the stale base guard to the repository of the
-// initiative's first milestone that is not cancelled.
+// guardInitiativeBase applies the stale base guard to the base branch of the
+// initiative's first milestone that is not cancelled and is in this repository.
 func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOptions) ([]string, error) {
 	ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{})
 	if err != nil {
@@ -299,7 +303,11 @@ func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOption
 		if err != nil {
 			return nil, err
 		}
-		return a.guardBase(ctx, mID, opts)
+		warnings, err := a.guardBase(ctx, mID, opts)
+		if _, other := errors.AsType[*drift.OtherRepositoryError](err); other {
+			continue
+		}
+		return warnings, err
 	}
 	return nil, nil
 }
@@ -405,12 +413,7 @@ func (a *app) guardBase(ctx context.Context, id int64, opts loopOptions) ([]stri
 		}
 		return nil, err
 	}
-	st := a.svc.Store()
-	m, err := st.GetMilestone(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	rec, err := store.MilestoneRepository(ctx, st, m)
+	rec, err := drift.CheckRepository(ctx, a.svc, id, drift.PrimaryRepository)
 	if err != nil {
 		return nil, err
 	}

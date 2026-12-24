@@ -324,7 +324,7 @@ func TestNotifyOneOffAfterConversionRewritesComment(t *testing.T) {
 	w.notify(t, w.last(t, event.TaskCreated))
 	before := w.oneOffComment(t, o)
 
-	if _, err := w.svc.ConvertOneOff(t.Context(), o.task); err != nil {
+	if _, err := w.svc.ConvertOneOff(t.Context(), o.task, service.ConvertInput{}); err != nil {
 		t.Fatal(err)
 	}
 	w.notify(t, w.last(t, event.InitiativeCreated))

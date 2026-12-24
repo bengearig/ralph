@@ -151,7 +151,7 @@ func (s *Service) CreateOneOffFromIssue(ctx context.Context, issue issuetracker.
 		SnapshotHash: issuetracker.Hash(text),
 		Revision:     issue.Revision,
 		CheckedAt:    time.Now().UTC(),
-	})
+	}, "")
 }
 
 // Drift check states.
@@ -385,7 +385,7 @@ func (s *Service) replaceOneOffDescription(ctx context.Context, hidden domain.In
 		return err
 	}
 	view := taskView(t, nil, false, true)
-	if view.Source, err = s.oneOffSource(ctx, t, true); err != nil {
+	if err := s.fillOneOff(ctx, &view, t); err != nil {
 		return err
 	}
 	return s.record(ctx, event.TaskUpdated, domain.KindTask, t.ID, view, event.Change{})
@@ -464,27 +464,6 @@ func (s *Service) IssueFullyMerged(ctx context.Context, ref issuetracker.Ref) (b
 		live++
 	}
 	return live > 0, nil
-}
-
-// oneOffSource returns the source link of a one-off task, kept on its hidden
-// initiative, or nil for a task that is not a one-off or has no link.
-func (s *Service) oneOffSource(ctx context.Context, t domain.Task, oneOff bool) (*SourceView, error) {
-	if !oneOff {
-		return nil, nil
-	}
-	m, err := s.store.GetMilestone(ctx, t.MilestoneID)
-	if err != nil {
-		return nil, err
-	}
-	src, err := s.store.GetInitiativeSource(ctx, m.InitiativeID)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	v := sourceView(src)
-	return &v, nil
 }
 
 // SourceTarget is the link owner a source command operates on: the initiative

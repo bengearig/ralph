@@ -333,7 +333,7 @@ func byID(t *testing.T, s *Service, target tenant) map[string]func() error {
 		"SetTaskStatus":       func() error { return errOf(s.SetTaskStatus(ctx, task, domain.StatusCancelled, "x")) },
 		"AddTaskNote":         func() error { return errOf(s.AddTaskNote(ctx, task, domain.NoteGeneral, "x")) },
 		"DeleteTask":          func() error { return errOf(s.DeleteTask(ctx, task, true)) },
-		"ConvertOneOff":       func() error { return errOf(s.ConvertOneOff(ctx, target.oneOff)) },
+		"ConvertOneOff":       func() error { return errOf(s.ConvertOneOff(ctx, target.oneOff, ConvertInput{})) },
 		"RecordTaskCommit":    func() error { return s.RecordTaskCommit(ctx, task, "") },
 		"ReopenTask":          func() error { return errOf(s.ReopenTask(ctx, task, "x")) },
 		"ResolveWork task":    func() error { return errOf(s.ResolveWork(ctx, tid)) },

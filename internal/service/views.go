@@ -47,6 +47,7 @@ type InitiativeView struct {
 type MilestoneView struct {
 	ID           string           `json:"id"`
 	InitiativeID string           `json:"initiative_id"`
+	Repository   string           `json:"repository,omitempty"`
 	Slug         string           `json:"slug"`
 	Title        string           `json:"title"`
 	Description  string           `json:"description"`
@@ -82,6 +83,7 @@ type TaskView struct {
 	ID                 string      `json:"id"`
 	MilestoneID        string      `json:"milestone_id,omitempty"`
 	OneOff             bool        `json:"one_off,omitempty"`
+	Repository         string      `json:"repository,omitempty"`
 	Title              string      `json:"title"`
 	Description        string      `json:"description"`
 	AcceptanceCriteria string      `json:"acceptance_criteria"`
@@ -177,7 +179,8 @@ func initiativeView(i domain.Initiative) InitiativeView {
 	}
 }
 
-// milestoneView leaves DependsOn for the caller, which holds the dependencies.
+// milestoneView leaves DependsOn and Repository for the caller, which holds
+// the dependencies and repositories.
 func milestoneView(m domain.Milestone, tasks []domain.Task, archived, implicit bool) MilestoneView {
 	counts := map[string]int{}
 	for _, t := range tasks {

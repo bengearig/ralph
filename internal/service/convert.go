@@ -16,11 +16,18 @@ type ConvertedOneOff struct {
 	Milestone  MilestoneView  `json:"milestone"`
 }
 
+// ConvertInput is the optional input of ConvertOneOff. A nil Repository keeps
+// the one-off's; an empty one returns it to the primary repository.
+type ConvertInput struct {
+	Repository *string
+}
+
 // ConvertOneOff clears the implicit marker of a one-off's initiative, making
 // it and its milestone ordinary. It returns store.ErrNotFound for an unknown
 // task, an error wrapping domain.ErrInvalid when the task is not a one-off,
-// and ErrArchived when its initiative is archived. Nothing else changes.
-func (s *Service) ConvertOneOff(ctx context.Context, taskID int64) (ConvertedOneOff, error) {
+// and ErrArchived when its initiative is archived. A Repository is applied as
+// UpdateMilestone applies one; nothing else changes.
+func (s *Service) ConvertOneOff(ctx context.Context, taskID int64, in ConvertInput) (ConvertedOneOff, error) {
 	if err := s.refuseInLoop("an initiative from a one-off task"); err != nil {
 		return ConvertedOneOff{}, err
 	}
@@ -40,6 +47,17 @@ func (s *Service) ConvertOneOff(ctx context.Context, taskID int64) (ConvertedOne
 		if tx.loopGuard != nil {
 			if err := tx.loopGuard(ctx, "convert", what, []int64{m.ID}); err != nil {
 				return err
+			}
+		}
+		if in.Repository != nil {
+			before := m
+			if err := tx.setRepository(ctx, &m, *in.Repository, what); err != nil {
+				return err
+			}
+			if m != before {
+				if err := tx.store.UpdateMilestone(ctx, &m); err != nil {
+					return err
+				}
 			}
 		}
 		if err := tx.store.ClearInitiativeImplicit(ctx, i.ID); err != nil {

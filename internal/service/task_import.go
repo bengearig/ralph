@@ -92,7 +92,7 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 			return err
 		}
 		view = taskView(t, []domain.TaskNote{n}, false, mi.Implicit)
-		if view.Source, err = tx.oneOffSource(ctx, t, mi.Implicit); err != nil {
+		if err := tx.fillOneOff(ctx, &view, t); err != nil {
 			return err
 		}
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {

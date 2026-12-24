@@ -85,6 +85,9 @@ func (s *Service) Status(ctx context.Context, initiativeID int64, opts ListOptio
 		}
 		mt := tasksOf[m.ID]
 		v := milestoneView(m, mt, archived[m.InitiativeID], implicit[m.InitiativeID])
+		if v.Repository, err = s.repositoryName(ctx, m.RepositoryID); err != nil {
+			return StatusView{}, err
+		}
 		v.DependsOn = formatDependsOn(deps[m.ID])
 		st := &view.Initiatives[pos]
 		st.Milestones = append(st.Milestones, v)
@@ -129,7 +132,7 @@ func (s *Service) oneOffTasks(ctx context.Context, excludeArchived bool) ([]Task
 	views := make([]TaskView, 0, len(tasks))
 	for _, t := range tasks {
 		v := taskView(t, nil, archived[t.MilestoneID], true)
-		if v.Source, err = s.oneOffSource(ctx, t, true); err != nil {
+		if err := s.fillOneOff(ctx, &v, t); err != nil {
 			return nil, err
 		}
 		views = append(views, v)

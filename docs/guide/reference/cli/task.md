@@ -38,6 +38,10 @@ ralph task convert <id> [flags]
 
 Turn a one-off task into an initiative. The one-off's hidden initiative and milestone become real and keep their titles and slugs, which copy the task's, so rename them afterwards with "initiative update" and "milestone update". The task, its notes, status and git record are unchanged. Conversion is one way, and is refused for a task that is not a one-off or while a loop is running on it.
 
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--repo` |  | string |  | repository the milestone belongs to, by name ("" means the primary; default: the task's) |
+
 ## ralph task create
 
 Add a task to a milestone
@@ -132,6 +136,7 @@ Create a one-off task, for work that does not need an initiative, such as a quic
 |---|---|---|---|---|
 | `--criteria` |  | string |  | acceptance criteria: how to tell it is done |
 | `--description` |  | string |  | what to do and how |
+| `--repo` |  | string |  | repository the task belongs to, by name (default: the primary) |
 
 ## ralph task show
 

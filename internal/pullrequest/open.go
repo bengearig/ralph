@@ -15,7 +15,6 @@ import (
 	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/stalebase"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // Outcomes of a real Open.
@@ -79,6 +78,10 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		return Result{}, err
 	}
 	m, err := svc.GetMilestone(ctx, milestoneID)
+	if err != nil {
+		return Result{}, err
+	}
+	repo, err := drift.CheckRepository(ctx, svc, milestoneID, drift.PrimaryRepository)
 	if err != nil {
 		return Result{}, err
 	}
@@ -205,14 +208,6 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		}
 	}
 
-	mrec, err := svc.Store().GetMilestone(ctx, milestoneID)
-	if err != nil {
-		return res, err
-	}
-	repo, err := store.MilestoneRepository(ctx, svc.Store(), mrec)
-	if err != nil {
-		return res, err
-	}
 	newProvider := d.Provider
 	if newProvider == nil {
 		newProvider = pr.Open

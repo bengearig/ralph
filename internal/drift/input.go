@@ -10,7 +10,6 @@ import (
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/gitnaming"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // EffectiveBase is the initiative's branch when it records one, else the
@@ -34,21 +33,17 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 	if err != nil {
 		return Input{}, err
 	}
+	repo, err := CheckRepository(ctx, svc, milestoneID, PrimaryRepository)
+	if err != nil {
+		return Input{}, err
+	}
+	if strings.TrimSpace(repo.BaseBranch) == "" {
+		return Input{}, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repo.Name)
+	}
 	st := svc.Store()
 	m, err := st.GetMilestone(ctx, milestoneID)
 	if err != nil {
 		return Input{}, err
-	}
-	repo, err := store.MilestoneRepository(ctx, st, m)
-	if err != nil {
-		return Input{}, err
-	}
-	if !repo.Primary {
-		return Input{}, fmt.Errorf("%w: %s belongs to repository %q, which is not the project's primary repository; git commands work on the project's own work tree only",
-			domain.ErrInvalid, w.DisplayID, repo.Name)
-	}
-	if strings.TrimSpace(repo.BaseBranch) == "" {
-		return Input{}, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repo.Name)
 	}
 	initiative, err := st.GetInitiative(ctx, m.InitiativeID)
 	if err != nil {

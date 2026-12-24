@@ -125,7 +125,9 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"CreateOneOff": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.CreateOneOff(ctx, OneOffInput{Title: "New"}))
 	},
-	"ConvertOneOff": func(ctx context.Context, w planWorld) error { return ignore(w.svc.ConvertOneOff(ctx, w.oneOff)) },
+	"ConvertOneOff": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ConvertOneOff(ctx, w.oneOff, ConvertInput{}))
+	},
 	"UpdateTask": func(ctx context.Context, w planWorld) error {
 		title := "Renamed"
 		return ignore(w.svc.UpdateTask(ctx, w.task, TaskPatch{Title: &title}))

@@ -784,8 +784,9 @@ func checkAccepted(
 	if schema == nil {
 		return
 	}
-	if !op.RequestBody.Value.Required {
-		t.Error("the request body is not marked required")
+	// Convert took no body at first, so within v1 it may still be left out.
+	if optional := op.OperationID == "convertOneOffTask"; op.RequestBody.Value.Required == optional {
+		t.Errorf("the request body is marked required: %t, want %t", op.RequestBody.Value.Required, !optional)
 	}
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		_, described := schema.Properties[name]

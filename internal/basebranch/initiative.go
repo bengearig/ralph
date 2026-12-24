@@ -231,6 +231,10 @@ func (r *DropResult) findUnmerged(ctx context.Context, svc *service.Service, cfg
 		if err == nil && onBranch {
 			onBase, err = mergedInto(ctx, svc, cfg, projectDir, id, "")
 		}
+		// Another repository's milestone is not on this branch.
+		if otherRepository(err) {
+			continue
+		}
 		if err != nil {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("could not check %s: %v", m.ID, err))
 			continue

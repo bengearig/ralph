@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/bengearig/ralph/internal/config"
@@ -64,6 +65,24 @@ func Overview(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 		id, err := domain.ParseID(domain.KindMilestone, m.ID)
 		if err != nil {
 			return nil, err
+		}
+		var other *drift.OtherRepositoryError
+		if m.Status != domain.MilestoneCancelled {
+			_, err := drift.CheckRepository(ctx, svc, id, drift.PrimaryRepository)
+			if err != nil && !errors.As(err, &other) {
+				return nil, err
+			}
+		}
+		if other != nil {
+			e.Disposition = DispositionMerged
+			// Git here cannot judge it, so only the record can say it is merged.
+			if m.MergedAt == "" {
+				e.Disposition = DispositionWaiting
+				e.Reason = fmt.Sprintf("belongs to repository %q, not the primary repository", other.Repository)
+				e.Fix = fmt.Sprintf("if it belongs here, run %s milestone update %s --repo \"\"", names.Binary, m.ID)
+			}
+			entries = append(entries, e)
+			continue
 		}
 		switch m.Status {
 		case domain.MilestoneCancelled:

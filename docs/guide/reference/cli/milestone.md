@@ -38,6 +38,7 @@ ralph milestone create <initiative> <title> [flags]
 | `--depends-on` |  | stringSlice | `[]` | milestones this one depends on, e.g. M-15,M-16 (repeatable) |
 | `--description` |  | string |  | what this milestone delivers |
 | `--position` |  | int | `0` | order within the initiative (default: last) |
+| `--repo` |  | string |  | repository the milestone belongs to, by name (default: the primary) |
 | `--slug` |  | string |  | slug (default: derived from title) |
 
 ## ralph milestone delete
@@ -205,4 +206,5 @@ ralph milestone update <id> [flags]
 | `--description` |  | string |  | new description |
 | `--no-depends-on` |  | bool | `false` | remove all dependencies |
 | `--position` |  | int | `0` | new position |
+| `--repo` |  | string |  | repository the milestone belongs to, by name ("" returns it to the primary) |
 | `--title` |  | string |  | new title |

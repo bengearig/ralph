@@ -28,10 +28,11 @@ info:
     Creating or changing what is under an archived initiative or document is `archived` too.
 
     **Requests.** A route with a request body requires `Content-Type: application/json`; a body whose
-    fields are all optional is still sent, as `{}`. An unknown field, an unknown query parameter, a
-    body on a route that takes none and data after the JSON value are `invalid`. Booleans are `true`
-    or `false`. A list-valued parameter is repeated. Bodies larger than the server's limit are
-    `too_large`. The health check ignores query parameters and a body.
+    fields are all optional is still sent, as `{}`, unless the operation marks the body as not required.
+    An unknown field, an unknown query parameter, a body on a route that takes none and data after the
+    JSON value are `invalid`. Booleans are `true` or `false`. A list-valued parameter is repeated.
+    Bodies larger than the server's limit are `too_large`. The health check ignores query parameters and
+    a body.
 
     **IDs and times.** IDs are accepted in display form in any case (`T-12`, `t-12`) or as a bare
     number, and returned in display form. Events and card jobs use plain integers. Webhooks and
@@ -749,7 +750,15 @@ paths:
       tags: [one-off tasks]
       operationId: convertOneOffTask
       summary: Turn a one-off task into an ordinary initiative
-      description: "Access: write."
+      description: |-
+        Access: write.
+
+        The body may be left out.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConvertOneOffTask"}
       responses:
         "200":
           description: The task with the initiative and milestone that now hold it.
@@ -761,6 +770,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
@@ -2727,6 +2737,7 @@ components:
       properties:
         id: {type: string}
         initiative_id: {type: string}
+        repository: {type: string, description: "Left out for the primary repository."}
         slug: {type: string}
         title: {type: string}
         description: {type: string}
@@ -2755,6 +2766,9 @@ components:
         id: {type: string}
         milestone_id: {type: string, description: "Left out for a one-off task."}
         one_off: {type: boolean}
+        repository:
+          type: string
+          description: "The repository of a one-off task; left out for the primary repository and for other tasks."
         title: {type: string}
         description: {type: string}
         acceptance_criteria: {type: string}
@@ -3243,6 +3257,7 @@ components:
         depends_on:
           type: array
           items: {$ref: "#/components/schemas/IDInput"}
+        repository: {type: string, description: "Name of a bound repository; absent or empty for the primary."}
     UpdateMilestone:
       type: object
       additionalProperties: false
@@ -3255,6 +3270,12 @@ components:
           nullable: true
           description: Replaces the whole set; an empty list clears it.
           items: {$ref: "#/components/schemas/IDInput"}
+        repository:
+          type: string
+          nullable: true
+          description: |-
+            Name of a bound repository; empty returns the milestone to the primary. Another repository is
+            `conflict` once the milestone has a recorded branch, commit or pull request.
     CreateTask:
       type: object
       additionalProperties: false
@@ -3296,6 +3317,17 @@ components:
         title: {type: string, minLength: 1}
         description: {type: string}
         acceptance_criteria: {type: string}
+        repository: {type: string, description: "Name of a bound repository; absent or empty for the primary."}
+    ConvertOneOffTask:
+      type: object
+      additionalProperties: false
+      properties:
+        repository:
+          type: string
+          nullable: true
+          description: |-
+            Name of a bound repository; empty for the primary, absent to keep the task's. Another repository
+            is `conflict` once the task has a recorded branch, commit or pull request.
     CreateDocument:
       type: object
       additionalProperties: false

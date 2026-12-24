@@ -34,6 +34,10 @@ The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
 
+The loop works only on milestones and one-off tasks of the project's primary
+repository and refuses one of another repository. --initiative stops at such a
+milestone (exit code 3) unless it is recorded as merged.
+
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that
 branch to the base branch, and refuses (exit code 3) when the two have

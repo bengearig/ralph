@@ -110,7 +110,7 @@ func refusedInAnyLoop() []createCall {
 			return err
 		}},
 		{"ConvertOneOff", func(t *testing.T, w loopWorld, s *Service) error {
-			_, err := s.ConvertOneOff(t.Context(), w.oneOffTask)
+			_, err := s.ConvertOneOff(t.Context(), w.oneOffTask, ConvertInput{})
 			return err
 		}},
 		{"CheckReceive initiative", func(_ *testing.T, _ loopWorld, s *Service) error { return s.CheckReceive(false) }},

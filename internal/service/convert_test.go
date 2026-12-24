@@ -31,7 +31,7 @@ func TestConvertOneOff(t *testing.T) {
 	is, ms := implicitRows(t, st, p.ID)
 	before, bm := is[0], ms[0]
 
-	got, err := svc.ConvertOneOff(ctx, id)
+	got, err := svc.ConvertOneOff(ctx, id, ConvertInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestConvertOneOffRecordsEvents(t *testing.T) {
 	_, id := newOneOff(t, svc, "Events")
 	base := len(eventsOf(t, st, p.ID))
 
-	if _, err := svc.ConvertOneOff(t.Context(), id); err != nil {
+	if _, err := svc.ConvertOneOff(t.Context(), id, ConvertInput{}); err != nil {
 		t.Fatal(err)
 	}
 	es := eventsAfter(t, st, p.ID, base)
@@ -110,7 +110,7 @@ func TestConvertOneOffIndexesParents(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.drain(t)
-	if _, err := env.svc.ConvertOneOff(ctx, taskIDOf(t, v)); err != nil {
+	if _, err := env.svc.ConvertOneOff(ctx, taskIDOf(t, v), ConvertInput{}); err != nil {
 		t.Fatal(err)
 	}
 	env.drain(t)
@@ -130,7 +130,7 @@ func TestConvertOneOffAddsNote(t *testing.T) {
 	_, id := newOneOff(t, svc, "Noted")
 	is, ms := implicitRows(t, st, p.ID)
 
-	got, err := svc.ConvertOneOff(t.Context(), id)
+	got, err := svc.ConvertOneOff(t.Context(), id, ConvertInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestConvertOneOffKeepsStateAndGit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := svc.ConvertOneOff(ctx, id)
+	got, err := svc.ConvertOneOff(ctx, id, ConvertInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,13 +200,13 @@ func TestConvertOneOffNotAOneOff(t *testing.T) {
 	_, ms := taskMilestone(t, svc)
 	normal := readyTask(t, svc, ms, "Normal")
 	_, once := newOneOff(t, svc, "Twice")
-	if _, err := svc.ConvertOneOff(ctx, once); err != nil {
+	if _, err := svc.ConvertOneOff(ctx, once, ConvertInput{}); err != nil {
 		t.Fatal(err)
 	}
 	base := len(eventsOf(t, st, p.ID))
 
 	for name, id := range map[string]int64{"normal": normal, "converted": once} {
-		if _, err := svc.ConvertOneOff(ctx, id); !errors.Is(err, domain.ErrInvalid) {
+		if _, err := svc.ConvertOneOff(ctx, id, ConvertInput{}); !errors.Is(err, domain.ErrInvalid) {
 			t.Errorf("%s: error = %v, want ErrInvalid", name, err)
 		}
 	}
@@ -216,7 +216,7 @@ func TestConvertOneOffNotAOneOff(t *testing.T) {
 func TestConvertOneOffUnknownTask(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := projectService(t)
-	if _, err := svc.ConvertOneOff(t.Context(), 987654); !errors.Is(err, store.ErrNotFound) {
+	if _, err := svc.ConvertOneOff(t.Context(), 987654, ConvertInput{}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
 	}
 }
@@ -232,7 +232,7 @@ func TestConvertOneOffArchivedRefused(t *testing.T) {
 	}
 	base := len(eventsOf(t, st, p.ID))
 
-	if _, err := svc.ConvertOneOff(ctx, id); !errors.Is(err, ErrArchived) {
+	if _, err := svc.ConvertOneOff(ctx, id, ConvertInput{}); !errors.Is(err, ErrArchived) {
 		t.Fatalf("error = %v, want ErrArchived", err)
 	}
 	if is, _ := implicitRows(t, st, p.ID); len(is) != 1 {
@@ -260,7 +260,7 @@ func TestConvertOneOffRefusedWhileLoopRunning(t *testing.T) {
 	_, id := newOneOff(t, svc, "Busy")
 	base := len(eventsOf(t, st, implicit.Project.ID))
 
-	if _, err := svc.ConvertOneOff(t.Context(), id); !errors.Is(err, refuse) {
+	if _, err := svc.ConvertOneOff(t.Context(), id, ConvertInput{}); !errors.Is(err, refuse) {
 		t.Fatalf("error = %v, want the guard's error", err)
 	}
 	if action != "convert" {
@@ -302,7 +302,7 @@ func TestConvertOneOffIsAtomic(t *testing.T) {
 	events := len(eventsOf(t, base, pid))
 	notes := len(env.mustTask(t, id).Notes)
 
-	if _, err := env.svc.ConvertOneOff(ctx, id); !errors.Is(err, errInjected) {
+	if _, err := env.svc.ConvertOneOff(ctx, id, ConvertInput{}); !errors.Is(err, errInjected) {
 		t.Fatalf("error = %v, want the injected failure", err)
 	}
 	if is, _ := implicitRows(t, base, pid); len(is) != 1 {

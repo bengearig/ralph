@@ -53,6 +53,7 @@ func (s *server) createMilestone(w http.ResponseWriter, r *http.Request, svc *se
 		Description  string   `json:"description"`
 		Position     int      `json:"position"`
 		DependsOn    []bodyID `json:"depends_on"`
+		Repository   string   `json:"repository"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -65,7 +66,9 @@ func (s *server) createMilestone(w http.ResponseWriter, r *http.Request, svc *se
 		s.fail(w, r, errRequired("title"))
 		return
 	}
-	in := service.MilestoneInput{Title: body.Title, Description: body.Description, Position: body.Position}
+	in := service.MilestoneInput{
+		Title: body.Title, Description: body.Description, Position: body.Position, Repository: body.Repository,
+	}
 	if body.Slug != nil {
 		if in.Slug = *body.Slug; in.Slug == "" {
 			s.fail(w, r, fmt.Errorf("%w: slug must not be empty", domain.ErrInvalid))
@@ -93,11 +96,14 @@ func (s *server) updateMilestone(w http.ResponseWriter, r *http.Request, svc *se
 		Description *string   `json:"description"`
 		Position    *int      `json:"position"`
 		DependsOn   *[]bodyID `json:"depends_on"`
+		Repository  *string   `json:"repository"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	patch := service.MilestonePatch{Title: body.Title, Description: body.Description, Position: body.Position}
+	patch := service.MilestonePatch{
+		Title: body.Title, Description: body.Description, Position: body.Position, Repository: body.Repository,
+	}
 	if body.DependsOn != nil {
 		ids, err := parseBodyIDs(domain.KindMilestone, *body.DependsOn)
 		if err != nil {
