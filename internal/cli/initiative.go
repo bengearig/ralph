@@ -350,9 +350,8 @@ func (b *builder) initiativeDeleteCommand() *cobra.Command {
 func (b *builder) initiativeDropBranchCommand() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "drop-branch <id>",
-		Short:       "Forget an initiative's branch, keeping the git branch",
+		Use:   "drop-branch <id>",
+		Short: "Forget an initiative's branch, keeping the git branch",
 		Long: fmt.Sprintf(`Clears the record of an initiative's branch, so its milestones work from the
 repository's base branch again. The git branch is kept.
 
@@ -368,6 +367,9 @@ leaves nothing a squash or rebase merge could show. When the branch holds such
 milestones and the base branch has the work of the others, they are recorded as
 merged before the branch is dropped, with --force too. A failure to do so keeps
 the branch, or with --force is only a warning.
+
+Initiative branches are kept in the primary repository only, so a connected clone
+of another one refuses (exit code 3).
 
 The milestones left unmerged are listed. Their branches build on one another, so
 a pull request for one of them includes earlier commits.

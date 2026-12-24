@@ -32,9 +32,8 @@ func (b *builder) prCreateCommand() *cobra.Command {
 	var milestone, task, initiative string
 	var dryRun, force bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "create (--milestone M-n | --task T-n | --initiative I-n)",
-		Short:       "Open the pull request for a milestone's, one-off task's or initiative's branch",
+		Use:   "create (--milestone M-n | --task T-n | --initiative I-n)",
+		Short: "Open the pull request for a milestone's, one-off task's or initiative's branch",
 		Long: fmt.Sprintf(`Pushes the milestone's branch to git.remote (never forced), opens the pull
 request for it, and records it on the milestone.
 
@@ -52,6 +51,13 @@ would be sent, plus the recorded pull request when there is one.
 A connected clone opens pull requests only for milestones and one-off tasks of
 its own repository (remote.repository), from that repository's base branch and
 on its remote URL, and refuses others, naming the repository they need.
+
+Before judging the branch, a connected clone fetches it from git.remote,
+creating the local branch or fast-forwarding it. It refuses (exit code 3) when
+the fetch fails, when the two have diverged, when the recorded head is found
+neither here nor on the remote, or when the branch is checked out with
+uncommitted changes; --force does not skip this, and --dry-run moves no local
+branch and reports it as a warning.
 
 The milestone's branch must match its recorded git state: otherwise pr create
 refuses (exit code 3) and points at %[1]s milestone reconcile. --dry-run
@@ -133,9 +139,8 @@ new.`, names.Binary),
 func (b *builder) prUnlinkCommand() *cobra.Command {
 	var milestone, task, initiative string
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "unlink (--milestone M-n | --task T-n | --initiative I-n)",
-		Short:       "Forget a recorded pull request",
+		Use:   "unlink (--milestone M-n | --task T-n | --initiative I-n)",
+		Short: "Forget a recorded pull request",
 		Long: `Clears the pull request recorded for a milestone or one-off task, so pr create can open a new
 one, for example after the old one was declined or closed. It changes nothing
 on the hosting service and needs no provider, token, or network.
@@ -290,7 +295,7 @@ func (a *app) writePRDryRun(res pullrequest.Result) error {
 	if res.ValidationError != "" {
 		a.warn("provider is not ready:\n" + res.ValidationError)
 	}
-	for _, ws := range [][]string{res.InitiativeWarnings, res.BaseWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
+	for _, ws := range [][]string{res.InitiativeWarnings, res.BaseWarnings, res.BranchWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
 		for _, w := range ws {
 			a.warn(w)
 		}

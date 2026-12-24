@@ -96,6 +96,10 @@ func Overview(ctx context.Context, svc application.Application, cfg *config.Conf
 			if err != nil {
 				return nil, err
 			}
+			// Judging moves no branch; the merge step fetches for real.
+			if _, err := in.Fetch(ctx, drift.FetchPreview); err != nil {
+				return nil, err
+			}
 			r, err := drift.Check(ctx, in)
 			if err != nil {
 				return nil, err

@@ -53,6 +53,12 @@ func dropInitiativeBranch(ctx context.Context, svc application.Application, cfg 
 		return res, err
 	}
 	res.Branch = recorded.Branch
+	// Only the primary repository holds the branch, so only there can it be judged.
+	if cfg.Remote.URL != "" {
+		if _, err := drift.InitiativeRepository(ctx, svc, cfg); err != nil {
+			return res, err
+		}
+	}
 	if err := checkLoopLock(cfg, projectDir, "dropping an initiative branch changes what the loop works from"); err != nil {
 		return res, err
 	}

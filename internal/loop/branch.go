@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -53,6 +54,12 @@ func prepareBranch(ctx context.Context, r branchRun) error {
 	if err != nil {
 		return err
 	}
+	// Before the catch-up and the drift check, which both read the local branch.
+	if recorded != "" {
+		if err := r.fetch(ctx, id); err != nil {
+			return err
+		}
+	}
 	// Before the drift check, which judges against the initiative branch.
 	if r.plan.InitiativeBranch != "" {
 		if err := r.catchUp(ctx, id, m, current); err != nil {
@@ -88,6 +95,24 @@ func prepareBranch(ctx context.Context, r branchRun) error {
 		return r.fastForwardStale(ctx, id, *report)
 	}
 	return nil
+}
+
+// fetch brings in what other clones of a hosted project committed to the
+// recorded branch.
+func (r branchRun) fetch(ctx context.Context, id int64) error {
+	in, err := drift.NewInput(ctx, r.svc, r.cfg, r.repo.Dir, id)
+	if err != nil {
+		return err
+	}
+	in.Repo = r.repo
+	done, err := in.Fetch(ctx, drift.FetchApply)
+	if errors.Is(err, errs.ErrNeedsHuman) {
+		r.feed.printf("■ %v\n", err)
+	}
+	if done != "" {
+		r.feed.printf("%s\n", done)
+	}
+	return err
 }
 
 // fastForwardStale brings an unstarted branch that carries nothing of its own

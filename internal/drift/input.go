@@ -78,6 +78,7 @@ func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.
 		// A one-off has no milestone to count as merged.
 		EmptyDoneMerged: cfg.Loop.CommitPerTask && !w.OneOff,
 		Remote:          cfg.Git.Remote,
+		Connected:       cfg.Remote.URL != "",
 		TemplateBranch:  branch,
 		Subjects: func(t service.TaskView) []string {
 			return subjects(gitnaming.LookupTask(ctx, svc, gitnaming.TaskRef{ID: t.ID, Title: t.Title}))

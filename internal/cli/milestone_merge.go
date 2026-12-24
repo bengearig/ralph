@@ -13,9 +13,8 @@ import (
 func (b *builder) milestoneMergeCommand() *cobra.Command {
 	var dryRun, deleteBranch bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "merge <milestone-or-task-id>",
-		Short:       "Fast-forward a finished milestone or one-off task into its base branch",
+		Use:   "merge <milestone-or-task-id>",
+		Short: "Fast-forward a finished milestone or one-off task into its base branch",
 		Long: fmt.Sprintf(`Fast-forwards the base branch to the branch of a milestone (M-n) or of a one-off
 task (T-n), whose pull request was not merged on the hosting service. A task
 that belongs to a milestone is refused with the milestone to use instead. For a
@@ -28,6 +27,12 @@ pushes. If a fast-forward is not possible, merge says why; rebase the milestone'
 branch onto the branch it merges into first. It takes no action while a loop is
 running, and in a connected clone it refuses (exit code 3) work another clone has
 claimed.
+
+A connected clone first fetches the milestone's recorded branch from git.remote,
+creating the local branch or fast-forwarding it. It refuses (exit code 3) when
+the fetch fails, when the two have diverged, when the recorded head is found
+neither here nor on the remote, or when the branch is checked out with
+uncommitted changes. --dry-run fetches but moves no local branch.
 
 A repository base branch is switched to and left checked out. An initiative
 branch moves without switching: your checkout is left as it is, a checked-out

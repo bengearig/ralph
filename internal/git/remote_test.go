@@ -620,3 +620,20 @@ func TestRemoteHead(t *testing.T) {
 		t.Errorf("RemoteHead = %q, %v; want release/2", got, err)
 	}
 }
+
+func TestRemoteHasBranch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	newRemote(t, r)
+	mustRun(t, r, "push", "--quiet", "origin", "main:refs/heads/ralph/x", "main:refs/heads/nested/refs/heads/y")
+
+	for branch, want := range map[string]bool{"ralph/x": true, "ralph": false, "x": false, "y": false} {
+		if got, err := r.RemoteHasBranch(ctx, "origin", branch); err != nil || got != want {
+			t.Errorf("RemoteHasBranch(%q) = %v, %v; want %v", branch, got, err, want)
+		}
+	}
+	if _, err := r.RemoteHasBranch(ctx, "nowhere", "ralph/x"); err == nil {
+		t.Error("an unknown remote succeeded")
+	}
+}

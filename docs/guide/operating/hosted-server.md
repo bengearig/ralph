@@ -9,9 +9,9 @@ order: 4
 keys. You run it yourself, and you set it up in a shell: `ralph server` administers its database, and `curl` or your
 own client calls the API.
 
-**A clone can plan and run its loop on a server, but not yet open pull requests.**
+**A clone can plan and work on a server's project.**
 [`ralph connect`](../reference/cli/connect.md) connects a clone to a project on one. Planning, documents, search, Claude
-Code's tools and the loop then work on the server's plan. Pull requests, merge, sync and the other commands that still
+Code's tools, the loop, git drift, pull requests, merge and sync then work on the server's plan. The commands that still
 need a local database are refused in a connected clone.
 
 ## What it is, and its limits

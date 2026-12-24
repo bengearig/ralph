@@ -100,8 +100,9 @@ A refusal changes nothing in git or the plan. If a milestone names a repository 
 The table above is for a local project. A connected clone takes the repository `remote.repository` names, primary or
 not, in the place of the primary one:
 
-- `ralph loop` and `ralph milestone reconcile` work on that repository's milestones and one-off tasks, from its base
-  branch, and refuse others, naming the repository they need.
+- `ralph loop`, `ralph milestone reconcile`, `ralph milestone merge` and `ralph pr` work on that repository's
+  milestones and one-off tasks, from its base branch, and refuse others, naming the repository they need.
+- `ralph sync` brings that repository's base branch up to date and records merges of its milestones only.
 - `ralph loop --initiative` stops at a milestone of another repository, naming it, unless the milestone is recorded as
   merged. Run it in a clone of that repository.
 - A dependency in another repository counts as merged only once its merge is recorded.

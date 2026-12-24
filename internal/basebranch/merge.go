@@ -105,6 +105,13 @@ func Merge(ctx context.Context, svc application.Application, cfg *config.Config,
 	}
 	res.BaseBranch = in.BaseBranch
 	res.BaseIsInitiativeBranch = in.BaseBranch != in.RepositoryBase
+	mode := drift.FetchApply
+	if opts.DryRun {
+		mode = drift.FetchPreview
+	}
+	if _, err := in.Fetch(ctx, mode); err != nil {
+		return res, err
+	}
 	report, err := drift.Check(ctx, in)
 	if err != nil {
 		return res, err
@@ -146,7 +153,8 @@ func Merge(ctx context.Context, svc application.Application, cfg *config.Config,
 	if !baseExists {
 		return res, fmt.Errorf("base branch %s does not exist locally; merging needs a local %s branch", base, base)
 	}
-	branchExists, err := repo.BranchExists(ctx, branch)
+	source := in.BranchRef(branch)
+	branchExists, err := repo.RefExists(ctx, source)
 	if err != nil {
 		return res, err
 	}
@@ -156,7 +164,7 @@ func Merge(ctx context.Context, svc application.Application, cfg *config.Config,
 	if res.From, err = repo.RevParse(ctx, "refs/heads/"+base); err != nil {
 		return res, err
 	}
-	if res.To, err = repo.RevParse(ctx, "refs/heads/"+branch); err != nil {
+	if res.To, err = repo.RevParse(ctx, source); err != nil {
 		return res, err
 	}
 	ff, err := repo.IsAncestor(ctx, res.From, res.To)
@@ -166,7 +174,6 @@ func Merge(ctx context.Context, svc application.Application, cfg *config.Config,
 	if !ff {
 		return res, fmt.Errorf("%w: %s has commits that %s lacks; rebase the branch onto %s, then merge", errs.ErrNeedsHuman, base, branch, base)
 	}
-	source := "refs/heads/" + branch
 	if res.BaseIsInitiativeBranch {
 		// Refuses a base checked out in another work tree, in a dry run too.
 		if err := repo.CheckFastForwardFrom(ctx, base, source); err != nil {

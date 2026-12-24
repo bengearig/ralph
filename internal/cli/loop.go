@@ -72,6 +72,13 @@ another repository counts as merged only when recorded so. Initiative branches
 are kept in the primary repository only, so a clone of another one refuses
 --merge (exit code 3) when there is a milestone to run or merge.
 
+Before working a milestone with a recorded branch, a connected clone fetches it
+from git.remote, creating the local branch or fast-forwarding it, never resetting
+it. It refuses (exit code 3) when the fetch fails, when the two have diverged,
+when the recorded head is found neither here nor on the remote (see
+remote.push_after_task), or when the branch is checked out with uncommitted
+changes; --force does not skip this.
+
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that
 branch to the base branch, and refuses (exit code 3) when the two have

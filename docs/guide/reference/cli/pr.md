@@ -46,6 +46,13 @@ A connected clone opens pull requests only for milestones and one-off tasks of
 its own repository (remote.repository), from that repository's base branch and
 on its remote URL, and refuses others, naming the repository they need.
 
+Before judging the branch, a connected clone fetches it from git.remote,
+creating the local branch or fast-forwarding it. It refuses (exit code 3) when
+the fetch fails, when the two have diverged, when the recorded head is found
+neither here nor on the remote, or when the branch is checked out with
+uncommitted changes; --force does not skip this, and --dry-run moves no local
+branch and reports it as a warning.
+
 The milestone's branch must match its recorded git state: otherwise pr create
 refuses (exit code 3) and points at ralph milestone reconcile. --dry-run
 reports the drift instead of refusing.

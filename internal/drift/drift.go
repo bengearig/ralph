@@ -79,6 +79,11 @@ type Input struct {
 	// Subjects renders the commit subject the loop gives a task; a commit
 	// matching it is the task's. Nil disables the subject matcher.
 	Subjects func(service.TaskView) []string
+	// Connected marks a clone of a hosted project, whose branches other clones
+	// also work on.
+	Connected bool
+
+	previewBranch, previewRef string
 }
 
 // OnRepositoryBase returns a copy of in that judges against the repository
@@ -290,7 +295,8 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 	recordedMerge := in.EmptyDoneMerged && m.Status == domain.MilestoneDone && m.MergedAt != "" &&
 		r.Recorded.HeadCommit != "" && r.Recorded.HeadCommit == r.Recorded.BaseCommit
 
-	exists, err := in.Repo.BranchExists(ctx, r.Branch)
+	tipRef := in.BranchRef(r.Branch)
+	exists, err := in.Repo.RefExists(ctx, tipRef)
 	if err != nil {
 		return Report{}, err
 	}
@@ -326,7 +332,7 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 		r.listMissing(tasks)
 		return r, nil
 	}
-	if r.Tip, err = in.Repo.RevParse(ctx, "refs/heads/"+r.Branch); err != nil {
+	if r.Tip, err = in.Repo.RevParse(ctx, tipRef); err != nil {
 		return Report{}, err
 	}
 	r.Unstarted = r.Recorded.HeadCommit != "" && r.Recorded.HeadCommit == r.Recorded.BaseCommit && len(tasks) == 0

@@ -54,6 +54,9 @@ func (t *tools) milestoneDrift(ctx context.Context, _ *mcp.CallToolRequest, in m
 	if err != nil {
 		return nil, drift.Report{}, err
 	}
+	if _, err := din.Fetch(ctx, drift.FetchApply); err != nil {
+		return nil, drift.Report{}, toolError(err)
+	}
 	r, err := drift.Check(ctx, din)
 	return nil, r, toolError(err)
 }
@@ -79,6 +82,16 @@ func (t *tools) milestoneReconcile(ctx context.Context, _ *mcp.CallToolRequest, 
 		}
 	}
 	a.Reason, a.Accept = in.Reason, in.Accept
+	mode := drift.FetchApply
+	if !a.Empty() {
+		mode = drift.FetchResolve
+	}
+	// A refused branch is what the actions are there to resolve.
+	if _, err := din.Fetch(ctx, mode); err != nil {
+		if _, refused := errors.AsType[*drift.BranchError](err); !refused || a.Empty() {
+			return nil, milestoneReconcileOut{}, toolError(err)
+		}
+	}
 	before, after, err := drift.Apply(ctx, din, a)
 	if err != nil {
 		// toolError's conflict hint is about slugs.
@@ -103,7 +116,7 @@ func (t *tools) registerDrift(s *mcp.Server) {
 		Description: "Check a milestone for drift: the branch no longer matching the recorded branch, base, head and task commits, " +
 			"typically after a rebase, squash, amend, reset or rename. The report's state is one of branch_missing, unrecorded, merged, " +
 			"unchanged, ahead, behind or diverged, and each DONE task is found by a matcher: present, trailer, patch_id, subject or missing. " +
-			"This changes nothing. A report that is not unchanged is a result, not an error; to resolve it, ask the user and use milestone_reconcile " +
+			"This changes no record. In a clone of a hosted project it first fetches the recorded branch, creating or fast-forwarding the local one. A report that is not unchanged is a result, not an error; to resolve it, ask the user and use milestone_reconcile " +
 			"or the /" + names.CommandNamespace + ":reconcile command."}, t.milestoneDrift)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_reconcile", Annotations: destructive("Reconcile milestone drift"),
 		Description: "Resolve a milestone's drift and return the drift report before and after. The actions apply in the order branch (point the record at an " +

@@ -14,9 +14,8 @@ import (
 func (b *builder) syncCommand() *cobra.Command {
 	var dryRun, deleteBranches bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "sync",
-		Short:       "Fast-forward the base branch to its remote",
+		Use:   "sync",
+		Short: "Fast-forward the base branch to its remote",
 		Long: `Brings the local base branch up to date with its remote (git.remote) by
 fast-forward only. It is the base branch of the project's primary repository, or
 in a connected clone of the repository remote.repository names.

@@ -64,6 +64,7 @@ type Result struct {
 	DriftError         string                   `json:"drift_error,omitempty"`
 	ValidationError    string                   `json:"validation_error,omitempty"`
 	BaseWarnings       []string                 `json:"base_warnings,omitempty"`
+	BranchWarnings     []string                 `json:"branch_warnings,omitempty"`
 	DependencyWarnings []string                 `json:"dependency_warnings,omitempty"`
 	ReadinessWarnings  []string                 `json:"readiness_warnings,omitempty"`
 	InitiativeWarnings []string                 `json:"initiative_warnings,omitempty"`
@@ -166,6 +167,17 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		return res, err
 	}
 	res.BaseWarnings = base.Warnings
+
+	mode := drift.FetchApply
+	if opts.DryRun {
+		mode = drift.FetchPreview
+	}
+	if _, err := in.Fetch(ctx, mode); err != nil {
+		if !opts.DryRun {
+			return res, err
+		}
+		res.BranchWarnings = []string{"would refuse: " + strings.TrimPrefix(err.Error(), errs.ErrNeedsHuman.Error()+": ")}
+	}
 
 	report, driftErr := drift.Check(ctx, in)
 	if !opts.DryRun {

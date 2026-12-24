@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -30,6 +31,14 @@ func (b *builder) milestoneReconcileCommand() *cobra.Command {
 from its recorded git state and where each DONE task's work is now, and prints
 the report. A task that belongs to a milestone is refused with the milestone to
 use instead. Without flags it changes nothing.
+
+A connected clone first fetches the recorded branch from git.remote, creating
+the local branch or fast-forwarding it, never resetting it. When the two have
+diverged, the recorded head is found neither here nor on the remote, or the
+branch is checked out with uncommitted changes, the report is followed by the
+reason (exit code 3); with flags that reason is a warning, so that they can
+resolve it. A failed fetch stops the command. A record another clone changed in
+the meantime is left as it is (exit code 3).
 
 Flags apply in this order: --branch points the record at an existing local
 branch; --reopen sends DONE tasks whose work was lost back to TODO (--reason
@@ -81,11 +90,23 @@ func (a *app) reconcileMilestone(ctx context.Context, id int64, actions drift.Ac
 	if err != nil {
 		return err
 	}
+	applied := !actions.Empty()
+	mode := drift.FetchApply
+	if applied {
+		mode = drift.FetchResolve
+	}
+	done, fetchErr := in.Fetch(ctx, mode)
+	var refused *drift.BranchError
+	if fetchErr != nil && !errors.As(fetchErr, &refused) {
+		return fetchErr
+	}
+	if done != "" {
+		_, _ = fmt.Fprintln(a.rt.Err, done)
+	}
 	before, after, err := drift.Apply(ctx, in, actions)
 	if err != nil {
 		return err
 	}
-	applied := !actions.Empty()
 	final := before
 	if applied {
 		final = after
@@ -112,6 +133,13 @@ func (a *app) reconcileMilestone(ctx context.Context, id int64, actions drift.Ac
 		if _, err := io.WriteString(a.rt.Out, sb.String()); err != nil {
 			return err
 		}
+	}
+	// The report is printed first: it is what the person resolves the refusal with.
+	if fetchErr != nil && !applied {
+		return fetchErr
+	}
+	if fetchErr != nil {
+		a.warn(fetchErr.Error())
 	}
 	if final.Clean() {
 		return nil

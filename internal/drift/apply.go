@@ -2,12 +2,15 @@ package drift
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 // Actions are the reconcile actions Apply performs, in field order.
@@ -90,6 +93,9 @@ func Apply(ctx context.Context, in Input, a Actions) (before, after Report, err 
 		}
 	}
 	if err = in.Service.ApplyDriftResolution(ctx, in.MilestoneID, res); err != nil {
+		if in.Connected && errors.Is(err, store.ErrConflict) {
+			err = fmt.Errorf("%w: another clone changed the record; check again, then rerun: %w", errs.ErrNeedsHuman, err)
+		}
 		return before, Report{}, err
 	}
 	if after, err = Check(ctx, in); err != nil {

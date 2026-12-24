@@ -111,7 +111,7 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 	}
 	res.BaseWarnings = base.Warnings
 
-	ms, err := splitMilestones(ctx, d, initiativeID, i.Branch)
+	ms, err := splitMilestones(ctx, d, initiativeID, i.Branch, opts.DryRun)
 	if err != nil {
 		return res, err
 	}
@@ -276,7 +276,7 @@ func primaryRepository(ctx context.Context, svc application.Application, cfg *co
 // splitMilestones judges each milestone against the repository base and the
 // local initiative branch. Cancelled milestones and those already in the
 // repository base are in neither list.
-func splitMilestones(ctx context.Context, d Deps, initiativeID int64, branch string) (initiativeMilestones, error) {
+func splitMilestones(ctx context.Context, d Deps, initiativeID int64, branch string, dryRun bool) (initiativeMilestones, error) {
 	var out initiativeMilestones
 	ms, err := d.Service.ListMilestones(ctx, initiativeID, service.ListOptions{})
 	if err != nil {
@@ -310,6 +310,13 @@ func splitMilestones(ctx context.Context, d Deps, initiativeID int64, branch str
 			continue
 		}
 		in.BaseRef = "refs/heads/" + branch
+		if _, err := in.Fetch(ctx, drift.FetchPreview); err != nil {
+			if _, refused := errors.AsType[*drift.BranchError](err); !refused && !dryRun {
+				return out, err
+			}
+			unfinished(m, "is DONE, but its branch cannot be judged: %v", err)
+			continue
+		}
 		r, err := drift.Check(ctx, in)
 		if err != nil {
 			return out, err

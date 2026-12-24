@@ -66,7 +66,7 @@ type libraryClone struct {
 	remoteURL string
 }
 
-// library is what the commands a connected clone does not offer yet work with.
+// library opens pull requests with a fake provider of its own.
 func (c *loopClone) library() *libraryClone {
 	c.t.Helper()
 	l := &libraryClone{fake: &fakePRProvider{created: pr.PullRequest{Namespace: "acme", Repository: "api", Number: 7}}}
@@ -309,6 +309,13 @@ func TestConnectedSecondaryCloneLeavesInitiativeBranches(t *testing.T) {
 	if err != nil || len(synced.RetiredBranches) != 0 || len(synced.Warnings) != 0 {
 		t.Errorf("sync = %+v, %v", synced, err)
 	}
+
+	for _, args := range [][]string{{"initiative", "drop-branch", "I-1"}, {"initiative", "drop-branch", "I-1", "--force"}} {
+		if _, err := api.command(args...); !errors.Is(err, errs.ErrNeedsHuman) {
+			t.Errorf("%v = %v, want one needing a person", args, err)
+		}
+	}
+	wantOutput(t, widget.ok("initiative", "drop-branch", "I-1", "--force"), "dropped")
 }
 
 func TestConnectedCloneOfAnUnboundRepository(t *testing.T) {

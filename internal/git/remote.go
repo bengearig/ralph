@@ -54,6 +54,22 @@ func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, erro
 	return res, nil
 }
 
+// RemoteHasBranch asks the remote whether it has the branch. Like FetchBranch
+// it never prompts for credentials.
+func (r Repo) RemoteHasBranch(ctx context.Context, remote, branch string) (bool, error) {
+	ref := "refs/heads/" + branch
+	out, err := r.runInputEnv(ctx, nil, []string{"GIT_TERMINAL_PROMPT=0"}, "ls-remote", "--heads", "--", remote, ref)
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if _, name, ok := strings.Cut(line, "\t"); ok && name == ref {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // FetchBranch updates refs/remotes/<remote>/<branch> from the remote and
 // nothing else: no other remote-tracking branch, tag, local branch, HEAD,
 // index, or work tree. It never prompts for credentials and has no deadline

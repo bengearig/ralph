@@ -96,6 +96,9 @@ milestones and the base branch has the work of the others, they are recorded as
 merged before the branch is dropped, with --force too. A failure to do so keeps
 the branch, or with --force is only a warning.
 
+Initiative branches are kept in the primary repository only, so a connected clone
+of another one refuses (exit code 3).
+
 The milestones left unmerged are listed. Their branches build on one another, so
 a pull request for one of them includes earlier commits.
 
