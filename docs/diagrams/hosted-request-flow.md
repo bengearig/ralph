@@ -1,6 +1,6 @@
 # Hosted request flow
 
-A request to `ralph serve` from authentication and authorization to response, for project routes and administration routes, and the background delivery of webhooks from the event outbox. `GET /v1/health` and `GET /v1/openapi.yaml` need no key and are not shown. MCP over HTTP is planned and not built. Its design is under [MCP over HTTP](#mcp-over-http).
+A request to `ralph serve` from authentication and authorization to response, for project routes and administration routes, and the background delivery of webhooks from the event outbox. `GET /v1/health` and `GET /v1/openapi.yaml` need no key and are not shown. The MCP endpoint is shown under [MCP over HTTP](#mcp-over-http).
 
 ```mermaid
 sequenceDiagram
@@ -118,7 +118,7 @@ sequenceDiagram
 
 ## MCP over HTTP
 
-The planned endpoint, not built yet: a request to `/projects/{slug}/mcp` on `ralph serve`, on the same listener as the API. There are no MCP sessions. Each request is authenticated and authorized by itself and gets a server built from the current grant, and the server sends nothing to the client on its own.
+A `POST` to `/projects/{slug}/mcp` on `ralph serve`, on the same listener as the API. There are no MCP sessions. Each request is authenticated and authorized by itself and gets a server built from the current grant, and the server sends nothing to the client on its own. As for the API, a `Ralph-Version` header that does not go with the server is refused; MCP clients send none, so the diagram leaves it out.
 
 ```mermaid
 sequenceDiagram
@@ -129,7 +129,7 @@ sequenceDiagram
     participant A as Application services
     participant S as Store
 
-    C->>API: Request to /projects/{slug}/mcp with a bearer API key
+    C->>API: POST to /projects/{slug}/mcp with a bearer API key
     alt Host name neither loopback nor listed in the server's settings, or a cross-origin browser request
         API-->>C: Refuse
     else Host name and origin allowed

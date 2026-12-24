@@ -36,9 +36,10 @@ export RALPH_SERVER__LISTEN=127.0.0.1:9000
 
 ## Host names and origins
 
-The MCP endpoint, `/projects/{slug}/mcp`, accepts a request only if its `Host` header names `localhost`, a loopback IP
-address or an entry of `server.public_hosts`. Any other is answered `403` with the code `forbidden`, which protects
-against DNS rebinding. Behind a reverse proxy that passes the client's `Host` on, list the public name:
+The [MCP endpoint](../integrations/hosted-mcp.md), `/projects/{slug}/mcp`, accepts a request only if its `Host` header
+names `localhost`, a loopback IP address or an entry of `server.public_hosts`. Any other is answered `403` with the code
+`forbidden`, which protects against DNS rebinding. Behind a reverse proxy that passes the client's `Host` on, list the
+public name:
 
 ```yaml
 server:
