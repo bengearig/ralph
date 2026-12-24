@@ -120,10 +120,16 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (f *mcpFixture) dial(ctx context.Context, slug, key, protocol string, opts *mcp.ClientOptions) (*mcp.ClientSession, error) {
+	return f.dialThrough(ctx, slug, bearer(key), protocol, opts)
+}
+
+func (f *mcpFixture) dialThrough(ctx context.Context, slug string, transport http.RoundTripper, protocol string,
+	opts *mcp.ClientOptions,
+) (*mcp.ClientSession, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, opts)
 	return client.Connect(ctx, &mcp.StreamableClientTransport{
 		Endpoint:   f.url(slug),
-		HTTPClient: &http.Client{Transport: bearer(key)},
+		HTTPClient: &http.Client{Transport: transport},
 		MaxRetries: -1,
 	}, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 }
