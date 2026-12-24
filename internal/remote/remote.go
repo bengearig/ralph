@@ -22,6 +22,8 @@ import (
 const (
 	defaultTimeout      = 30 * time.Second
 	defaultPollInterval = time.Second
+	// defaultQueuedPatience is a few of a server's processing intervals.
+	defaultQueuedPatience = 15 * time.Second
 )
 
 var (
@@ -53,6 +55,11 @@ type Options struct {
 	// PollInterval is the wait between reads of a running card job. Zero means
 	// one second.
 	PollInterval time.Duration
+	// OnStillQueued, when set, is called once for a waited-for card job that is
+	// still queued after QueuedPatience.
+	OnStillQueued func(job int64)
+	// QueuedPatience is that wait. Zero means 15s.
+	QueuedPatience time.Duration
 }
 
 // Client is one project on a server.
@@ -69,6 +76,8 @@ type Client struct {
 	version   version.Info
 	timeout   time.Duration
 	poll      time.Duration
+	patience  time.Duration
+	onQueued  func(job int64)
 	http      *http.Client
 	loopScope *service.LoopScope
 	// implicit sends the reads of hidden one-off rows to the /work routes.
@@ -117,8 +126,8 @@ func newTransport(o Options) (*Client, error) {
 	if key == "" || strings.IndexFunc(key, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return nil, fmt.Errorf("%w: the API key is empty or holds spaces or control characters", domain.ErrInvalid)
 	}
-	if o.Timeout < 0 || o.PollInterval < 0 {
-		return nil, fmt.Errorf("%w: the timeout and the poll interval must not be negative", domain.ErrInvalid)
+	if o.Timeout < 0 || o.PollInterval < 0 || o.QueuedPatience < 0 {
+		return nil, fmt.Errorf("%w: the timeout, the poll interval and the queued patience must not be negative", domain.ErrInvalid)
 	}
 	c := &Client{
 		base:      base,
@@ -128,6 +137,8 @@ func newTransport(o Options) (*Client, error) {
 		version:   o.Version,
 		timeout:   o.Timeout,
 		poll:      o.PollInterval,
+		patience:  o.QueuedPatience,
+		onQueued:  o.OnStillQueued,
 		loopScope: o.LoopScope,
 	}
 	if c.version == (version.Info{}) {
@@ -138,6 +149,9 @@ func newTransport(o Options) (*Client, error) {
 	}
 	if c.poll == 0 {
 		c.poll = defaultPollInterval
+	}
+	if c.patience == 0 {
+		c.patience = defaultQueuedPatience
 	}
 	hc := http.Client{}
 	if o.HTTPClient != nil {

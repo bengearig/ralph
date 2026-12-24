@@ -49,6 +49,8 @@ type connectEnv struct {
 	out, errOut string
 	// outage, when set, makes the server unreachable.
 	outage atomic.Pointer[outage]
+	// configure, when set, changes the builder of each command.
+	configure func(*builder)
 }
 
 func newConnectEnv(t *testing.T) *connectEnv {

@@ -53,6 +53,8 @@ type builder struct {
 	wrapHandler func(http.Handler) http.Handler
 	// buildVersion is the build a server must match; zero means version.Get.
 	buildVersion version.Info
+	// cardPoll and cardPatience are remote.Options' PollInterval and QueuedPatience.
+	cardPoll, cardPatience time.Duration
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.

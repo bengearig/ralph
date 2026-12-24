@@ -259,6 +259,7 @@ func (w *world) runCardJobs(ctx context.Context, project domain.Project) {
 			var r cards.SyncReport
 			r, err = ops.SyncCards(ctx, cards.SyncOptions{
 				InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived,
+				IncludeInSync: job.Params.IncludeInSync,
 			})
 			report, failed, made = r, r.Failed, r.Items != nil
 		case taskmanager.JobReconcile:

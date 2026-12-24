@@ -34,9 +34,11 @@ stays queued and does not fail the command; a store error does.
 
 "process status" shows what is queued and what failed.
 
-Other commands make a pass of their own first unless processor.auto is false.`,
+Other commands make a pass of their own first unless processor.auto is false.
+
+A connected clone refuses it: the server does this work.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationNotConnected: "true", annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationNotConnected: refusedServerDoes, annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				return a.process(ctx, once, processor.PassOptions{RetryNow: retryNow})

@@ -17,6 +17,8 @@ ralph index [flags]
 
 Embed the chunks written while the embedding provider was down, or after the model changed. With --rebuild, first rewrite every chunk from the current text.
 
+A connected clone refuses it: the server does this work.
+
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--no-progress` |  | bool | `false` | do not show progress on standard error |

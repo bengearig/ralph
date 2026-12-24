@@ -25,11 +25,13 @@ const (
 	JobFailed  JobState = "failed"
 )
 
-// JobParams are what a card job was asked to do; a sync reads the first two
-// and a reconcile the rest. CreatedAfter is a date, YYYY-MM-DD.
+// JobParams are what a card job was asked to do; a sync reads the initiative
+// and the include fields, a reconcile the rest. CreatedAfter is a date,
+// YYYY-MM-DD.
 type JobParams struct {
 	InitiativeID    int64  `json:"initiative_id,omitempty"`
 	IncludeArchived bool   `json:"include_archived,omitempty"`
+	IncludeInSync   bool   `json:"include_in_sync,omitempty"`
 	CreatedAfter    string `json:"created_after,omitempty"`
 	Apply           bool   `json:"apply,omitempty"`
 }

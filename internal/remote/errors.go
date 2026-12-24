@@ -58,6 +58,8 @@ const (
 	trackerRoute routeKind = iota + 1
 	searchRoute
 	bindRoute
+	// webhookAdminRoute changes or calls a webhook.
+	webhookAdminRoute
 )
 
 type errorBody struct {
@@ -90,10 +92,14 @@ func (c *Client) responseError(kind routeKind, status int, data []byte) error {
 			ErrUnauthenticated)
 	case "forbidden":
 		sentinels := []error{ErrForbidden}
-		if kind == bindRoute {
+		advice := c.words.forbidden
+		switch kind {
+		case bindRoute:
 			sentinels = append(sentinels, service.ErrBindingNeedsWrite)
+		case webhookAdminRoute:
+			advice = "managing and testing webhooks needs the key of an admin principal with write access to the project"
 		}
-		return newError(msg+"; "+c.words.forbidden, sentinels...)
+		return newError(msg+"; "+advice, sentinels...)
 	case "not_found":
 		return c.notFoundError(kind, msg)
 	case "invalid":

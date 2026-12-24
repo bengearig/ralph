@@ -42,12 +42,25 @@ func connectedEnv(t *testing.T) *connectEnv {
 // command runs any command of the clone and returns its standard output.
 func (e *connectEnv) command(args ...string) (string, error) {
 	e.t.Helper()
+	return e.commandContext(context.Background(), nil, args...)
+}
+
+// commandContext is command under ctx, copying standard error to watch when it
+// is not nil.
+func (e *connectEnv) commandContext(ctx context.Context, watch io.Writer, args ...string) (string, error) {
+	e.t.Helper()
 	var out, errOut bytes.Buffer
 	rt := e.rt
 	rt.Out, rt.Err = &out, &errOut
+	if watch != nil {
+		rt.Err = io.MultiWriter(&errOut, watch)
+	}
 	b := newBuilder(rt)
 	b.buildVersion = e.build
-	err := b.execute(context.Background(), args)
+	if e.configure != nil {
+		e.configure(b)
+	}
+	err := b.execute(ctx, args)
 	e.out, e.errOut = out.String(), errOut.String()
 	if strings.Contains(e.out+e.errOut, e.key) || err != nil && strings.Contains(err.Error(), e.key) {
 		e.t.Errorf("%v shows the key", args)
@@ -208,12 +221,6 @@ func TestConnectedCloneRefusals(t *testing.T) {
 	before := e.files()
 	requests := e.requests.Load()
 	commands := [][]string{
-		{"cards", "id"},
-		{"cards", "sync"},
-		{"cards", "reconcile"},
-		{"process"},
-		{"process", "status"},
-		{"index"},
 		{"plan", "export"},
 		{"plan", "import"},
 		{"plan", "status"},
@@ -224,6 +231,28 @@ func TestConnectedCloneRefusals(t *testing.T) {
 	for _, args := range commands {
 		_, err := e.command(args...)
 		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "not yet available in a connected clone") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if after := e.files(); !maps.Equal(before, after) {
+		t.Errorf("the files changed:\nbefore %v\nafter  %v", before, after)
+	}
+	if n := e.requests.Load(); n != requests {
+		t.Errorf("%d requests were sent", n-requests)
+	}
+
+	serverDoes := [][]string{
+		{"process"},
+		{"process", "--once"},
+		{"process", "status"},
+		{"index"},
+		{"index", "--rebuild"},
+	}
+	for _, args := range serverDoes {
+		_, err := e.command(args...)
+		// ErrInvalid exits 1.
+		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "the server does this") ||
+			!strings.Contains(err.Error(), `an administrator can run "ralph server reindex alpha"`) {
 			t.Errorf("%v: %v", args, err)
 		}
 	}
@@ -246,7 +275,7 @@ func TestConnectedCloneRefusals(t *testing.T) {
 	}
 	walk(newBuilder(e.rt).root)
 	var tried []string
-	for _, args := range commands {
+	for _, args := range slices.Concat(commands, serverDoes) {
 		cmd, _, err := newBuilder(e.rt).root.Find(args)
 		if err != nil {
 			t.Fatal(err)

@@ -152,7 +152,8 @@ func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-ch
 	switch job.Kind {
 	case taskmanager.JobSync:
 		r, rerr := a.cards.SyncCards(ctx, cards.SyncOptions{
-			InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived, Stop: stop,
+			InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived,
+			IncludeInSync: job.Params.IncludeInSync, Stop: stop,
 		})
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
 	case taskmanager.JobReconcile:

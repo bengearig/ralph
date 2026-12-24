@@ -28,12 +28,12 @@ func webhookPath(name string) (string, error) {
 
 // AddWebhook subscribes a webhook.
 func (c *Client) AddWebhook(ctx context.Context, in service.AddWebhookInput) (service.WebhookView, error) {
-	return post[service.WebhookView](ctx, c, "/webhooks", struct {
+	return fetch[service.WebhookView](ctx, c, request{method: http.MethodPost, path: "/webhooks", kind: webhookAdminRoute, body: struct {
 		Name      string   `json:"name"`
 		URL       string   `json:"url"`
 		SecretEnv string   `json:"secret_env"`
 		Events    []string `json:"events,omitempty"`
-	}{in.Name, in.URL, in.SecretEnv, in.EventTypes})
+	}{in.Name, in.URL, in.SecretEnv, in.EventTypes}})
 }
 
 // ListWebhooks returns the project's webhooks.
@@ -47,7 +47,8 @@ func (c *Client) RemoveWebhook(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	return c.send(ctx, http.MethodDelete, path, nil, nil)
+	_, err = c.do(ctx, request{method: http.MethodDelete, path: path, kind: webhookAdminRoute}, nil)
+	return err
 }
 
 // SetWebhookActive activates or deactivates a webhook.
@@ -60,7 +61,7 @@ func (c *Client) SetWebhookActive(ctx context.Context, name string, active bool)
 	if active {
 		action = "/activate"
 	}
-	return post[service.WebhookView](ctx, c, path+action, nil)
+	return fetch[service.WebhookView](ctx, c, request{method: http.MethodPost, path: path + action, kind: webhookAdminRoute})
 }
 
 // ListWebhookDeliveries returns up to limit deliveries, newest first.
@@ -88,7 +89,7 @@ func (c *Client) PingWebhook(ctx context.Context, name string, _ *webhook.Sender
 	if err != nil {
 		return webhook.Result{}, err
 	}
-	v, err := post[service.WebhookTestView](ctx, c, path+"/test", nil)
+	v, err := fetch[service.WebhookTestView](ctx, c, request{method: http.MethodPost, path: path + "/test", kind: webhookAdminRoute})
 	if err != nil {
 		return webhook.Result{}, err
 	}

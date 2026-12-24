@@ -9,12 +9,15 @@ import (
 	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/remote"
 )
 
 const (
-	// annotationNotConnected marks a command that a connected clone refuses.
+	// annotationNotConnected marks a command that a connected clone refuses. The
+	// value refusedServerDoes says that the server does its work.
 	annotationNotConnected = "ralph.not_in_connected_clone"
+	refusedServerDoes      = "server"
 	// annotationAllowUnready marks a command that runs without a usable server
 	// connection, to report the reason itself.
 	annotationAllowUnready = "ralph.allow_unready_connection"
@@ -41,6 +44,10 @@ func (b *builder) refuseInConnectedClone(cmd *cobra.Command) error {
 	if err != nil || !connected(loaded.Config) {
 		return nil
 	}
+	if cmd.Annotations[annotationNotConnected] == refusedServerDoes {
+		return fmt.Errorf("%w: %s is not run in a connected clone: the server does this, and an administrator can run \"%s server reindex %s\"",
+			domain.ErrInvalid, cmd.CommandPath(), names.Binary, loaded.Config.Remote.Project)
+	}
 	return fmt.Errorf("%w: %s is not yet available in a connected clone", domain.ErrInvalid, cmd.CommandPath())
 }
 
@@ -66,6 +73,7 @@ func (a *app) useRemote() error {
 	client, err := remote.New(remote.Options{
 		URL: a.cfg.Remote.URL, Project: a.cfg.Remote.Project, Key: key, Version: a.buildVersion,
 		Timeout: a.cfg.Remote.Timeout, LoopScope: scope,
+		PollInterval: a.cardPoll, QueuedPatience: a.cardPatience, OnStillQueued: a.warnCardJobQueued,
 	})
 	if err != nil {
 		a.unready = err
@@ -74,6 +82,14 @@ func (a *app) useRemote() error {
 	claims := application.NewCloneClaims(a.projectDir, a.cfg, func(holder, host string) application.Claims {
 		return client.Claims(holder, host)
 	})
-	a.backend = backend{application: client, implicit: client.WithImplicit(), cards: client, planFiles: client, claims: claims}
+	a.backend = backend{
+		application: client, implicit: client.WithImplicit(), cards: client, cardQueue: client,
+		planFiles: client, claims: claims,
+	}
 	return nil
+}
+
+func (a *app) warnCardJobQueued(job int64) {
+	a.warn(fmt.Sprintf("card job %d is still queued; the server's processor may be off (\"%s serve --no-processor\") "+
+		"or busy with an earlier job. Still waiting; Ctrl-C stops the wait, not the job", job, names.Binary))
 }

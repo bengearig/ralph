@@ -19,13 +19,21 @@ import (
 type backend struct {
 	application application.Application
 	// implicit is application including the hidden rows of one-offs.
-	implicit  application.Application
-	cards     application.CardOperations
+	implicit application.Application
+	cards    application.CardOperations
+	// cardQueue is nil where card work runs in the command itself.
+	cardQueue cardQueue
 	planFiles application.PlanExport
 	planBase  plansync.SyncBase
 	claims    application.Claims
 	// local is nil without a database here; read it through localOnly.
 	local *localBackend
+}
+
+// cardQueue queues card work that a server runs.
+type cardQueue interface {
+	QueueCardSync(ctx context.Context, o cards.SyncOptions) (int64, error)
+	QueueCardReconcile(ctx context.Context, o cards.ReconcileOptions) (int64, error)
 }
 
 // localBackend is the project in this clone's database, for what only works there.

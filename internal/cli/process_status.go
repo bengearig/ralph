@@ -45,9 +45,9 @@ func (b *builder) processStatusCommand() *cobra.Command {
 those have failed, then one line for each failed item, newest first, up to
 ` + fmt.Sprint(statusFailedLimit) + `. A failed item whose next attempt is still ahead is marked waiting;
 "process --once --retry-now" retries it at once. Failed items do not fail the
-command.`,
+command. A connected clone refuses it: the server does this work.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationNotConnected: "true", annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationNotConnected: refusedServerDoes, annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				st, err := a.processStatus(ctx)

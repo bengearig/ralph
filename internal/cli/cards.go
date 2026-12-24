@@ -25,11 +25,11 @@ func (b *builder) cardsCommand() *cobra.Command {
 
 func (b *builder) cardsIDCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "id",
-		Short:       "Show the store identifier that stamps this clone's cards",
+		Use:   "id",
+		Short: "Show the store identifier that stamps this clone's cards",
 		Long: "Show the store identifier that tells this clone's cards apart from other clones' in a shared tracker\n" +
-			"project, and where it comes from.",
+			"project, and where it comes from. In a connected clone it is the server's, which every clone of the\n" +
+			"server's projects shares.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
@@ -44,8 +44,11 @@ func (b *builder) cardsIDCommand() *cobra.Command {
 					}{id, source})
 				}
 				line := id + " (generated, kept in the store)"
-				if source == service.StoreIDSourceConfig {
+				switch source {
+				case service.StoreIDSourceConfig:
 					line = id + " (configured)"
+				case service.StoreIDSourceNone:
+					line = "none yet; one is made with the first card"
 				}
 				_, err = fmt.Fprintln(a.rt.Out, line)
 				return err
@@ -56,52 +59,86 @@ func (b *builder) cardsIDCommand() *cobra.Command {
 
 func (b *builder) cardsSyncCommand() *cobra.Command {
 	var initiative string
-	var includeArchived, verbose bool
+	var includeArchived, verbose, noWait bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "sync",
-		Short:       "Create and update the cards of existing work",
+		Use:   "sync",
+		Short: "Create and update the cards of existing work",
 		Long: "Create the cards that existing work is missing, retry failed ones and update stale ones, whatever the\n" +
-			"processor is doing. It exits with code 3 after printing the report when any item failed.",
+			"processor is doing. It exits with code 3 after printing the report when any item failed.\n\n" +
+			connectedCardJobHelp + "\nThere --verbose writes its lines once the job has ended.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.cardsSync(ctx, initiative, includeArchived, verbose)
+				return a.cardsSync(ctx, initiative, includeArchived, verbose, noWait)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&initiative, "initiative", "", "sync only this initiative, such as I-1")
 	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "include archived initiatives and documents")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "list the work already in sync and show progress on standard error")
+	addNoWaitFlag(cmd, &noWait)
 	return cmd
 }
 
 func (b *builder) cardsReconcileCommand() *cobra.Command {
 	var createdAfter string
-	var apply bool
+	var apply, noWait bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "reconcile",
-		Short:       "Find open cards that nothing in ralph owns and cancel them on request",
+		Use:   "reconcile",
+		Short: "Find open cards that nothing in ralph owns and cancel them on request",
 		Long: "Search the tracker for open cards that carry every configured label and classify each one. A card is an\n" +
 			"orphan when no ralph work owns it. Without --apply nothing changes. --apply moves each orphan to the\n" +
 			"cancelled status and needs --created-after and task_manager.jira.canceled_status; it never deletes a card\n" +
-			"and exits with code 3 after printing the report when any card failed.",
+			"and exits with code 3 after printing the report when any card failed.\n\n" +
+			connectedCardJobHelp + "\nThe server's canceled_status applies there, and with --apply the line for each card is written\n" +
+			"once the job has ended.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return a.cardsReconcile(ctx, createdAfter, apply)
+				return a.cardsReconcile(ctx, createdAfter, apply, noWait)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&createdAfter, "created-after", "", "only cards created on or after this date, as "+reconcileDateLayout)
 	cmd.Flags().BoolVar(&apply, "apply", false, "cancel the orphans instead of only listing them")
+	addNoWaitFlag(cmd, &noWait)
 	return cmd
 }
 
 const reconcileDateLayout = "YYYY-MM-DD"
 
-func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply bool) error {
+const connectedCardJobHelp = "In a connected clone the server does the work: the command queues a job there, waits for it to end\n" +
+	"and prints the report. Ctrl-C stops the wait (exit code 130), not the job."
+
+func addNoWaitFlag(cmd *cobra.Command, noWait *bool) {
+	cmd.Flags().BoolVar(noWait, "no-wait", false, "in a connected clone, print the queued job's ID instead of waiting for it")
+}
+
+// checkNoWait refuses --no-wait where there is no server to leave the work to.
+func (a *app) checkNoWait(noWait bool) error {
+	if noWait && a.cardQueue == nil {
+		return fmt.Errorf("%w: --no-wait needs a connected clone; here the command does the work itself", domain.ErrInvalid)
+	}
+	return nil
+}
+
+func (a *app) writeQueuedCardJob(id int64, err error) error {
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSON(a.rt.Out, struct {
+			JobID int64 `json:"job_id"`
+		}{id})
+	}
+	_, err = fmt.Fprintf(a.rt.Out, "queued card job %d\n", id)
+	return err
+}
+
+func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply, noWait bool) error {
+	if err := a.checkNoWait(noWait); err != nil {
+		return err
+	}
 	if apply {
 		if err := a.application.CheckProjectWritable(ctx); err != nil {
 			return err
@@ -121,6 +158,9 @@ func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply boo
 				_, _ = fmt.Fprintln(a.rt.Err, reconcileItemLine(it))
 			}
 		}
+	}
+	if noWait {
+		return a.writeQueuedCardJob(a.cardQueue.QueueCardReconcile(ctx, opts))
 	}
 	report, err := a.cards.ReconcileCards(ctx, opts)
 	if err != nil {
@@ -163,7 +203,10 @@ func reconcileItemLine(it cards.ReconcileItem) string {
 	}
 }
 
-func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived, verbose bool) error {
+func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived, verbose, noWait bool) error {
+	if err := a.checkNoWait(noWait); err != nil {
+		return err
+	}
 	if err := a.application.CheckProjectWritable(ctx); err != nil {
 		return err
 	}
@@ -177,6 +220,9 @@ func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived,
 	}
 	if verbose {
 		opts.Progress = func(it cards.SyncItem) { _, _ = fmt.Fprintln(a.rt.Err, syncItemLine(it)) }
+	}
+	if noWait {
+		return a.writeQueuedCardJob(a.cardQueue.QueueCardSync(ctx, opts))
 	}
 	report, err := a.cards.SyncCards(ctx, opts)
 	if err != nil {

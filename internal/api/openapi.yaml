@@ -4398,6 +4398,7 @@ components:
       properties:
         initiative_id: {type: string}
         include_archived: {type: boolean}
+        include_in_sync: {type: boolean}
         created_after: {type: string, format: date}
         apply: {type: boolean}
 
@@ -5081,6 +5082,7 @@ components:
             - {type: string}
             - {type: integer, format: int64, minimum: 1}
         include_archived: {type: boolean}
+        include_in_sync: {type: boolean, description: "The report lists the work already in sync."}
     QueueCardReconcile:
       type: object
       additionalProperties: false

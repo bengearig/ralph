@@ -32,13 +32,15 @@ type CardJobView struct {
 type CardJobParamsView struct {
 	InitiativeID    string `json:"initiative_id,omitempty"`
 	IncludeArchived bool   `json:"include_archived,omitempty"`
+	IncludeInSync   bool   `json:"include_in_sync,omitempty"`
 	CreatedAfter    string `json:"created_after,omitempty"`
 	Apply           bool   `json:"apply,omitempty"`
 }
 
 func cardJobView(j taskmanager.Job) CardJobView {
 	params := CardJobParamsView{
-		IncludeArchived: j.Params.IncludeArchived, CreatedAfter: j.Params.CreatedAfter, Apply: j.Params.Apply,
+		IncludeArchived: j.Params.IncludeArchived, IncludeInSync: j.Params.IncludeInSync,
+		CreatedAfter: j.Params.CreatedAfter, Apply: j.Params.Apply,
 	}
 	if j.Params.InitiativeID != 0 {
 		params.InitiativeID = domain.FormatID(domain.KindInitiative, j.Params.InitiativeID)
@@ -53,12 +55,16 @@ func cardJobView(j taskmanager.Job) CardJobView {
 type CardSyncInput struct {
 	InitiativeID    int64
 	IncludeArchived bool
+	// IncludeInSync lists the work already in sync in the report.
+	IncludeInSync bool
 }
 
 // QueueCardSync queues a sync of the project's cards, or returns the queued job
 // that asks for the same.
 func (s *Service) QueueCardSync(ctx context.Context, in CardSyncInput) (CardJobView, error) {
-	params := taskmanager.JobParams{InitiativeID: in.InitiativeID, IncludeArchived: in.IncludeArchived}
+	params := taskmanager.JobParams{
+		InitiativeID: in.InitiativeID, IncludeArchived: in.IncludeArchived, IncludeInSync: in.IncludeInSync,
+	}
 	return s.queueCardJob(ctx, taskmanager.JobSync, params, func(tx *Service) error {
 		if tx.cardProvider == "" {
 			return errNoTaskManager("sync")

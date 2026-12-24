@@ -124,11 +124,12 @@ func (b *builder) indexCommand() *cobra.Command {
 	var rebuild bool
 	var noProgress *bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
+		Annotations: map[string]string{annotationNotConnected: refusedServerDoes},
 		Use:         "index",
 		Short:       "Embed every chunk that is not embedded yet",
 		Long: "Embed the chunks written while the embedding provider was down, or after " +
-			"the model changed. With --rebuild, first rewrite every chunk from the current text.",
+			"the model changed. With --rebuild, first rewrite every chunk from the current text.\n\n" +
+			"A connected clone refuses it: the server does this work.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {

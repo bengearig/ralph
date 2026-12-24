@@ -100,6 +100,9 @@ type app struct {
 	buildVersion version.Info
 	// unready is why a connected clone has no backend, or nil.
 	unready error
+	// cardPoll and cardPatience time the wait for a server's card job; zero
+	// means the client's defaults. Tests set them.
+	cardPoll, cardPatience time.Duration
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -354,6 +357,10 @@ func withBuildVersion(v version.Info) appOption {
 	return func(a *app) { a.buildVersion = v }
 }
 
+func withCardWait(poll, patience time.Duration) appOption {
+	return func(a *app) { a.cardPoll, a.cardPatience = poll, patience }
+}
+
 func withHarnessLookup(f harnessLookup) appOption {
 	return func(a *app) { a.lookupHarness = f }
 }
@@ -467,6 +474,7 @@ func (b *builder) appOptions() []appOption {
 	return []appOption{
 		withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker),
 		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness), withBuildVersion(b.buildVersion),
+		withCardWait(b.cardPoll, b.cardPatience),
 	}
 }
 

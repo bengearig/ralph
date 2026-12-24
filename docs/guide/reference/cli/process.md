@@ -27,6 +27,8 @@ stays queued and does not fail the command; a store error does.
 
 Other commands make a pass of their own first unless processor.auto is false.
 
+A connected clone refuses it: the server does this work.
+
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--once` |  | bool | `false` | make one pass and return |
@@ -48,4 +50,4 @@ Prints how many event deliveries and index items are queued and how many of
 those have failed, then one line for each failed item, newest first, up to
 20\. A failed item whose next attempt is still ahead is marked waiting;
 "process --once --retry-now" retries it at once. Failed items do not fail the
-command.
+command. A connected clone refuses it: the server does this work.

@@ -114,6 +114,7 @@ func TestNewRefusesUnusableOptions(t *testing.T) {
 		"key with a newline":     func(o *Options) { o.Key = testKey + "\n" },
 		"negative timeout":       func(o *Options) { o.Timeout = -1 },
 		"negative poll interval": func(o *Options) { o.PollInterval = -1 },
+		"negative patience":      func(o *Options) { o.QueuedPatience = -1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -752,6 +753,71 @@ func TestCardJobWaitCanBeStopped(t *testing.T) {
 	close(stop)
 	if _, err := c.ReconcileCards(t.Context(), cards.ReconcileOptions{Stop: stop}); !errors.Is(err, cards.ErrStopped) {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestCardJobStillQueuedIsReportedOnce(t *testing.T) {
+	t.Parallel()
+
+	var reads atomic.Int32
+	var notices []int64
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			reply(w, http.StatusAccepted, `{"id":7,"state":"queued"}`)
+		case reads.Add(1) < 3:
+			reply(w, http.StatusOK, `{"id":7,"state":"queued"}`)
+		default:
+			reply(w, http.StatusOK, `{"id":7,"state":"done","report":{}}`)
+		}
+	}, func(o *Options) {
+		o.QueuedPatience = time.Nanosecond
+		o.OnStillQueued = func(job int64) { notices = append(notices, job) }
+	})
+	if _, err := c.SyncCards(t.Context(), cards.SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(notices, []int64{7}) {
+		t.Errorf("notices = %v", notices)
+	}
+}
+
+func TestCardJobCallbacksAndQueueing(t *testing.T) {
+	t.Parallel()
+
+	var bodies []string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, r.URL.Path+" "+string(data))
+		reply(w, http.StatusAccepted,
+			`{"id":7,"state":"done","report":{"items":[{"id":"I-1","outcome":"in sync","key":"K-1"}]}}`)
+	})
+	var progressed, reconciled int
+	if _, err := c.SyncCards(t.Context(), cards.SyncOptions{
+		IncludeInSync: true, Progress: func(cards.SyncItem) { progressed++ },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReconcileCards(t.Context(), cards.ReconcileOptions{OnItem: func(cards.ReconcileItem) { reconciled++ }}); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := c.QueueCardSync(t.Context(), cards.SyncOptions{InitiativeID: 3}); err != nil || id != 7 {
+		t.Errorf("QueueCardSync = %d, %v", id, err)
+	}
+	if id, err := c.QueueCardReconcile(t.Context(), cards.ReconcileOptions{Apply: true}); err != nil || id != 7 {
+		t.Errorf("QueueCardReconcile = %d, %v", id, err)
+	}
+	if progressed != 1 || reconciled != 1 {
+		t.Errorf("progress %d, items %d, want one each", progressed, reconciled)
+	}
+	want := []string{
+		`/v1/projects/alpha/card-jobs/sync {"include_in_sync":true}`,
+		`/v1/projects/alpha/card-jobs/reconcile {}`,
+		`/v1/projects/alpha/card-jobs/sync {"initiative_id":3}`,
+		`/v1/projects/alpha/card-jobs/reconcile {"apply":true}`,
+	}
+	if !slices.Equal(bodies, want) {
+		t.Errorf("requests = %q", bodies)
 	}
 }
 
