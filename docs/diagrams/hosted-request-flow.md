@@ -1,6 +1,6 @@
 # Hosted request flow
 
-A request to `ralph serve` from authentication and authorization to response, for project routes and administration routes, and the background delivery of webhooks from the event outbox. `GET /v1/health` and `GET /v1/openapi.yaml` need no key and are not shown. MCP over HTTP is planned and not built.
+A request to `ralph serve` from authentication and authorization to response, for project routes and administration routes, and the background delivery of webhooks from the event outbox. `GET /v1/health` and `GET /v1/openapi.yaml` need no key and are not shown. MCP over HTTP is planned and not built. Its design is under [MCP over HTTP](#mcp-over-http).
 
 ```mermaid
 sequenceDiagram
@@ -112,6 +112,57 @@ sequenceDiagram
         else Receiver fails
             W-->>D: Error or timeout
             D->>S: Record the attempt and schedule a retry
+        end
+    end
+```
+
+## MCP over HTTP
+
+The planned endpoint, not built yet: a request to `/projects/{slug}/mcp` on `ralph serve`, on the same listener as the API. There are no MCP sessions. Each request is authenticated and authorized by itself and gets a server built from the current grant, and the server sends nothing to the client on its own.
+
+```mermaid
+sequenceDiagram
+    actor C as MCP client
+    participant API as API server
+    participant Au as Identity and access
+    participant M as MCP server for the request
+    participant A as Application services
+    participant S as Store
+
+    C->>API: Request to /projects/{slug}/mcp with a bearer API key
+    alt Host name neither loopback nor listed in the server's settings, or a cross-origin browser request
+        API-->>C: Refuse
+    else Host name and origin allowed
+        API->>Au: Authenticate the key
+        Au->>S: Look up the key and its principal
+        alt Key missing, malformed, unknown, revoked or expired, or principal disabled
+            Au-->>API: Rejected
+            API-->>C: Reject as unauthenticated
+            Note over C,S: The key is checked on every request, so one revoked since the last request is rejected here
+        else Key valid
+            Au-->>API: The principal
+            API->>Au: Authorize the principal for the project in the path
+            Au->>S: Look up the project and the grant
+            alt Project does not exist, or the principal has no grant on it
+                Au-->>API: No project to show
+                API-->>C: Reject as not found, the same answer for both, so existence is not revealed
+            else Grant held
+                Au-->>API: The project and the role granted on it
+                alt Write grant, and the project is not archived
+                    API->>M: Build a server with the read and write tools
+                else Read-only grant, or the project is archived
+                    API->>M: Build a server with the read tools only
+                end
+                Note over M: Tools that need a checkout are not registered
+                API->>M: Pass on the MCP message
+                opt The message calls a tool that the server registers
+                    M->>A: Run the use case for the project, with the principal as actor
+                    A->>S: Read or write rows scoped to the project
+                    A-->>M: Result
+                end
+                M-->>API: MCP response
+                API-->>C: Plain JSON response
+            end
         end
     end
 ```
