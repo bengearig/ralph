@@ -19,10 +19,13 @@ Administers the principals, API keys, grants, projects and search index in the
 database that "ralph serve" serves, by opening it directly. It works while the
 server is running, and a change applies to the next request.
 
-The database is chosen as "ralph serve" chooses it: by storage.path, in the
-user config file, a --config file or RALPH_STORAGE\_\_PATH, with no
-default, and it is created or migrated as needed. No project config file is
-read, and --project-dir has no effect.
+The database is chosen as "ralph serve" chooses it, by storage.driver and the
+settings that go with it, in the user config file, a --config file or the
+environment. No project config file is read, and --project-dir has no effect.
+With sqlite, the default, it is the file at storage.path, which has no default
+and is created or migrated as needed. With postgres the connection URL is read
+from the environment variable that storage.postgres.url_env names, and the
+database must already have been migrated with "ralph db migrate".
 
 Anyone who can open the database can use these commands. They are not held to
 the API's rule that a usable administrator key must remain, so they are how to

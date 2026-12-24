@@ -25,7 +25,8 @@ import (
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
-// serverEnv runs server commands against one temporary database.
+// serverEnv runs server commands against one temporary database. An empty db
+// leaves storage.path unset.
 type serverEnv struct {
 	t  *testing.T
 	rt Runtime
@@ -47,7 +48,11 @@ func (e *serverEnv) run(args ...string) error {
 	rt.In, rt.IsTerminal = e.rt.In, e.rt.IsTerminal
 	rt.WorkDir, rt.ConfigDir = e.rt.WorkDir, e.rt.ConfigDir
 	rt.Environ, rt.StoreOptions = e.rt.Environ, e.rt.StoreOptions
-	b := newBuilder(withDatabase(rt, e.db))
+	rt.PostgresOptions, rt.DetectFileSystem = e.rt.PostgresOptions, e.rt.DetectFileSystem
+	if e.db != "" {
+		rt = withDatabase(rt, e.db)
+	}
+	b := newBuilder(rt)
 	b.clock = e.clock
 	err := b.execute(context.Background(), append([]string{"server"}, args...))
 	e.out, e.errOut = out.String(), errOut.String()

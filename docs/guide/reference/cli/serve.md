@@ -21,9 +21,18 @@ It needs no project: it reads no project config file, and --project-dir has no
 effect. Settings come from the user config file, --config, RALPH\_\* environment
 variables and flags.
 
-The database is set by storage.path, in the user config file, a --config file or
-RALPH_STORAGE\_\_PATH, and has no default. A relative path is taken
-from the working directory. It is created or migrated as needed.
+storage.driver chooses the database: sqlite, the default, or postgres.
+
+With sqlite it is the file at storage.path, set in the user config file, a
+--config file or RALPH_STORAGE\_\_PATH, and has no default. A relative
+path is taken from the working directory. It is created or migrated as needed.
+
+With postgres the connection URL is read from the environment variable that
+storage.postgres.url_env names, RALPH_POSTGRES_URL unless set otherwise. Every
+project in the database is served, and storage.path and storage.postgres.project
+are not used. serve never migrates the database: run "ralph db migrate" with
+the server's settings before the first start, and again after an upgrade that
+asks for it.
 
 Every request but GET /v1/health needs an API key, sent as
 "Authorization: Bearer \<key>".

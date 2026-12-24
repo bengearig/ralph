@@ -34,6 +34,7 @@ type runningServe struct {
 	t        *testing.T
 	address  string
 	database string
+	driver   string
 	cancel   context.CancelFunc
 	done     chan struct{}
 	err      error
@@ -64,9 +65,9 @@ func startServe(t *testing.T, rt Runtime, mod func(*builder), args ...string) *r
 	for {
 		select {
 		case line := <-log.writes:
-			var entry struct{ Msg, Address, Database string }
+			var entry struct{ Msg, Address, Database, Driver string }
 			if err := json.Unmarshal([]byte(line), &entry); err == nil && entry.Msg == "listening" {
-				s.address, s.database = entry.Address, entry.Database
+				s.address, s.database, s.driver = entry.Address, entry.Database, entry.Driver
 				return s
 			}
 		case <-s.done:
@@ -412,7 +413,7 @@ func TestServeAnnouncesExposure(t *testing.T) {
 	t.Parallel()
 	for _, exposed := range []bool{false, true} {
 		var out bytes.Buffer
-		announce(slog.New(slog.NewTextHandler(&out, nil)), "0.0.0.0:1", "/db", exposed)
+		announce(slog.New(slog.NewTextHandler(&out, nil)), "0.0.0.0:1", slog.String("database", "/db"), exposed)
 		if got := strings.Contains(out.String(), "level=WARN"); got != exposed {
 			t.Errorf("exposed %v, warning logged %v:\n%s", exposed, got, out.String())
 		}
