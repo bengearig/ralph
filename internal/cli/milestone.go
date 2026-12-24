@@ -54,7 +54,7 @@ func (b *builder) milestoneCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateMilestone(ctx, service.MilestoneInput{
+				v, err := a.application.CreateMilestone(ctx, service.MilestoneInput{
 					InitiativeID: initiative, Title: args[1], Slug: slug, Description: description,
 					Position: position, DependsOn: deps, Repository: repository,
 				})
@@ -99,7 +99,7 @@ func (b *builder) milestoneListCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				fetch := func(ctx context.Context) ([]service.MilestoneView, error) {
-					views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+					views, err := a.application.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
 					if views == nil {
 						views = []service.MilestoneView{}
 					}
@@ -158,11 +158,11 @@ func (b *builder) milestoneShowCommand() *cobra.Command {
 func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, error) {
 	waiting := a.newWaitingChecker()
 	return func(ctx context.Context) (milestoneDetail, error) {
-		v, err := a.svc.GetMilestone(ctx, id)
+		v, err := a.application.GetMilestone(ctx, id)
 		if err != nil {
 			return milestoneDetail{}, err
 		}
-		tasks, err := a.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
+		tasks, err := a.application.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
 		if err != nil {
 			return milestoneDetail{}, err
 		}
@@ -262,7 +262,7 @@ func (b *builder) milestoneUpdateCommand() *cobra.Command {
 					domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UpdateMilestone(ctx, id, patch)
+				v, err := a.application.UpdateMilestone(ctx, id, patch)
 				if err != nil {
 					return err
 				}
@@ -294,7 +294,7 @@ func (b *builder) milestoneDeleteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return runDelete(ctx, a, domain.KindMilestone, id, opts, a.svc.DeleteMilestone)
+				return runDelete(ctx, a, domain.KindMilestone, id, opts, a.application.DeleteMilestone)
 			})
 		},
 	}

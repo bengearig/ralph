@@ -29,7 +29,7 @@ func (o *deleteOptions) addFlags(flags *pflag.FlagSet) {
 // With --json only the final view is written, so the output stays one value.
 func runDelete(ctx context.Context, a *app, kind domain.Kind, id int64, o deleteOptions,
 	del func(context.Context, int64, bool) (service.DeleteView, error)) error {
-	preview, err := a.svc.PreviewDelete(ctx, kind, id, o.force)
+	preview, err := a.application.PreviewDelete(ctx, kind, id, o.force)
 	if err != nil {
 		if errors.Is(err, service.ErrNeedsForce) {
 			return fmt.Errorf("%w\nhint: pass --force to delete it anyway", err)

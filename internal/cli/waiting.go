@@ -61,7 +61,7 @@ func (w *waitingChecker) findings(ctx context.Context, m service.MilestoneView) 
 		id, err := domain.ParseID(domain.KindMilestone, ref)
 		if err == nil {
 			var f loop.DependencyFinding
-			if f, err = w.check(ctx, w.a.svc, w.a.cfg, w.a.projectDir, m, id); err == nil {
+			if f, err = w.check(ctx, w.a.localService(), w.a.cfg, w.a.projectDir, m, id); err == nil {
 				w.cache[key] = f
 				out = append(out, f)
 				continue

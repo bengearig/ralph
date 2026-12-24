@@ -68,7 +68,7 @@ errors.`,
 }
 
 func (a *app) syncBase(ctx context.Context, opts basebranch.SyncOptions) error {
-	res, err := basebranch.Sync(ctx, a.svc, a.cfg, a.projectDir, opts)
+	res, err := basebranch.Sync(ctx, a.localService(), a.cfg, a.projectDir, opts)
 	if err != nil {
 		return err
 	}

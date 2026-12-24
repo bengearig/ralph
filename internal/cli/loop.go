@@ -166,13 +166,13 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 		return loop.Outcome{}, err
 	}
 	plan, err := loop.Planner{
-		Service:      a.svc,
+		Service:      a.localService(),
 		Harness:      h,
 		Config:       a.cfg,
 		ProjectDir:   a.projectDir,
 		Force:        opts.force,
 		WarnOnly:     opts.dryRun,
-		Dependencies: loop.PlanDependencies(a.svc, a.cfg, a.projectDir),
+		Dependencies: loop.PlanDependencies(a.localService(), a.cfg, a.projectDir),
 	}.Plan(ctx, id)
 	if err != nil {
 		return loop.Outcome{}, err
@@ -191,7 +191,7 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 		a.warn("harness.claude_code.permission_mode is " + bypassPermissionsMode + ": the agent can run anything unprompted; use only in a sandbox")
 	}
 	out, runErr := loop.Runner{
-		Service:    a.svc,
+		Service:    a.localService(),
 		Config:     a.cfg,
 		ProjectDir: a.projectDir,
 		Executor:   executor.NewLocal(a.projectDir, h),
@@ -251,7 +251,7 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 		return err
 	}
 	opts.baseChecked = true
-	entries, err := loop.Overview(ctx, a.svc, a.cfg, a.projectDir, id, opts.force)
+	entries, err := loop.Overview(ctx, a.localService(), a.cfg, a.projectDir, id, opts.force)
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 // guardInitiativeBase applies the stale base guard to the base branch of the
 // initiative's first milestone that is not cancelled and is in this repository.
 func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOptions) ([]string, error) {
-	ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{})
+	ms, err := a.application.ListMilestones(ctx, id, service.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOption
 }
 
 func (a *app) printComplete(ctx context.Context, id int64, printf func(string, ...any) error) error {
-	i, err := a.svc.GetInitiative(ctx, id)
+	i, err := a.application.GetInitiative(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -330,7 +330,7 @@ func (a *app) printChain(ctx context.Context, id int64, opts loopOptions, entrie
 	var branch string
 	if opts.merge {
 		var err error
-		if branch, err = loop.ResolveInitiativeBranch(ctx, a.svc, a.cfg, id); err != nil {
+		if branch, err = loop.ResolveInitiativeBranch(ctx, a.localService(), a.cfg, id); err != nil {
 			return err
 		}
 		more, err := a.previewChainStep(ctx, id, step)
@@ -379,7 +379,7 @@ func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainSte
 	if step.Action != loop.ActionRun && step.Action != loop.ActionMerge {
 		return nil, nil
 	}
-	_, err := loop.CheckInitiativeBranch(ctx, a.svc, a.cfg, a.projectDir, id)
+	_, err := loop.CheckInitiativeBranch(ctx, a.localService(), a.cfg, a.projectDir, id)
 	if errors.Is(err, errs.ErrNeedsHuman) {
 		return []string{"would refuse: " + strings.TrimPrefix(err.Error(), errs.ErrNeedsHuman.Error()+": ")}, nil
 	}
@@ -391,7 +391,7 @@ func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainSte
 		return nil, err
 	}
 	plan, err := loop.Planner{
-		Service:    a.svc,
+		Service:    a.localService(),
 		Config:     a.cfg,
 		ProjectDir: a.projectDir,
 		Force:      true,
@@ -413,7 +413,7 @@ func (a *app) guardBase(ctx context.Context, id int64, opts loopOptions) ([]stri
 		}
 		return nil, err
 	}
-	rec, err := drift.CheckRepository(ctx, a.svc, id, drift.PrimaryRepository)
+	rec, err := drift.CheckRepository(ctx, a.localService(), id, drift.PrimaryRepository)
 	if err != nil {
 		return nil, err
 	}

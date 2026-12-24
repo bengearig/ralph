@@ -32,7 +32,7 @@ func (b *builder) cardsIDCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				id, source, err := a.svc.StoreID(ctx, false)
+				id, source, err := a.application.StoreID(ctx, false)
 				if err != nil {
 					return err
 				}
@@ -101,7 +101,7 @@ const reconcileDateLayout = "YYYY-MM-DD"
 func (a *app) newCardEngine() (*cards.Engine, error) {
 	return cards.NewEngine(cards.Engine{
 		Store:        a.st,
-		Source:       a.svc,
+		Source:       a.application,
 		ProviderName: a.cfg.TaskManager.Provider,
 		Provider:     a.cardProviderFunc(),
 		Config:       a.cfg.TaskManager,
@@ -112,7 +112,7 @@ func (a *app) newCardEngine() (*cards.Engine, error) {
 
 func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply bool) error {
 	if apply {
-		if err := a.svc.CheckProjectWritable(ctx); err != nil {
+		if err := a.application.CheckProjectWritable(ctx); err != nil {
 			return err
 		}
 	}
@@ -135,7 +135,7 @@ func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply boo
 	if err != nil {
 		return err
 	}
-	report, err := (&cards.Reconciler{Engine: engine, Finder: a.svc, Elsewhere: a.svc.InAnotherProject}).Reconcile(ctx, opts)
+	report, err := (&cards.Reconciler{Engine: engine, Finder: a.application, Elsewhere: a.application.InAnotherProject}).Reconcile(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func reconcileItemLine(it cards.ReconcileItem) string {
 }
 
 func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived, verbose bool) error {
-	if err := a.svc.CheckProjectWritable(ctx); err != nil {
+	if err := a.application.CheckProjectWritable(ctx); err != nil {
 		return err
 	}
 	opts := cards.SyncOptions{IncludeArchived: includeArchived, IncludeInSync: verbose}
@@ -195,7 +195,7 @@ func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived,
 	if err != nil {
 		return err
 	}
-	report, err := (&cards.Syncer{Engine: engine, Lister: a.svc}).Sync(ctx, opts)
+	report, err := (&cards.Syncer{Engine: engine, Lister: a.application}).Sync(ctx, opts)
 	if err != nil {
 		return err
 	}

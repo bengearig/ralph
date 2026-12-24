@@ -66,8 +66,8 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				svc := a.svc.WithImplicit()
-				target, err := a.svc.ResolveSource(ctx, args[0])
+				svc := a.localService().WithImplicit()
+				target, err := a.application.ResolveSource(ctx, args[0])
 				if err != nil {
 					return err
 				}
@@ -104,8 +104,8 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				svc := a.svc.WithImplicit()
-				target, err := a.svc.ResolveSource(ctx, args[0])
+				svc := a.localService().WithImplicit()
+				target, err := a.application.ResolveSource(ctx, args[0])
 				if err != nil {
 					return err
 				}
@@ -151,7 +151,7 @@ func (a *app) printOneOffRefresh(ctx context.Context, target service.SourceTarge
 	if err != nil {
 		return err
 	}
-	task, err := a.svc.WithImplicit().GetTask(ctx, target.TaskID)
+	task, err := a.localService().WithImplicit().GetTask(ctx, target.TaskID)
 	if err != nil {
 		return err
 	}
@@ -164,10 +164,10 @@ func (a *app) printOneOffRefresh(ctx context.Context, target service.SourceTarge
 }
 
 func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bool, now time.Time) error {
-	svc := a.svc.WithImplicit()
+	svc := a.localService().WithImplicit()
 	var targets []service.SourceTarget
 	if len(args) == 1 {
-		target, err := a.svc.ResolveSource(ctx, args[0])
+		target, err := a.application.ResolveSource(ctx, args[0])
 		if err != nil {
 			return err
 		}

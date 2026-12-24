@@ -33,7 +33,7 @@ func (b *builder) noteDeleteCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				del := func(ctx context.Context, id int64, _ bool) (service.DeleteView, error) {
-					return a.svc.DeleteNote(ctx, id)
+					return a.application.DeleteNote(ctx, id)
 				}
 				return runDelete(ctx, a, domain.KindNote, id, opts, del)
 			})

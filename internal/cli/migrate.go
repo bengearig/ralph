@@ -55,7 +55,7 @@ func (b *builder) migratePocCommand() *cobra.Command {
 }
 
 func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) error {
-	if err := a.svc.CheckProjectWritable(ctx); err != nil {
+	if err := a.application.CheckProjectWritable(ctx); err != nil {
 		return err
 	}
 	mapping, err := migrate.Map(src, migrate.Options{

@@ -141,7 +141,7 @@ func (a *app) performCardJobSafely(ctx context.Context, job taskmanager.Job, sto
 // the report, when one was made, and the number of items in it that failed.
 func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-chan struct{}) (json.RawMessage, int, error) {
 	if job.Kind == taskmanager.JobSync || job.Params.Apply {
-		if err := a.svc.CheckProjectWritable(ctx); err != nil {
+		if err := a.application.CheckProjectWritable(ctx); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -154,7 +154,7 @@ func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-ch
 	var made bool
 	switch job.Kind {
 	case taskmanager.JobSync:
-		r, rerr := (&cards.Syncer{Engine: engine, Lister: a.svc}).Sync(ctx, cards.SyncOptions{
+		r, rerr := (&cards.Syncer{Engine: engine, Lister: a.application}).Sync(ctx, cards.SyncOptions{
 			InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived, Stop: stop,
 		})
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
@@ -165,7 +165,7 @@ func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-ch
 				return nil, 0, fmt.Errorf("%w: created_after %q: %w", domain.ErrInvalid, job.Params.CreatedAfter, err)
 			}
 		}
-		reconciler := &cards.Reconciler{Engine: engine, Finder: a.svc, Elsewhere: a.svc.InAnotherProject}
+		reconciler := &cards.Reconciler{Engine: engine, Finder: a.application, Elsewhere: a.application.InAnotherProject}
 		r, rerr := reconciler.Reconcile(ctx, opts)
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
 	default:

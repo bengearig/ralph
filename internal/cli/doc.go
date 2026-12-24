@@ -46,7 +46,7 @@ func (b *builder) docCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateDocument(ctx, service.DocumentInput{
+				v, err := a.application.CreateDocument(ctx, service.DocumentInput{
 					InitiativeID: initiativeID, Kind: k, Title: args[0], Slug: slug, Body: text,
 				})
 				if err != nil {
@@ -92,7 +92,7 @@ func (b *builder) docListCommand() *cobra.Command {
 				f.Kind = k
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				views, err := a.svc.ListDocuments(ctx, f)
+				views, err := a.application.ListDocuments(ctx, f)
 				if err != nil {
 					return err
 				}
@@ -130,7 +130,7 @@ func (b *builder) docShowCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.GetDocument(ctx, id)
+				v, err := a.application.GetDocument(ctx, id)
 				if err != nil {
 					return err
 				}
@@ -180,7 +180,7 @@ func (b *builder) docUpdateCommand() *cobra.Command {
 				return fmt.Errorf("%w: pass --title, --kind, --body or --body-file", domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UpdateDocument(ctx, id, patch)
+				v, err := a.application.UpdateDocument(ctx, id, patch)
 				if err != nil {
 					return err
 				}
@@ -226,14 +226,14 @@ func (b *builder) docIDCommand(use, short string, flags func(*cobra.Command),
 func (b *builder) docArchiveCommand() *cobra.Command {
 	return b.docIDCommand("archive", "Archive a document, hiding it and making it read-only", nil,
 		func(ctx context.Context, a *app, id int64) (service.DocumentView, error) {
-			return a.svc.ArchiveDocument(ctx, id)
+			return a.application.ArchiveDocument(ctx, id)
 		})
 }
 
 func (b *builder) docUnarchiveCommand() *cobra.Command {
 	return b.docIDCommand("unarchive", "Make an archived document editable again", nil,
 		func(ctx context.Context, a *app, id int64) (service.DocumentView, error) {
-			return a.svc.UnarchiveDocument(ctx, id)
+			return a.application.UnarchiveDocument(ctx, id)
 		})
 }
 
@@ -244,7 +244,7 @@ func (b *builder) docPromoteCommand() *cobra.Command {
 			cmd.Flags().StringVar(&slug, "slug", "", "new slug to apply with the move, to resolve a slug clash")
 		},
 		func(ctx context.Context, a *app, id int64) (service.DocumentView, error) {
-			return a.svc.PromoteDocument(ctx, id, slug)
+			return a.application.PromoteDocument(ctx, id, slug)
 		})
 }
 
@@ -255,7 +255,7 @@ func (b *builder) docReturnCommand() *cobra.Command {
 			cmd.Flags().StringVar(&slug, "slug", "", "new slug to apply with the move, to resolve a slug clash")
 		},
 		func(ctx context.Context, a *app, id int64) (service.DocumentView, error) {
-			return a.svc.ReturnDocument(ctx, id, slug)
+			return a.application.ReturnDocument(ctx, id, slug)
 		})
 }
 
@@ -274,7 +274,7 @@ func (b *builder) docDeleteCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				del := func(ctx context.Context, id int64, _ bool) (service.DeleteView, error) {
-					return a.svc.DeleteDocument(ctx, id)
+					return a.application.DeleteDocument(ctx, id)
 				}
 				return runDelete(ctx, a, domain.KindDocument, id, opts, del)
 			})

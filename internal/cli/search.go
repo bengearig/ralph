@@ -52,7 +52,7 @@ func (b *builder) searchCommand() *cobra.Command {
 				in.InitiativeID = id
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				view, err := a.svc.Search(ctx, in)
+				view, err := a.application.Search(ctx, in)
 				if err != nil {
 					return withSearchHint(err)
 				}
@@ -129,7 +129,7 @@ func (b *builder) indexCommand() *cobra.Command {
 				report, err := func() (service.IndexReport, error) {
 					defer rep.Finish()
 					started := false
-					return a.svc.Reindex(ctx, rebuild, func(done, total int) {
+					return a.localService().Reindex(ctx, rebuild, func(done, total int) {
 						if !started {
 							started = true
 							rep.Start("embedding chunks", total)

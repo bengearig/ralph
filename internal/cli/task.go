@@ -40,7 +40,7 @@ func (b *builder) taskCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateTask(ctx, service.TaskInput{
+				v, err := a.application.CreateTask(ctx, service.TaskInput{
 					MilestoneID: milestone, Title: args[1], Description: description,
 					AcceptanceCriteria: criteria, Position: position,
 				})
@@ -69,7 +69,7 @@ func (b *builder) taskQuickCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateOneOff(ctx, service.OneOffInput{
+				v, err := a.application.CreateOneOff(ctx, service.OneOffInput{
 					Title: args[0], Description: description, AcceptanceCriteria: criteria, Repository: repository,
 				})
 				if err != nil {
@@ -107,7 +107,7 @@ func (b *builder) taskConvertCommand() *cobra.Command {
 				in.Repository = &repository
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.ConvertOneOff(ctx, id, in)
+				v, err := a.application.ConvertOneOff(ctx, id, in)
 				if err != nil {
 					return err
 				}
@@ -186,7 +186,7 @@ func (b *builder) taskListCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				fetch := func(ctx context.Context) ([]service.TaskView, error) {
-					views, err := a.svc.ListTasks(ctx, filter)
+					views, err := a.application.ListTasks(ctx, filter)
 					if views == nil {
 						views = []service.TaskView{}
 					}
@@ -218,7 +218,7 @@ func (b *builder) taskNextCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.NextTask(ctx, milestone)
+				v, err := a.application.NextTask(ctx, milestone)
 				if err != nil {
 					return err
 				}
@@ -269,7 +269,7 @@ func (b *builder) taskShowCommand() *cobra.Command {
 }
 
 func fetchTask(a *app, id int64) func(context.Context) (service.TaskView, error) {
-	return func(ctx context.Context) (service.TaskView, error) { return a.svc.GetTask(ctx, id) }
+	return func(ctx context.Context) (service.TaskView, error) { return a.application.GetTask(ctx, id) }
 }
 
 func taskState(v service.TaskView) watch.State {
@@ -312,7 +312,7 @@ func (b *builder) taskUpdateCommand() *cobra.Command {
 				return fmt.Errorf("%w: pass at least one of --title, --description, --criteria or --position", domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UpdateTask(ctx, id, patch)
+				v, err := a.application.UpdateTask(ctx, id, patch)
 				if err != nil {
 					return err
 				}
@@ -346,7 +346,7 @@ func (b *builder) taskStatusCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.SetTaskStatus(ctx, id, to, reason)
+				v, err := a.application.SetTaskStatus(ctx, id, to, reason)
 				if err != nil {
 					return err
 				}
@@ -379,7 +379,7 @@ func (b *builder) taskNoteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.AddTaskNote(ctx, id, k, args[1])
+				v, err := a.application.AddTaskNote(ctx, id, k, args[1])
 				if err != nil {
 					return err
 				}
@@ -406,7 +406,7 @@ func (b *builder) taskDeleteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return runDelete(ctx, a, domain.KindTask, id, opts, a.svc.DeleteTask)
+				return runDelete(ctx, a, domain.KindTask, id, opts, a.application.DeleteTask)
 			})
 		},
 	}

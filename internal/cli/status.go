@@ -83,7 +83,7 @@ func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context
 	waiting := a.newWaitingChecker()
 	plan := a.newPlanSummary()
 	return func(ctx context.Context) (statusDetail, error) {
-		v, err := a.svc.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+		v, err := a.application.Status(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
 		if err != nil {
 			return statusDetail{}, err
 		}

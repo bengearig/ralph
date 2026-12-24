@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/importer"
@@ -54,7 +55,7 @@ type Options struct {
 }
 
 // New builds an MCP server over svc. A nil log discards the SDK's logs.
-func New(svc *service.Service, version string, log *slog.Logger, opts Options) *mcp.Server {
+func New(svc application.Application, version string, log *slog.Logger, opts Options) *mcp.Server {
 	ins := instructions
 	if opts.Notice != "" {
 		ins += "\n\n" + opts.Notice
@@ -75,7 +76,7 @@ func New(svc *service.Service, version string, log *slog.Logger, opts Options) *
 }
 
 type tools struct {
-	svc            *service.Service
+	svc            application.Application
 	confirmOutline bool
 	projectRoot    string
 	importMaxBytes int

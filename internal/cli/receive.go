@@ -59,7 +59,7 @@ func (a *app) issueTracker() (issuetracker.Tracker, error) {
 }
 
 func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bool) error {
-	if err := a.svc.CheckReceive(asTask); err != nil {
+	if err := a.application.CheckReceive(asTask); err != nil {
 		return err
 	}
 	tracker, err := a.issueTracker()
@@ -77,7 +77,7 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bo
 	if asTask {
 		return a.receiveIssueTask(ctx, ref, issue, noSession)
 	}
-	v, err := a.svc.CreateInitiativeFromIssue(ctx, issue)
+	v, err := a.application.CreateInitiativeFromIssue(ctx, issue)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bo
 	if err != nil {
 		return err
 	}
-	src, ok, err := a.svc.GetSource(ctx, id)
+	src, ok, err := a.application.GetSource(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bo
 }
 
 func (a *app) receiveIssueTask(ctx context.Context, ref issuetracker.Ref, issue issuetracker.Issue, noSession bool) error {
-	v, err := a.svc.CreateOneOffFromIssue(ctx, issue)
+	v, err := a.application.CreateOneOffFromIssue(ctx, issue)
 	if err != nil {
 		return err
 	}

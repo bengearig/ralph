@@ -120,7 +120,7 @@ func pairTakes(opts *plansync.ImportOptions, sides, ids []string) error {
 
 func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error {
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Import(ctx, a.st, a.svc, a.project.Project.ID, dir, opts)
+	report, err := plansync.Import(ctx, a.st, a.localService(), a.project.Project.ID, dir, opts)
 	if err != nil {
 		return err
 	}

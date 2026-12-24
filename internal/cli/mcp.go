@@ -29,13 +29,13 @@ Logs go to stderr because stdout carries the protocol.`,
 				_, _ = fmt.Fprintln(b.rt.Err, fresh.warning)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				srv := mcpserver.New(a.svc, version.Get().Version, newLogger(a.rt.Err, a.cfg.Log), mcpserver.Options{
+				srv := mcpserver.New(a.application, version.Get().Version, newLogger(a.rt.Err, a.cfg.Log), mcpserver.Options{
 					ConfirmOutline:     a.cfg.Receive.ConfirmOutline,
 					Notice:             instructionNotice(fresh),
 					ProjectRoot:        a.projectDir,
 					ImportMaxFileBytes: a.cfg.Import.MaxFileBytes,
 					DriftInput: func(ctx context.Context, id int64) (drift.Input, error) {
-						return drift.NewInput(ctx, a.svc, a.cfg, a.projectDir, id)
+						return drift.NewInput(ctx, a.localService(), a.cfg, a.projectDir, id)
 					},
 				})
 				return srv.Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(a.rt.In), Writer: nopWriteCloser{a.rt.Out}})

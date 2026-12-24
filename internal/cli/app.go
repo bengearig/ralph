@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
@@ -36,8 +37,10 @@ import (
 	"github.com/bengearig/ralph/internal/writeback"
 )
 
-// app is an opened project: its store, its service and its configuration.
+// app is an opened project: its store, its application and its configuration.
 type app struct {
+	application application.Application
+	// svc is the local service; read it through localService.
 	svc        *service.Service
 	st         store.Store
 	project    store.ImplicitProject
@@ -204,7 +207,7 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 	if err != nil {
 		return nil, err
 	}
-	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
+	a := &app{application: svc, svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
 	for _, o := range opts {
 		o(a)
 	}
@@ -213,6 +216,10 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 	}
 	return a, nil
 }
+
+// localService is the service behind a.application, for what needs more than
+// that interface.
+func (a *app) localService() *service.Service { return a.svc }
 
 // newProcessor builds the processor of the app's project over its notifiers,
 // embedding with index when it has an embedder.
@@ -325,7 +332,7 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	if a.cfg.TaskManager.Provider != config.TaskManagerNone {
 		cn, err := cards.New(cards.Notifier{
 			Store:        a.st,
-			Source:       a.svc,
+			Source:       a.application,
 			ProviderName: a.cfg.TaskManager.Provider,
 			Provider:     a.cardProviderFunc(),
 			Config:       a.cfg.TaskManager,
@@ -339,7 +346,7 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	if a.cfg.IssueTracker.WritesBack() {
 		wn, err := writeback.New(writeback.Notifier{
 			Store:   a.st,
-			Source:  a.svc.WithImplicit(),
+			Source:  a.localService().WithImplicit(),
 			Tracker: a.writeBackTrackerFunc(),
 		})
 		if err != nil {

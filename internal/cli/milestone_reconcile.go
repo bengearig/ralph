@@ -77,7 +77,7 @@ it still needs a person, 1 on errors.`,
 }
 
 func (a *app) reconcileMilestone(ctx context.Context, id int64, actions drift.Actions) error {
-	in, err := drift.NewInput(ctx, a.svc, a.cfg, a.projectDir, id)
+	in, err := drift.NewInput(ctx, a.localService(), a.cfg, a.projectDir, id)
 	if err != nil {
 		return err
 	}

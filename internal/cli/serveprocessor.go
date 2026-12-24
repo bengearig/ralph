@@ -67,7 +67,7 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 				return nil, err
 			}
 			a := &app{
-				svc: svc, st: st, project: store.ImplicitProject{Project: p}, cfg: cfg, rt: b.rt,
+				application: svc, svc: svc, st: st, project: store.ImplicitProject{Project: p}, cfg: cfg, rt: b.rt,
 				log: log.With("project", p.Slug), sender: sender,
 			}
 			for _, o := range b.appOptions() {
