@@ -33,3 +33,8 @@ finished milestone with `ralph milestone merge`. For one pull request for a whol
 `ralph loop --initiative <ID> --merge` runs and merges its milestones into an initiative branch, and
 `ralph pr create --initiative <ID>` opens it.
 <!-- ralph:end -->
+
+## Tests
+
+Run race tests with `-gcflags='modernc.org/sqlite/lib=-race=false'`, as CI does, and write it into the test commands of
+task acceptance criteria. `docs/testing.md` explains why.
