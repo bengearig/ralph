@@ -11,6 +11,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
 	"github.com/bengearig/ralph/internal/store/storetest"
 )
 
@@ -45,7 +46,7 @@ func TestMigrations(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "ralph.db")
 		s := openStore(t, path)
-		ms, err := loadMigrations(migrationFS)
+		ms, err := sqlmigrate.Load(migrationFS)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +139,7 @@ func TestMigrations(t *testing.T) {
 		if err := second.db.QueryRowContext(t.Context(), `SELECT applied_at, (SELECT COUNT(*) FROM schema_migrations) FROM schema_migrations WHERE version = 1`).Scan(&again, &count); err != nil {
 			t.Fatal(err)
 		}
-		ms, err := loadMigrations(migrationFS)
+		ms, err := sqlmigrate.Load(migrationFS)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,9 +188,9 @@ func TestMigrations(t *testing.T) {
 				t.Parallel()
 				fsys := fstest.MapFS{}
 				for _, f := range tc.files {
-					fsys[migrationDir+"/"+f] = file
+					fsys[sqlmigrate.Dir+"/"+f] = file
 				}
-				ms, err := loadMigrations(fsys)
+				ms, err := sqlmigrate.Load(fsys)
 				if tc.wantErr == "" {
 					if err != nil || len(ms) != len(tc.files) {
 						t.Fatalf("got %d migrations, err %v", len(ms), err)
@@ -292,7 +293,7 @@ func TestOpenWithoutSync(t *testing.T) {
 			t.Errorf("PRAGMA %s = %q, want %q", name, got, want)
 		}
 	}
-	ms, err := loadMigrations(migrationFS)
+	ms, err := sqlmigrate.Load(migrationFS)
 	if err != nil {
 		t.Fatal(err)
 	}

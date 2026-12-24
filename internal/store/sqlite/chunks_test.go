@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
 )
 
 func schemaObjects(t *testing.T, db *sql.DB, kind string) []string {
@@ -60,14 +61,14 @@ func TestMigrationsIncludeChunks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ms, err := loadMigrations(migrationFS)
+		ms, err := sqlmigrate.Load(migrationFS)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, stmt := range []string{
 			`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`,
-			ms[0].sql,
-			`INSERT INTO schema_migrations VALUES (1, '` + ms[0].name + `', '2026-01-01T00:00:00Z')`,
+			ms[0].SQL,
+			`INSERT INTO schema_migrations VALUES (1, '` + ms[0].Name + `', '2026-01-01T00:00:00Z')`,
 			`INSERT INTO projects (stable_id, slug, name, created_at, updated_at) VALUES ('s', 'kept', 'Kept', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
 		} {
 			if _, err := old.ExecContext(t.Context(), stmt); err != nil {
