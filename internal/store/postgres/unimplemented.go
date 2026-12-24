@@ -17,130 +17,6 @@ func notImplemented(method string) error {
 	return fmt.Errorf("the PostgreSQL store does not implement %s yet: %w", method, errors.ErrUnsupported)
 }
 
-func (*Store) GetInitiative(context.Context, int64) (domain.Initiative, error) {
-	return domain.Initiative{}, notImplemented("GetInitiative")
-}
-
-func (*Store) ListInitiatives(context.Context, store.InitiativeFilter) ([]domain.Initiative, error) {
-	return nil, notImplemented("ListInitiatives")
-}
-
-func (*Store) UpdateInitiative(context.Context, *domain.Initiative) error {
-	return notImplemented("UpdateInitiative")
-}
-
-func (*Store) SetInitiativeGit(context.Context, int64, domain.InitiativeGit) error {
-	return notImplemented("SetInitiativeGit")
-}
-
-func (*Store) ClearInitiativeImplicit(context.Context, int64) error {
-	return notImplemented("ClearInitiativeImplicit")
-}
-
-func (*Store) SetInitiativeImplicit(context.Context, int64) error {
-	return notImplemented("SetInitiativeImplicit")
-}
-
-func (*Store) CreateMilestone(context.Context, *domain.Milestone) error {
-	return notImplemented("CreateMilestone")
-}
-
-func (*Store) GetMilestone(context.Context, int64) (domain.Milestone, error) {
-	return domain.Milestone{}, notImplemented("GetMilestone")
-}
-
-func (*Store) ListMilestones(context.Context, store.MilestoneFilter) ([]domain.Milestone, error) {
-	return nil, notImplemented("ListMilestones")
-}
-
-func (*Store) UpdateMilestone(context.Context, *domain.Milestone) error {
-	return notImplemented("UpdateMilestone")
-}
-
-func (*Store) SetMilestoneGit(context.Context, int64, domain.MilestoneGit) error {
-	return notImplemented("SetMilestoneGit")
-}
-
-func (*Store) SetMilestonePullRequest(context.Context, int64, domain.PullRequestRecord) error {
-	return notImplemented("SetMilestonePullRequest")
-}
-
-func (*Store) SetMilestoneMerged(context.Context, int64, time.Time) error {
-	return notImplemented("SetMilestoneMerged")
-}
-
-func (*Store) ReplaceMilestoneMerged(context.Context, int64, time.Time) error {
-	return notImplemented("ReplaceMilestoneMerged")
-}
-
-func (*Store) SetMilestoneInitiative(context.Context, int64, int64) error {
-	return notImplemented("SetMilestoneInitiative")
-}
-
-func (*Store) DeleteMilestone(context.Context, int64) error {
-	return notImplemented("DeleteMilestone")
-}
-
-func (*Store) SetMilestoneDependencies(context.Context, int64, []int64) error {
-	return notImplemented("SetMilestoneDependencies")
-}
-
-func (*Store) ListMilestoneDependencies(context.Context, int64, int64) (map[int64][]int64, error) {
-	return nil, notImplemented("ListMilestoneDependencies")
-}
-
-func (*Store) ListDependents(context.Context, int64) ([]int64, error) {
-	return nil, notImplemented("ListDependents")
-}
-
-func (*Store) CreateTask(context.Context, *domain.Task) error {
-	return notImplemented("CreateTask")
-}
-
-func (*Store) GetTask(context.Context, int64) (domain.Task, error) {
-	return domain.Task{}, notImplemented("GetTask")
-}
-
-func (*Store) ListTasks(context.Context, store.TaskFilter) ([]domain.Task, error) {
-	return nil, notImplemented("ListTasks")
-}
-
-func (*Store) UpdateTask(context.Context, *domain.Task) error {
-	return notImplemented("UpdateTask")
-}
-
-func (*Store) SetTaskCommit(context.Context, int64, string) error {
-	return notImplemented("SetTaskCommit")
-}
-
-func (*Store) SetTaskMilestone(context.Context, int64, int64) error {
-	return notImplemented("SetTaskMilestone")
-}
-
-func (*Store) DeleteTask(context.Context, int64) error {
-	return notImplemented("DeleteTask")
-}
-
-func (*Store) AddTaskNote(context.Context, *domain.TaskNote) error {
-	return notImplemented("AddTaskNote")
-}
-
-func (*Store) GetTaskNote(context.Context, int64) (domain.TaskNote, error) {
-	return domain.TaskNote{}, notImplemented("GetTaskNote")
-}
-
-func (*Store) ListTaskNotes(context.Context, int64) ([]domain.TaskNote, error) {
-	return nil, notImplemented("ListTaskNotes")
-}
-
-func (*Store) UpdateTaskNote(context.Context, *domain.TaskNote) error {
-	return notImplemented("UpdateTaskNote")
-}
-
-func (*Store) DeleteTaskNote(context.Context, int64) error {
-	return notImplemented("DeleteTaskNote")
-}
-
 func (*Store) ReplaceChunks(context.Context, store.Owner, []store.Chunk) error {
 	return notImplemented("ReplaceChunks")
 }
@@ -193,20 +69,12 @@ func (*Store) ListImportLinks(context.Context, int64) ([]domain.ImportLink, erro
 	return nil, notImplemented("ListImportLinks")
 }
 
-func (*Store) AppendEvent(context.Context, *event.Event) error {
-	return notImplemented("AppendEvent")
-}
-
 func (*Store) GetEvent(context.Context, int64, int64) (event.Event, error) {
 	return event.Event{}, notImplemented("GetEvent")
 }
 
 func (*Store) ListEvents(context.Context, int64, event.Filter) ([]event.Event, error) {
 	return nil, notImplemented("ListEvents")
-}
-
-func (*Store) MaxEventID(context.Context, int64) (int64, error) {
-	return 0, notImplemented("MaxEventID")
 }
 
 func (*Store) ConsumerMark(context.Context, int64, string) (int64, bool, error) {
@@ -249,16 +117,8 @@ func (*Store) CountDeliveries(context.Context, int64) (event.DeliveryCounts, err
 	return event.DeliveryCounts{}, notImplemented("CountDeliveries")
 }
 
-func (*Store) CreateWebhook(context.Context, *webhook.Subscription) error {
-	return notImplemented("CreateWebhook")
-}
-
 func (*Store) GetWebhookByName(context.Context, int64, string) (webhook.Subscription, error) {
 	return webhook.Subscription{}, notImplemented("GetWebhookByName")
-}
-
-func (*Store) ListWebhooks(context.Context, int64, bool) ([]webhook.Subscription, error) {
-	return nil, notImplemented("ListWebhooks")
 }
 
 func (*Store) SetWebhookActive(context.Context, int64, bool) error {

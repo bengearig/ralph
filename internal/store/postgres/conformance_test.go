@@ -10,7 +10,10 @@ import (
 )
 
 // Naming no group would run every group.
-var conformanceGroups = []string{"projects", "repositories", "documents", "meta"}
+var conformanceGroups = []string{
+	"projects", "repositories", "initiatives", "milestones", "dependencies", "tasks", "notes", "documents", "meta",
+	"transactions",
+}
 
 func TestConformance(t *testing.T) {
 	t.Parallel()

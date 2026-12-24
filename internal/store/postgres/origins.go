@@ -27,6 +27,13 @@ var removedOrigins = map[domain.Kind]string{
 		OR (kind = 'note' AND entity_id IN (SELECT n.id FROM task_notes n JOIN tasks t ON t.id = n.task_id
 			JOIN milestones m ON m.id = t.milestone_id WHERE m.initiative_id = $1))
 		OR (kind = 'document' AND entity_id IN (SELECT id FROM documents WHERE initiative_id = $1))`,
+	domain.KindMilestone: `(kind = 'milestone' AND entity_id = $1)
+		OR (kind = 'task' AND entity_id IN (SELECT id FROM tasks WHERE milestone_id = $1))
+		OR (kind = 'note' AND entity_id IN (SELECT n.id FROM task_notes n
+			JOIN tasks t ON t.id = n.task_id WHERE t.milestone_id = $1))`,
+	domain.KindTask: `(kind = 'task' AND entity_id = $1)
+		OR (kind = 'note' AND entity_id IN (SELECT id FROM task_notes WHERE task_id = $1))`,
+	domain.KindNote:     `kind = 'note' AND entity_id = $1`,
 	domain.KindDocument: `kind = 'document' AND entity_id = $1`,
 }
 

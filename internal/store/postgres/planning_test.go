@@ -2,11 +2,14 @@ package postgres
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/webhook"
 )
 
 func testProject(t *testing.T, st store.Store, slug string) domain.Project {
@@ -47,21 +50,31 @@ func insert(t *testing.T, s *Store, query string, args ...any) {
 	}
 }
 
-// The store cannot create milestones and tasks yet, so they are inserted.
-func insertMilestone(t *testing.T, s *Store, initiativeID int64, repositoryID *int64, slug string) (milestone, task int64) {
+func testMilestone(t *testing.T, st store.Store, initiativeID int64, repositoryID *int64, slug string) domain.Milestone {
 	t.Helper()
-	if err := s.q.QueryRow(t.Context(),
-		`INSERT INTO milestones (stable_id, initiative_id, repository_id, slug, title, position, created_at, updated_at)
-		 VALUES ($1, $2, $3, $1, $1, 1, '', '') RETURNING id`,
-		slug, initiativeID, repositoryID).Scan(&milestone); err != nil {
-		t.Fatal(err)
+	m := domain.Milestone{InitiativeID: initiativeID, RepositoryID: repositoryID, Slug: slug, Title: slug, Position: 1}
+	if err := st.CreateMilestone(t.Context(), &m); err != nil {
+		t.Fatalf("CreateMilestone: %v", err)
 	}
-	if err := s.q.QueryRow(t.Context(),
-		`INSERT INTO tasks (stable_id, milestone_id, title, status, position, created_at, updated_at)
-		 VALUES ($1, $2, $1, 'TODO', 1, '', '') RETURNING id`, slug, milestone).Scan(&task); err != nil {
-		t.Fatal(err)
+	return m
+}
+
+func testTask(t *testing.T, st store.Store, milestoneID int64) domain.Task {
+	t.Helper()
+	task := domain.Task{MilestoneID: milestoneID, Title: "task", Status: domain.StatusTodo, Position: 1}
+	if err := st.CreateTask(t.Context(), &task); err != nil {
+		t.Fatalf("CreateTask: %v", err)
 	}
-	return milestone, task
+	return task
+}
+
+func testNote(t *testing.T, st store.Store, taskID int64) domain.TaskNote {
+	t.Helper()
+	n := domain.TaskNote{TaskID: taskID, Kind: domain.NoteGeneral, Body: "note"}
+	if err := st.AddTaskNote(t.Context(), &n); err != nil {
+		t.Fatalf("AddTaskNote: %v", err)
+	}
+	return n
 }
 
 func TestDeleteProjectRemovesMilestonesThatNameRepositories(t *testing.T) {
@@ -79,8 +92,9 @@ func TestDeleteProjectRemovesMilestonesThatNameRepositories(t *testing.T) {
 		testRepository(t, s, p.ID, "primary")
 		r := testRepository(t, s, p.ID, "other")
 		i := testInitiative(t, s, p.ID, "initiative")
-		m, task := insertMilestone(t, s, i.ID, &r.ID, name)
-		insert(t, s, `INSERT INTO cards (kind, entity_id, provider) VALUES ('milestone', $1, 'jira')`, m)
+		m := testMilestone(t, s, i.ID, &r.ID, name)
+		task := testTask(t, s, m.ID).ID
+		insert(t, s, `INSERT INTO cards (kind, entity_id, provider) VALUES ('milestone', $1, 'jira')`, m.ID)
 		insert(t, s, `INSERT INTO origin_ids (kind, entity_id, origin_store_id, origin_display) VALUES ('task', $1, 'abc', 1)`, task)
 		return filled{project: p, repository: r, task: task}
 	}
@@ -121,7 +135,7 @@ func TestDeletesRemoveOriginIDs(t *testing.T) {
 	ctx := t.Context()
 	p := testProject(t, s, "origins")
 	i := testInitiative(t, s, p.ID, "initiative")
-	_, task := insertMilestone(t, s, i.ID, nil, "milestone")
+	task := testTask(t, s, testMilestone(t, s, i.ID, nil, "milestone").ID).ID
 	inside := testDocument(p.ID, "inside")
 	inside.InitiativeID = &i.ID
 	wide := testDocument(p.ID, "wide")
@@ -148,6 +162,48 @@ func TestDeletesRemoveOriginIDs(t *testing.T) {
 	}
 }
 
+func TestDeletesRemoveOriginIDsBelowAnInitiative(t *testing.T) {
+	t.Parallel()
+	s, _, _ := migratedStore(t)
+	ctx := t.Context()
+	p := testProject(t, s, "origins")
+	i := testInitiative(t, s, p.ID, "initiative")
+	origin := func(kind domain.Kind, id int64) {
+		insert(t, s, `INSERT INTO origin_ids (kind, entity_id, origin_store_id, origin_display) VALUES ($1, $2, 'abc', 1)`,
+			string(kind), id)
+	}
+	tree := func(slug string) (milestone, task, note int64) {
+		m := testMilestone(t, s, i.ID, nil, slug)
+		tk := testTask(t, s, m.ID)
+		n := testNote(t, s, tk.ID)
+		origin(domain.KindMilestone, m.ID)
+		origin(domain.KindTask, tk.ID)
+		origin(domain.KindNote, n.ID)
+		return m.ID, tk.ID, n.ID
+	}
+	milestone, _, _ := tree("first")
+	_, task, _ := tree("second")
+	_, _, note := tree("third")
+
+	steps := []struct {
+		name   string
+		delete func() error
+		left   int
+	}{
+		{"milestone", func() error { return s.DeleteMilestone(ctx, milestone) }, 6},
+		{"task", func() error { return s.DeleteTask(ctx, task) }, 4},
+		{"note", func() error { return s.DeleteTaskNote(ctx, note) }, 3},
+	}
+	for _, step := range steps {
+		if err := step.delete(); err != nil {
+			t.Fatalf("deleting the %s: %v", step.name, err)
+		}
+		if n := count(t, s, `SELECT COUNT(*) FROM origin_ids`); n != step.left {
+			t.Errorf("%d origin rows after deleting the %s, want %d", n, step.name, step.left)
+		}
+	}
+}
+
 func TestFailedWritesLeaveTheTransactionUsable(t *testing.T) {
 	t.Parallel()
 	s, _, _ := migratedStore(t)
@@ -158,7 +214,11 @@ func TestFailedWritesLeaveTheTransactionUsable(t *testing.T) {
 	if err := s.CreateDocument(ctx, &doc); err != nil {
 		t.Fatal(err)
 	}
-	testInitiative(t, s, p.ID, "taken")
+	i := testInitiative(t, s, p.ID, "taken")
+	other := testInitiative(t, s, p.ID, "other")
+	testMilestone(t, s, i.ID, nil, "taken")
+	moved := testMilestone(t, s, other.ID, nil, "taken")
+	task := testTask(t, s, moved.ID)
 
 	err := s.InTx(ctx, func(tx store.Store) error {
 		conflicts := map[string]func() error{
@@ -177,9 +237,36 @@ func TestFailedWritesLeaveTheTransactionUsable(t *testing.T) {
 				return tx.CreateDocument(ctx, &d)
 			},
 		}
+		conflicts["milestone"] = func() error {
+			return tx.CreateMilestone(ctx, &domain.Milestone{InitiativeID: i.ID, Slug: "taken", Title: "t", Position: 1})
+		}
+		conflicts["moved milestone"] = func() error { return tx.SetMilestoneInitiative(ctx, moved.ID, i.ID) }
+		conflicts["renamed initiative"] = func() error {
+			renamed := other
+			renamed.Slug = "taken"
+			return tx.UpdateInitiative(ctx, &renamed)
+		}
 		for name, create := range conflicts {
 			if err := create(); !errors.Is(err, store.ErrConflict) {
 				t.Errorf("%s: err = %v, want %v", name, err, store.ErrConflict)
+			}
+		}
+		missing := map[string]func() error{
+			"task": func() error {
+				return tx.CreateTask(ctx, &domain.Task{MilestoneID: 987654, Title: "t", Status: domain.StatusTodo, Position: 1})
+			},
+			"note": func() error {
+				return tx.AddTaskNote(ctx, &domain.TaskNote{TaskID: 987654, Kind: domain.NoteGeneral, Body: "b"})
+			},
+			"moved note": func() error {
+				n := testNote(t, tx, task.ID)
+				n.TaskID = 987654
+				return tx.UpdateTaskNote(ctx, &n)
+			},
+		}
+		for name, write := range missing {
+			if err := write(); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("%s: err = %v, want %v", name, err, store.ErrNotFound)
 			}
 		}
 		retried := testDocument(p.ID, "taken-2")
@@ -209,6 +296,11 @@ func TestTextPostgresCannotHold(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	i := testInitiative(t, s, p.ID, "initiative")
+	m := testMilestone(t, s, i.ID, nil, "milestone")
+	task := testTask(t, s, m.ID)
+	note := testNote(t, s, task.ID)
+
 	for name, bad := range map[string]string{"nul": "secret\x00value", "encoding": "secret\xffvalue"} {
 		err := s.InTx(ctx, func(tx store.Store) error {
 			editedProject, editedRepository, editedDocument := p, r, d
@@ -228,6 +320,26 @@ func TestTextPostgresCannotHold(t *testing.T) {
 				"meta value":       metaErr,
 				"meta key":         keyErr,
 			}
+			editedInitiative, editedMilestone, editedTask, editedNote := i, m, task, note
+			editedInitiative.Brief, editedMilestone.Description, editedTask.Description, editedNote.Body = bad, bad, bad, bad
+			newMilestone := domain.Milestone{InitiativeID: i.ID, Slug: "new", Title: bad, Position: 1}
+			newTask := domain.Task{MilestoneID: m.ID, Title: bad, Status: domain.StatusTodo, Position: 1}
+			maps.Copy(writes, map[string]error{
+				"UpdateInitiative":        tx.UpdateInitiative(ctx, &editedInitiative),
+				"SetInitiativeGit":        tx.SetInitiativeGit(ctx, i.ID, domain.InitiativeGit{Branch: bad}),
+				"CreateMilestone":         tx.CreateMilestone(ctx, &newMilestone),
+				"UpdateMilestone":         tx.UpdateMilestone(ctx, &editedMilestone),
+				"SetMilestoneGit":         tx.SetMilestoneGit(ctx, m.ID, domain.MilestoneGit{Branch: bad}),
+				"SetMilestonePullRequest": tx.SetMilestonePullRequest(ctx, m.ID, domain.PullRequestRecord{Provider: bad}),
+				"CreateTask":              tx.CreateTask(ctx, &newTask),
+				"UpdateTask":              tx.UpdateTask(ctx, &editedTask),
+				"AddTaskNote":             tx.AddTaskNote(ctx, &domain.TaskNote{TaskID: task.ID, Kind: domain.NoteGeneral, Body: bad}),
+				"UpdateTaskNote":          tx.UpdateTaskNote(ctx, &editedNote),
+				"AppendEvent": tx.AppendEvent(ctx, &event.Event{
+					ProjectID: p.ID, Type: event.Types()[0], Kind: domain.Kind(bad), Payload: []byte(`{}`),
+				}),
+				"CreateWebhook": tx.CreateWebhook(ctx, &webhook.Subscription{ProjectID: p.ID, Name: "hook", URL: bad, SecretEnv: "ENV"}),
+			})
 			for write, err := range writes {
 				if !errors.Is(err, domain.ErrInvalid) {
 					t.Errorf("%s, %s: err = %v, want %v", name, write, err, domain.ErrInvalid)
@@ -246,6 +358,10 @@ func TestTextPostgresCannotHold(t *testing.T) {
 			docs, err := tx.ListDocuments(ctx, store.DocumentFilter{ProjectID: p.ID, Kind: domain.DocKind(bad)})
 			if err != nil || len(docs) != 0 {
 				t.Errorf("%s, ListDocuments = %v, %v", name, docs, err)
+			}
+			tasks, err := tx.ListTasks(ctx, store.TaskFilter{ProjectID: p.ID, Statuses: []domain.Status{domain.Status(bad)}})
+			if err != nil || len(tasks) != 0 {
+				t.Errorf("%s, ListTasks = %v, %v", name, tasks, err)
 			}
 			// The transaction was not aborted.
 			_, err = tx.GetProject(ctx, p.ID)
