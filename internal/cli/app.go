@@ -149,6 +149,7 @@ func (rt Runtime) openOptions(baseDir string, cfg *config.Config) storeopen.Opti
 		BaseDir:          baseDir,
 		LookupEnv:        func(name string) (string, bool) { return lookupEnviron(rt.Environ, name) },
 		SQLite:           rt.StoreOptions,
+		Postgres:         rt.PostgresOptions,
 		DetectFileSystem: rt.DetectFileSystem,
 	}
 }

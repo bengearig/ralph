@@ -22,6 +22,7 @@ type Options struct {
 	BaseDir   string
 	LookupEnv func(name string) (string, bool)
 	SQLite    []sqlite.Option
+	Postgres  []postgres.Option
 	// DetectFileSystem replaces the detection of the database's file system; nil means the real one.
 	DetectFileSystem fscheck.Detector
 }
@@ -46,7 +47,7 @@ func openPostgres(ctx context.Context, o Options) (store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := postgres.Open(ctx, url)
+	st, err := postgres.Open(ctx, url, o.Postgres...)
 	if err != nil {
 		return nil, err
 	}

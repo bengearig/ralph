@@ -10,11 +10,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/postgres"
 	"github.com/bengearig/ralph/internal/store/postgres/postgrestest"
 	"github.com/bengearig/ralph/internal/storecheck"
 )
@@ -170,6 +172,36 @@ func TestPostgresProjects(t *testing.T) {
 	}
 	alpha.refused(db, []string{"status"}, storecheck.ErrStoreChanged,
 		"last used store zzz", "the Postgres database holds store")
+}
+
+func TestPostgresReportsABusyDatabase(t *testing.T) {
+	t.Parallel()
+	db := postgrestest.Database(t)
+	e := newPostgresCheckout(t, db, "alpha")
+	e.mustRun("db", "migrate")
+	e.mustRun("init", "--no-harness")
+	// The first command records the store identifier, which is a write.
+	e.mustRun("status")
+	writer, err := postgres.Open(t.Context(), db, postgres.WithMaxConns(postgrestest.MaxConns))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	e.rt.PostgresOptions = []postgres.Option{postgres.WithLockTimeout(50 * time.Millisecond)}
+	err = writer.InTx(t.Context(), func(store.Store) error {
+		out, err := e.run("initiative", "create", "Plan")
+		assertExitOne(t, err)
+		if !errors.Is(err, store.ErrBusy) || !strings.Contains(err.Error(), store.ErrBusy.Error()) || out != "" {
+			t.Errorf("initiative create: %q, %v; want the database reported busy", out, err)
+		}
+		if _, err := e.run("status"); err != nil {
+			t.Errorf("status while another process writes: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPostgresInitRace(t *testing.T) {
