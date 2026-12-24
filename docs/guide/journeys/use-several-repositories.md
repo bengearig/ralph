@@ -13,7 +13,7 @@ in both, give each repository its own project.
 
 A [hosted project](../operating/hosted-server.md) is the exception: there, each clone connected with
 [`ralph connect`](../reference/cli/connect.md) works the milestones of its own repository, as
-[below](#in-a-connected-clone).
+[below](#in-a-connected-clone). [Connect a clone to a hosted server](../operating/connected-clone.md) sets one up.
 
 ## One project per repository
 

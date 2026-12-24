@@ -12,7 +12,7 @@ own client calls the API.
 **A clone can plan and work on a server's project.**
 [`ralph connect`](../reference/cli/connect.md) connects a clone to a project on one. Planning, documents, search, Claude
 Code's tools, the loop, git drift, pull requests, merge and sync then work on the server's plan. The commands that still
-need a local database are refused in a connected clone.
+need a local database are refused in a connected clone. [Connect a clone](connected-clone.md) describes how.
 
 ## What it is, and its limits
 
