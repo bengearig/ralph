@@ -368,9 +368,6 @@ type Store interface {
 	StaleChunks(ctx context.Context, projectID int64, model string, limit int) ([]Chunk, error)
 	// CountStaleChunks counts the chunks StaleChunks would return without a limit.
 	CountStaleChunks(ctx context.Context, projectID int64, model string) (int, error)
-	// EmbeddedChunks returns the filtered chunks embedded by the model, in
-	// ascending ID order.
-	EmbeddedChunks(ctx context.Context, model string, f ChunkFilter) ([]Chunk, error)
 	// SimilarChunks returns, for each of up to limit owners, the filtered chunk
 	// embedded by the model with the highest cosine similarity to query,
 	// skipping vectors of another length. Hits are ordered by score descending,

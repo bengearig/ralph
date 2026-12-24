@@ -268,23 +268,6 @@ func (s *Store) CountStaleChunks(ctx context.Context, projectID int64, model str
 	return n, nil
 }
 
-// EmbeddedChunks returns the filtered chunks embedded by the model.
-func (s *Store) EmbeddedChunks(ctx context.Context, model string, f store.ChunkFilter) ([]store.Chunk, error) {
-	const what = "listing embedded chunks"
-	if err := requireChunkProject(f.ProjectID, what); err != nil {
-		return nil, err
-	}
-	if err := checkText(what, model); err != nil {
-		return nil, err
-	}
-	var args queryArgs
-	conds := chunkConditions(f, &args)
-	conds = append(conds, `c.embedding IS NOT NULL`, `c.model = `+args.add(model))
-	return queryAll(ctx, s.q, what, scanChunk,
-		`SELECT `+chunkColumns+` FROM chunks c JOIN `+chunkOwners+`
-		 WHERE `+strings.Join(conds, ` AND `)+` ORDER BY c.id`, args...)
-}
-
 // KeywordSearch returns the filtered chunks matching any word of the query,
 // best first. Postgres matches and stems; the ranking is the shared BM25,
 // because ts_rank does not weigh rare words above common ones.

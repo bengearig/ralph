@@ -40,7 +40,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"AddImportLink", "AddTaskNote", "ClearInitiativeImplicit", "Close", "CountStaleChunks", "CreateDocument", "CreateImport", "CreateInitiative", "CreateMilestone",
 		"CreateProject", "CreateRepository", "CreateTask", "DeleteDocument",
 		"DeleteInitiative", "DeleteMilestone", "DeleteRepository", "DeleteTask", "DeleteProject",
-		"DeleteTaskNote", "EmbeddedChunks", "GetDocument", "GetImportByPath", "GetInitiative", "GetMeta", "GetMilestone",
+		"DeleteTaskNote", "GetDocument", "GetImportByPath", "GetInitiative", "GetMeta", "GetMilestone",
 		"GetProject", "GetProjectBySlug", "GetRepository", "GetTask", "GetTaskNote",
 		"HasEmbeddedChunks", "InTx", "KeywordSearch", "ListDependents", "ListDocuments", "ListImportLinks", "ListImports", "ListInitiatives",
 		"ListMilestoneDependencies", "ListMilestones", "ListProjects",

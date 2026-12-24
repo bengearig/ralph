@@ -78,22 +78,29 @@ func (ix *Index) Search(ctx context.Context, st store.Store, projectID int64, q 
 		for i, h := range hits {
 			scored[i] = store.SimilarHit(h)
 		}
-		return Result{Mode: ModeKeyword, Hits: bestPerOwner(scored, q.Limit)}, nil
+		return Result{Mode: ModeKeyword, Hits: toHits(similarity.BestPerOwner(scored, q.Limit))}, nil
 	}
 	return ix.vectorSearch(ctx, st, projectID, q, filter)
 }
 
 func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int64, q Query, filter store.ChunkFilter) (Result, error) {
 	model := ix.Embedder.Model()
-	candidates, err := st.EmbeddedChunks(ctx, model, filter)
+	embedded, err := st.HasEmbeddedChunks(ctx, model, filter)
 	if err != nil {
-		return Result{}, fmt.Errorf("load embedded chunks: %w", err)
+		return Result{}, fmt.Errorf("look for embedded chunks: %w", err)
 	}
-	pending, err := st.CountStaleChunks(ctx, projectID, model)
-	if err != nil {
-		return Result{}, fmt.Errorf("count unembedded chunks: %w", err)
+	countPending := func() (int, error) {
+		n, err := st.CountStaleChunks(ctx, projectID, model)
+		if err != nil {
+			return 0, fmt.Errorf("count unembedded chunks: %w", err)
+		}
+		return n, nil
 	}
-	if len(candidates) == 0 {
+	if !embedded {
+		pending, err := countPending()
+		if err != nil {
+			return Result{}, err
+		}
 		if pending > 0 {
 			return Result{}, fmt.Errorf("%w %q; run \"%s index\"", ErrNotIndexed, model, names.Binary)
 		}
@@ -117,15 +124,15 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 		}
 		return Result{}, fmt.Errorf("embedding the query: %w", err)
 	}
-	qv := vecs[0]
-	scored := make([]store.SimilarHit, 0, len(candidates))
-	for _, c := range candidates {
-		if len(c.Embedding) != len(qv) {
-			continue
-		}
-		scored = append(scored, store.SimilarHit{Chunk: c, Score: similarity.Cosine(qv, c.Embedding)})
+	best, err := st.SimilarChunks(ctx, model, vecs[0], filter, q.Limit)
+	if err != nil {
+		return Result{}, fmt.Errorf("similarity search: %w", err)
 	}
-	res := Result{Mode: ModeVector, Hits: bestPerOwner(scored, q.Limit), Pending: pending}
+	pending, err := countPending()
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Mode: ModeVector, Hits: toHits(best), Pending: pending}
 	if pending > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf(
 			"%d chunk(s) are not embedded yet and were not searched; run \"%s index\"", pending, names.Binary))
@@ -133,9 +140,7 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 	return res, nil
 }
 
-// bestPerOwner is each owner's best chunk as a hit, cut at limit.
-func bestPerOwner(scored []store.SimilarHit, limit int) []Hit {
-	best := similarity.BestPerOwner(scored, limit)
+func toHits(best []store.SimilarHit) []Hit {
 	hits := make([]Hit, len(best))
 	for i, s := range best {
 		hits[i] = Hit{

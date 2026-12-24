@@ -275,24 +275,6 @@ func (s *Store) CountStaleChunks(ctx context.Context, projectID int64, model str
 	return n, nil
 }
 
-// EmbeddedChunks returns the filtered chunks embedded by the model.
-func (s *Store) EmbeddedChunks(ctx context.Context, model string, f store.ChunkFilter) ([]store.Chunk, error) {
-	const what = "listing embedded chunks"
-	if err := requireChunkProject(f.ProjectID, what); err != nil {
-		return nil, err
-	}
-	conds, args := chunkConditions(f)
-	conds = append(conds, `c.embedding IS NOT NULL`, `c.model = ?`)
-	args = append(args, model)
-	rows, err := s.q.QueryContext(ctx,
-		`SELECT `+chunkColumns+` FROM chunks c JOIN `+chunkOwners+`
-		 WHERE `+strings.Join(conds, ` AND `)+` ORDER BY c.id`, args...)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	return collectRows(rows, what, scanChunk)
-}
-
 // SimilarChunks scores every filtered chunk of the query's length.
 func (s *Store) SimilarChunks(ctx context.Context, model string, query []float32, f store.ChunkFilter, limit int) ([]store.SimilarHit, error) {
 	const what = "searching chunks by similarity"

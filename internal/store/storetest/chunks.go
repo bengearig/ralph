@@ -99,11 +99,16 @@ func keywordSearch(t *testing.T, st store.Store, query string, f store.ChunkFilt
 	return hits
 }
 
+// embeddedChunks returns each owner's best chunk for a vector of length 1.
 func embeddedChunks(t *testing.T, st store.Store, model string, f store.ChunkFilter) []store.Chunk {
 	t.Helper()
-	list, err := st.EmbeddedChunks(t.Context(), model, f)
-	noErr(t, "EmbeddedChunks", err)
-	return list
+	hits, err := st.SimilarChunks(t.Context(), model, []float32{1}, f, 0)
+	noErr(t, "SimilarChunks", err)
+	out := make([]store.Chunk, len(hits))
+	for i, h := range hits {
+		out[i] = h.Chunk
+	}
+	return out
 }
 
 func staleChunks(t *testing.T, st store.Store, projectID int64, model string, limit int) []store.Chunk {
@@ -289,7 +294,7 @@ var chunkCases = []Case{
 	},
 	{
 		Name:   "stale-chunks-follow-the-model",
-		Covers: []string{"StaleChunks", "CountStaleChunks", "EmbeddedChunks", "SetEmbedding", "ReplaceChunks"},
+		Covers: []string{"StaleChunks", "CountStaleChunks", "SimilarChunks", "SetEmbedding", "ReplaceChunks", "OwnerChunks"},
 		Run: func(t *testing.T, st store.Store) {
 			w := newChunkWorld(t, st)
 			replaceChunks(t, st, w.owners()["task"], textChunks("none", "other", "current", "current too"))
@@ -306,14 +311,14 @@ var chunkCases = []Case{
 			wantIDs(t, "stale", chunkIDs(staleChunks(t, st, w.project.ID, "new", 0)), []int64{got[0].ID, got[1].ID})
 			wantIDs(t, "stale limit 1", chunkIDs(staleChunks(t, st, w.project.ID, "new", 1)), []int64{got[0].ID})
 			wantIDs(t, "stale limit 5", chunkIDs(staleChunks(t, st, w.project.ID, "new", 5)), []int64{got[0].ID, got[1].ID})
-			wantIDs(t, "embedded", chunkIDs(embeddedChunks(t, st, "new", w.filter())), []int64{got[2].ID, got[3].ID})
+			wantIDs(t, "embedded", chunkIDs(embeddedChunks(t, st, "new", w.filter())), []int64{got[2].ID})
 			wantIDs(t, "embedded by old", chunkIDs(embeddedChunks(t, st, "old", w.filter())), []int64{got[1].ID})
 			n, err = st.CountStaleChunks(t.Context(), w.project.ID, "unused")
 			noErr(t, "CountStaleChunks unused", err)
 			if n != 4 {
 				t.Errorf("stale count for an unused model = %d, want 4", n)
 			}
-			for _, c := range embeddedChunks(t, st, "new", w.filter()) {
+			for _, c := range ownerChunks(t, st, w.owners()["task"])[1:] {
 				if len(c.Embedding) != 1 {
 					t.Errorf("embedded chunk %d has vector %v", c.ID, c.Embedding)
 				}
@@ -322,7 +327,7 @@ var chunkCases = []Case{
 	},
 	{
 		Name:   "chunk-lists-are-scoped-to-the-project",
-		Covers: []string{"StaleChunks", "CountStaleChunks", "EmbeddedChunks", "KeywordSearch", "ReplaceChunks", "SetEmbedding"},
+		Covers: []string{"StaleChunks", "CountStaleChunks", "SimilarChunks", "KeywordSearch", "ReplaceChunks", "SetEmbedding"},
 		Run: func(t *testing.T, st store.Store) {
 			a, b := newChunkWorld(t, st), newChunkWorld(t, st)
 			for _, w := range []chunkWorld{a, b} {
@@ -368,21 +373,19 @@ var chunkCases = []Case{
 	},
 	{
 		Name:   "chunk-queries-require-a-project",
-		Covers: []string{"StaleChunks", "CountStaleChunks", "EmbeddedChunks", "KeywordSearch"},
+		Covers: []string{"StaleChunks", "CountStaleChunks", "KeywordSearch"},
 		Run: func(t *testing.T, st store.Store) {
 			_, err := st.StaleChunks(t.Context(), 0, "m", 0)
 			wantErr(t, "StaleChunks", err, domain.ErrInvalid)
 			_, err = st.CountStaleChunks(t.Context(), 0, "m")
 			wantErr(t, "CountStaleChunks", err, domain.ErrInvalid)
-			_, err = st.EmbeddedChunks(t.Context(), "m", store.ChunkFilter{})
-			wantErr(t, "EmbeddedChunks", err, domain.ErrInvalid)
 			_, err = st.KeywordSearch(t.Context(), "word", store.ChunkFilter{}, 0)
 			wantErr(t, "KeywordSearch", err, domain.ErrInvalid)
 		},
 	},
 	{
 		Name:   "chunk-filters-select-kinds-and-initiatives",
-		Covers: []string{"EmbeddedChunks", "KeywordSearch", "ReplaceChunks", "SetEmbedding"},
+		Covers: []string{"SimilarChunks", "KeywordSearch", "ReplaceChunks", "SetEmbedding"},
 		Run: func(t *testing.T, st store.Store) {
 			w := newChunkWorld(t, st)
 			other := newInitiative(t, st, w.project.ID)
@@ -415,7 +418,7 @@ var chunkCases = []Case{
 	},
 	{
 		Name:   "exclude-archived-hides-archived-chunks",
-		Covers: []string{"EmbeddedChunks", "KeywordSearch", "ReplaceChunks", "SetEmbedding"},
+		Covers: []string{"SimilarChunks", "KeywordSearch", "ReplaceChunks", "SetEmbedding"},
 		Run: func(t *testing.T, st store.Store) {
 			w := newChunkWorld(t, st)
 			spare := newInitiative(t, st, w.project.ID)

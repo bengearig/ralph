@@ -204,8 +204,11 @@ func TestChunksPostgresCannotHoldAreInvalid(t *testing.T) {
 		t.Errorf("SetEmbedding: err = %v, want %v", err, domain.ErrInvalid)
 	}
 	f := store.ChunkFilter{ProjectID: projectID}
-	if _, err := s.EmbeddedChunks(ctx, "\x00", f); !errors.Is(err, domain.ErrInvalid) {
-		t.Errorf("EmbeddedChunks: err = %v, want %v", err, domain.ErrInvalid)
+	if _, err := s.SimilarChunks(ctx, "\x00", []float32{1}, f, 0); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("SimilarChunks: err = %v, want %v", err, domain.ErrInvalid)
+	}
+	if _, err := s.HasEmbeddedChunks(ctx, "\x00", f); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("HasEmbeddedChunks: err = %v, want %v", err, domain.ErrInvalid)
 	}
 	if _, err := s.StaleChunks(ctx, projectID, "\x00", 0); !errors.Is(err, domain.ErrInvalid) {
 		t.Errorf("StaleChunks: err = %v, want %v", err, domain.ErrInvalid)
