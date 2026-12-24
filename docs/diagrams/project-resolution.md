@@ -1,12 +1,13 @@
 # Project resolution
 
-How a request becomes a project: local use, a hosted request, and remote mode. Remote mode and MCP over HTTP are planned and not built. Administration routes of the API act on the server and need an administrator, not a grant.
+How a request becomes a project: local use, a hosted request, and a connected clone. MCP over HTTP is planned and not built. `ralph connect` is not shown: it is what sets up and approves a connection. Administration routes of the API act on the server and need an administrator, not a grant.
 
 ```mermaid
 flowchart TD
     subgraph local["Local: a repository using its configured database"]
         l1["Command or stdio MCP started in the repository"] --> l2["Find the nearest .ralph directory above the working directory"]
-        l2 --> driver{"storage.driver?"}
+        l2 --> conn{"remote.url set?"}
+        conn -- no --> driver{"storage.driver?"}
         driver -- sqlite --> l3{"Project exists in the database?"}
         l3 -- no --> l4["Create the implicit project and bind this repository to it as its primary repository"]
         l3 -- yes --> l5["Use that project"]
@@ -30,13 +31,18 @@ flowchart TD
         h5 -- yes --> h7["Use that project"]
     end
 
-    subgraph remote["Remote mode (planned): a local clone bound to a hosted project"]
-        r1["Command or stdio MCP started in the clone"] --> r2["Read the hosted URL, the project slug, and the API key variable name from local configuration"]
-        r2 --> r3["Read the API key from that environment variable"]
-        r3 --> r4["Call the hosted API at /v1/projects/{slug}/..."]
+    subgraph remote["Connected clone: a checkout bound to a hosted project"]
+        r1{"This machine approved the URL and key variable?"}
+        r1 -- no --> r2["Fail naming ralph connect"]
+        r1 -- yes --> r3{"Variable named by remote.key_env set?"}
+        r3 -- no --> r4["Fail naming the variable"]
+        r3 -- yes --> r5["Call the API at /v1/projects/{remote.project}/..., opening no local database"]
     end
 
-    r4 --> h1
+    conn -- yes --> r1
+    r5 --> h1
     l5 --> scope["Every application call carries the project, and every store query is scoped to it"]
     h7 --> scope
 ```
+
+In a connected clone that fails one of these checks, `ralph mcp` still starts, outside a loop's session, and each tool call reports the reason.

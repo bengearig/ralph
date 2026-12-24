@@ -5,8 +5,11 @@ The three ways clones share one plan, and how IDs stay distinguishable.
 ```mermaid
 flowchart TB
     subgraph hostedroute["Hosted ralph"]
-        ha["Clone A in remote mode (planned)"] --> hapi["Hosted API with API keys"]
-        hb["Clone B in remote mode (planned)"] --> hapi
+        ha["Connected clone A"] --> hapi["Hosted API with API keys"]
+        hb["Connected clone B"] --> hapi
+        hapi --- hclaim["A clone claims a milestone while its loop runs it, and another is refused"]
+        ha -- "milestone branches, pushed after each task by default" --> hgit[("Git remote")]
+        hgit -- "fetched before the milestone is worked" --> hb
         hapi --> hpg[("SQLite on the server's disk, or a Postgres database holding several projects: one plan per project")]
     end
 

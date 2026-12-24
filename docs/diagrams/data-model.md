@@ -384,6 +384,10 @@ Table names are the entity names in lower case and plural, such as `task_notes` 
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
 
+### Claims
+
+A MILESTONE_CLAIM says which clone is running a milestone, or the one-off task whose hidden milestone it is, and there is at most one for each milestone. It has no expiry, records no event and is not part of exported plan files. The holder is an ID that the clone keeps in its untracked `.ralph/clone_id`, not in the database. A local project makes no claims and uses the loop lock instead.
+
 ### Deleting a project
 
 Only an archived project can be deleted. Every row that belongs to it goes in one transaction, its grants included; principals, keys and STORE_META stay. CARD rows, which carry no foreign key, go too, those of resources deleted earlier included. No event is recorded, so pending deliveries are discarded and the cards at the task manager are left as they are.

@@ -21,7 +21,9 @@ sequenceDiagram
     else Key valid
         Au-->>API: The principal
 
-        alt Route of a project's plan, under /v1/projects/{slug}/..., reading the project included
+        alt The Ralph-Version header names a build that does not go with the server's
+            API-->>C: Reject as a version mismatch
+        else Route of a project's plan, under /v1/projects/{slug}/..., reading the project included
             API->>Au: Authorize the principal for the project in the path
             alt Project does not exist, or the principal has no grant on it
                 Au-->>API: No project to show
@@ -49,7 +51,11 @@ sequenceDiagram
                         A->>S: Roll back
                         A-->>API: Version mismatch
                         API-->>C: Reject as changed since it was read
-                    else No If-Match tag, or it still matches
+                    else Delete, archive or convert of work with a claimed milestone
+                        A->>S: Roll back
+                        A-->>API: Claimed
+                        API-->>C: Reject as claimed, naming the holder
+                    else Change allowed
                         A->>S: Write rows scoped to the project
                         A->>S: Insert events into the outbox, naming the principal who made the change
                         A->>S: Commit
