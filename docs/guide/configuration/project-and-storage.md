@@ -55,7 +55,7 @@ The [hosted ralph](../operating/hosted-server.md) a clone is connected to. A clo
 | `remote.project` | `""` | The slug of the project on the server: lowercase letters and digits separated by single dashes, at most 60 characters. Required when `remote.url` is set. |
 | `remote.key_env` | `RALPH_API_KEY` | The name of the environment variable holding the API key. Must name a variable, with no spaces or `=`, when `remote.url` is set. |
 | `remote.repository` | `""` | The name, in the server's project, of the repository this clone is a clone of. |
-| `remote.push_after_task` | `true` | `true` or `false`. Whether the milestone's branch is pushed after each task. |
+| `remote.push_after_task` | `true` | `true` or `false`. Whether the loop [pushes](../systems/loop.md#pushing) the milestone's branch after each task. |
 | `remote.timeout` | `30s` | The longest one request to the server may take. Must be positive. |
 
 A committed project file can name any server and any variable, so each machine approves the pair of URL and variable

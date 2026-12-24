@@ -130,6 +130,9 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 		}
 		return out, err
 	}
+	if err := br.pushPending(ctx); err != nil {
+		return out, pushStopped(ctx, &out, f, err)
+	}
 
 	now := r.Now
 	if now == nil {
@@ -218,6 +221,7 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 			return out, err2
 		}
 		previous = nil
+		committed := false
 		if after.Status != string(domain.StatusDone) {
 			previous = &after
 		}
@@ -231,6 +235,7 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 				return out, err
 			}
 			if hash != "" {
+				committed = true
 				out.Commits = append(out.Commits, hash)
 			}
 		case domain.StatusTodo:
@@ -243,6 +248,11 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 			f.printf("• %s is %s · %s\n", after.ID, after.Status, stats)
 		}
 		recordHead(ctx, br)
+		if committed && pushes(r.Config) {
+			if err := br.push(ctx); err != nil {
+				return out, pushStopped(ctx, &out, f, err)
+			}
+		}
 	}
 
 	if previous != nil {

@@ -70,6 +70,8 @@ flowchart TD
     finish["Return to the starting branch, release the lock, and report, listing the run's suggestions"]
 ```
 
+In a connected clone with `remote.push_after_task` true, a run pushes the milestone branch before its first task if an earlier run left commits unpushed, and again after each task commit is recorded. A failed push stops the run for a person, keeping the commit. A run with no `TODO` task but an unpushed commit goes on to push it.
+
 A run that ends early, such as an interrupted one or one whose session cannot reach ralph's tools, lists its suggestions too.
 
 ## Work a session finds
@@ -112,7 +114,7 @@ Converting a one-off into an initiative is refused too. Task updates and status 
 
 ## An initiative
 
-`ralph loop --initiative` runs one milestone per invocation. With `--merge` it carries on until the initiative is complete or something stops it. Nothing is pushed.
+`ralph loop --initiative` runs one milestone per invocation. With `--merge` it carries on until the initiative is complete or something stops it. The initiative branch is not pushed.
 
 ```mermaid
 flowchart TD

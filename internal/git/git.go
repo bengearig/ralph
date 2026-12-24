@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/bengearig/ralph/internal/names"
@@ -90,7 +91,7 @@ func (r Repo) runInputEnv(ctx context.Context, stdin io.Reader, env []string, ar
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", &Error{Args: args, Msg: msg, Err: err}
+		return stdout.String(), &Error{Args: args, Msg: redactURLs(msg), Err: err}
 	}
 	return stdout.String(), nil
 }
@@ -102,8 +103,21 @@ type Error struct {
 	Err  error
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("git %s: %s", strings.Join(e.Args, " "), e.Msg) }
+func (e *Error) Error() string {
+	return redactURLs(fmt.Sprintf("git %s: %s", strings.Join(e.Args, " "), e.Msg))
+}
 func (e *Error) Unwrap() error { return e.Err }
+
+var (
+	urlUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@`)
+	urlQuery    = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s?'"]*)\?[^\s'"]*`)
+)
+
+// redactURLs hides the parts of the URLs in s that can carry a secret.
+func redactURLs(s string) string {
+	s = urlUserinfo.ReplaceAllString(s, "${1}[redacted]@")
+	return urlQuery.ReplaceAllString(s, "${1}?[redacted]")
+}
 
 // exitCode returns the exit status of a failed git command, or -1.
 func exitCode(err error) int {

@@ -19,6 +19,16 @@ type PushResult struct {
 // as the upstream, whichever branch is checked out. It never forces: a remote
 // that has diverged fails with git's rejection as a *Error.
 func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, error) {
+	return r.push(ctx, nil, remote, branch)
+}
+
+// PushUnattended is Push for a run nobody watches: it never prompts for
+// credentials.
+func (r Repo) PushUnattended(ctx context.Context, remote, branch string) (PushResult, error) {
+	return r.push(ctx, []string{"GIT_TERMINAL_PROMPT=0"}, remote, branch)
+}
+
+func (r Repo) push(ctx context.Context, env []string, remote, branch string) (PushResult, error) {
 	if remote == "" {
 		return PushResult{}, errors.New("git: push needs a remote")
 	}
@@ -27,8 +37,17 @@ func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, erro
 	}
 	ref := "refs/heads/" + branch
 	args := []string{"push", "--porcelain", "--set-upstream", remote, ref + ":" + ref}
-	out, err := r.runRaw(ctx, args...)
+	out, err := r.runInputEnv(ctx, nil, env, args...)
 	if err != nil {
+		// --porcelain puts why a ref was refused on stdout, not stderr.
+		var ge *Error
+		if errors.As(err, &ge) {
+			for _, line := range strings.Split(out, "\n") {
+				if status, ok := strings.CutPrefix(line, "!\t"); ok {
+					ge.Msg += "\n" + redactURLs(strings.ReplaceAll(status, "\t", " "))
+				}
+			}
+		}
 		return PushResult{}, err
 	}
 	res := PushResult{Remote: remote, Branch: branch}
@@ -45,13 +64,31 @@ func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, erro
 		case ' ', '*':
 			found, res.Pushed = true, true
 		default:
-			return PushResult{}, &Error{Args: args, Msg: "unexpected push status: " + strings.TrimSpace(line), Err: errors.New("unexpected push status")}
+			return PushResult{}, &Error{Args: args, Msg: "unexpected push status: " + redactURLs(strings.TrimSpace(line)), Err: errors.New("unexpected push status")}
 		}
 	}
 	if !found {
-		return PushResult{}, &Error{Args: args, Msg: "unrecognized push output: " + strings.TrimSpace(out), Err: errors.New("unrecognized push output")}
+		return PushResult{}, &Error{Args: args, Msg: "unrecognized push output: " + redactURLs(strings.TrimSpace(out)), Err: errors.New("unrecognized push output")}
 	}
 	return res, nil
+}
+
+// PushedTo reports whether the local branch was pushed to, or set to track, the
+// same-named branch on remote.
+func (r Repo) PushedTo(ctx context.Context, remote, branch string) (bool, error) {
+	for key, want := range map[string]string{"remote": remote, "merge": "refs/heads/" + branch} {
+		got, err := r.run(ctx, "config", "--get", "branch."+branch+"."+key)
+		if err != nil {
+			if exitCode(err) == 1 {
+				return false, nil
+			}
+			return false, err
+		}
+		if got != want {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // RemoteHasBranch asks the remote whether it has the branch. Like FetchBranch

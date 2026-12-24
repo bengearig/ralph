@@ -17,11 +17,12 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 )
 
-// startedElsewhere is clone a having finished T-1 of M-1, with T-2 blocked and
-// nothing pushed, and a second clone b.
+// startedElsewhere is clone a having finished T-1 of M-1, with T-2 blocked, and
+// a second clone b. Neither clone's loop pushes.
 func startedElsewhere(t *testing.T) (a, b *loopClone, branch string) {
 	t.Helper()
 	a = newLoopClone(t, 2)
+	a.rt.Environ = append(a.rt.Environ, "RALPH_REMOTE__PUSH_AFTER_TASK=false")
 	a.fake.behave = func(_ context.Context, taskID string) (harness.Result, error) {
 		if taskID == "T-2" {
 			a.ok("task", "status", taskID, "BLOCKED", "--reason", "later")
@@ -33,6 +34,7 @@ func startedElsewhere(t *testing.T) (a, b *loopClone, branch string) {
 		t.Fatalf("first run: %v", err)
 	}
 	b = a.secondClone()
+	b.rt.Environ = append(b.rt.Environ, "RALPH_REMOTE__PUSH_AFTER_TASK=false")
 	return a, b, a.record().Branch
 }
 

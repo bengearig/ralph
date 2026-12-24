@@ -175,7 +175,15 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d loopable tasks exceed loop.max_iterations (%d)", len(plan.Tasks), plan.MaxIterations))
 	}
 	if len(plan.Tasks) == 0 {
-		if p.WarnOnly {
+		pending, err := p.unpushed(ctx, m)
+		if err != nil {
+			return Plan{}, err
+		}
+		if pending && p.WarnOnly {
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("the run would push %s to %s", m.Branch, cfg.Git.Remote))
+		}
+		// A run with nothing to loop still retries a push that failed.
+		if pending || p.WarnOnly {
 			return plan, nil
 		}
 		if work.OneOff && len(all) == 1 {

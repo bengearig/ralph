@@ -20,8 +20,8 @@ committing each task that reaches DONE. BLOCKED and PROPOSED tasks are skipped.
 The loop stops when nothing loopable remains or loop.max_iterations is reached.
 
 Exit codes: 0 when the milestone is done, 3 when a person is needed (BLOCKED or
-PROPOSED tasks, the iteration limit, an unmerged dependency or a stale base),
-1 on errors, 130 when interrupted. An interrupted run leaves its task
+PROPOSED tasks, the iteration limit, an unmerged dependency, a stale base or a
+failed push), 1 on errors, 130 when interrupted. An interrupted run leaves its task
 IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts
 to .ralph/runs/.
 
@@ -58,6 +58,13 @@ when the recorded head is found neither here nor on the remote (see
 remote.push_after_task), or when the branch is checked out with uncommitted
 changes; --force does not skip this.
 
+With remote.push_after_task true, the default, a connected clone pushes the
+milestone's or one-off's branch to git.remote after each task commit, never
+forced, and sets it as the upstream. A run first pushes what an earlier one left
+unpushed, even with nothing left to loop. A failed push keeps the commit and its
+record and stops the run (exit code 3) with git's reason. A local project's loop
+never pushes.
+
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that
 branch to the base branch, and refuses (exit code 3) when the two have
@@ -79,8 +86,9 @@ initiative is complete or a milestone needs a person. It creates that branch
 run or merge, without checking it out, or adopts an unrecorded branch of that
 name that has no commits of its own. Creating it is refused (exit code 3) when
 a milestone belongs to a repository other than the primary one, or records a
-pull request that is not merged into the base branch. Nothing is pushed, the
-base branch is not merged into, and the starting branch stays checked out.
+pull request that is not merged into the base branch. The initiative branch is
+not pushed, the base branch is not merged into, and the starting branch stays
+checked out.
 loop.max_iterations applies to each milestone. --force never skips a merge
 refusal. With --json one document describes every step and the result;
 progress goes to stderr. --dry-run creates and records nothing. It exits 0 when
