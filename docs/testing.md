@@ -36,8 +36,8 @@ Remove the container with `docker rm -f ralph-test-postgres`. For a server of yo
 superuser: the tests create databases and install the `vector` extension in them.
 
 Each test works in a schema, or for a few in a database, of its own and drops it when it ends. The conformance test runs
-the groups of `internal/store/storetest` that are listed in `internal/store/postgres/conformance_test.go`; add a group
-there when its methods are written. A parity test compares the table and column names of the SQLite and PostgreSQL
+every group of `internal/store/storetest`. One test compares the keyword search of the SQLite and PostgreSQL stores on
+the same chunks. A parity test compares the table and column names of the SQLite and PostgreSQL
 schemas, so a new SQLite migration needs a matching PostgreSQL one. A difference that is meant to stay is listed in
 `internal/store/postgres/parity_test.go`.
 

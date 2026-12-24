@@ -9,20 +9,13 @@ import (
 	"github.com/bengearig/ralph/internal/store/storetest"
 )
 
-// Naming no group would run every group.
-var conformanceGroups = []string{
-	"projects", "repositories", "initiatives", "milestones", "dependencies", "tasks", "notes", "documents", "events",
-	"webhooks", "cards", "card jobs", "initiative sources", "plan sync base", "origin ids", "indexinbox", "imports", "meta",
-	"project delete", "transactions",
-}
-
 func TestConformance(t *testing.T) {
 	t.Parallel()
 	postgrestest.URL(t)
-	storetest.RunGroups(t, func(t *testing.T) store.Store {
+	storetest.Run(t, func(t *testing.T) store.Store {
 		s, _, _ := migratedStore(t)
 		return s
-	}, conformanceGroups...)
+	})
 }
 
 func TestPortTransaction(t *testing.T) {
@@ -51,13 +44,5 @@ func TestPortTransaction(t *testing.T) {
 	}
 	if _, err := s.GetMeta(ctx, "dropped"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the rolled back key: err = %v, want %v", err, store.ErrNotFound)
-	}
-}
-
-func TestUnwrittenMethodsReportUnsupported(t *testing.T) {
-	t.Parallel()
-	_, err := new(Store).KeywordSearch(t.Context(), "word", store.ChunkFilter{ProjectID: 1}, 0)
-	if !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("err = %v, want %v", err, errors.ErrUnsupported)
 	}
 }

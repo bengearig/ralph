@@ -173,6 +173,21 @@ func (s *Store) lock(ctx context.Context, key string) error {
 	return nil
 }
 
+// inReadTx runs fn so that its reads see one snapshot, without the write lock;
+// inside a transaction it joins it.
+func (s *Store) inReadTx(ctx context.Context, fn func(*Store) error) error {
+	if s.tx != nil {
+		return fn(s)
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return fmt.Errorf("beginning read transaction: %w", translate(err))
+	}
+	return finish(ctx, tx, "committing read transaction", func() error {
+		return fn(s.within(tx))
+	})
+}
+
 // transaction runs fn in a new transaction without taking a lock.
 func (s *Store) transaction(ctx context.Context, fn func(*Store) error) error {
 	// A stricter level would read from before the write lock was granted.
