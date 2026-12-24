@@ -136,6 +136,7 @@ func TestMoveToPostgresEndToEnd(t *testing.T) {
 	p := newE2EProject(t).withEnv(
 		"RALPH_POSTGRES_URL="+database,
 		"HOOK_SECRET=secret",
+		config.EnvVar("embeddings.provider")+"=ollama",
 		config.EnvVar("embeddings.ollama.base_url")+"="+services.URL,
 	)
 

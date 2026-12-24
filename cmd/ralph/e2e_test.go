@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/testexec"
 )
@@ -125,6 +126,7 @@ func newE2EProject(t *testing.T) *e2eProject {
 		"XDG_CONFIG_HOME=" + filepath.Join(root, "config"),
 		"GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_CONFIG_SYSTEM=" + os.DevNull,
+		config.EnvVar("embeddings.provider") + "=none",
 		"RALPH_HARNESS__CLAUDE_CODE__BINARY=" + claude,
 	}
 
