@@ -85,6 +85,16 @@ var errorMappings = []struct {
 	{issuetracker.ErrUnavailable, http.StatusServiceUnavailable, codeUnavailable, nil},
 }
 
+// mapped reports whether err's message is one a client is told.
+func mapped(err error) bool {
+	for _, m := range errorMappings {
+		if errors.Is(err, m.target) {
+			return true
+		}
+	}
+	return false
+}
+
 // fail writes the response for an error met while serving r. Errors without a
 // mapping are logged and hidden from the client.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {

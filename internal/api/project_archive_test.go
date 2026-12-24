@@ -230,20 +230,28 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"GET /v1/projects/{slug}/sources/initiatives":                   {alpha + "/sources/initiatives", "", http.StatusOK},
 		"GET /v1/projects/{slug}/sources/one-off-tasks":                 {alpha + "/sources/one-off-tasks", "", http.StatusOK},
 		"GET /v1/projects/{slug}/plan/files":                            {alpha + "/plan/files", "", http.StatusOK},
-		healthRoute:                                                     {"/v1/health", "", http.StatusOK},
-		openAPIRoute:                                                    {"/v1/openapi.yaml", "", http.StatusOK},
-		"GET /v1/projects":                                              {"/v1/projects", "", http.StatusOK},
-		"POST /v1/projects":                                             {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
-		"GET /v1/admin/projects/{slug}":                                 {"/v1/admin/projects/alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}":                                       {alpha, "", http.StatusOK},
-		"PATCH /v1/projects/{slug}":                                     {alpha, `{"name":"Renamed"}`, refused},
-		"POST /v1/projects/{slug}/archive":                              {alpha + "/archive", "", http.StatusOK},
-		"POST /v1/projects/{slug}/unarchive":                            {alpha + "/unarchive", "", http.StatusOK},
-		"DELETE /v1/projects/{slug}":                                    {alpha + "?confirm=alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}/probe":                                 {alpha + "/probe", "", http.StatusNoContent},
-		"POST /v1/projects/{slug}/probe":                                {alpha + "/probe", "", refused},
-		"POST /v1/projects/{slug}/probe-admin":                          {alpha + "/probe-admin", "", refused},
-		"POST /v1/projects/{slug}/repositories":                         {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"GET /v1/projects/{slug}/imports":                               {alpha + "/imports", "", http.StatusOK},
+		"POST /v1/projects/{slug}/imports":                              {alpha + "/imports", `{"files":[]}`, refused},
+		"GET /v1/projects/{slug}/imports/record":                        {alpha + "/imports/record?path=a.md", "", http.StatusOK},
+		"POST /v1/projects/{slug}/imports/as-new":                       {alpha + "/imports/as-new", `{"files":[]}`, refused},
+		"POST /v1/projects/{slug}/imports/resolve":                      {alpha + "/imports/resolve", `{"path":"a.md","status":"done"}`, refused},
+		"POST /v1/projects/{slug}/imports/tasks": {
+			alpha + "/imports/tasks", `{"milestone_id":"M-1","title":"Old","status":"DONE","reason":"r"}`, refused,
+		},
+		healthRoute:                             {"/v1/health", "", http.StatusOK},
+		openAPIRoute:                            {"/v1/openapi.yaml", "", http.StatusOK},
+		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
+		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
+		"GET /v1/admin/projects/{slug}":         {"/v1/admin/projects/alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}":               {alpha, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}":             {alpha, `{"name":"Renamed"}`, refused},
+		"POST /v1/projects/{slug}/archive":      {alpha + "/archive", "", http.StatusOK},
+		"POST /v1/projects/{slug}/unarchive":    {alpha + "/unarchive", "", http.StatusOK},
+		"DELETE /v1/projects/{slug}":            {alpha + "?confirm=alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}/probe":         {alpha + "/probe", "", http.StatusNoContent},
+		"POST /v1/projects/{slug}/probe":        {alpha + "/probe", "", refused},
+		"POST /v1/projects/{slug}/probe-admin":  {alpha + "/probe-admin", "", refused},
+		"POST /v1/projects/{slug}/repositories": {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
 		"POST /v1/projects/{slug}/repositories/bind": {
 			alpha + "/repositories/bind", `{"name":"third","remote_url":"https://example.com/o/r"}`, http.StatusCreated,
 		},
@@ -324,6 +332,8 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			w = f.do(http.MethodPost, alpha+"/webhooks",
 				`{"name":"hook","url":"https://example.invalid/hook","secret_env":"S"}`)
 			decoded[service.WebhookView](t, w, http.StatusCreated)
+			w = f.do(http.MethodPost, alpha+"/imports", `{"files":[{"path":"a.md","content":"A"}]}`)
+			decoded[queuedImportsView](t, w, http.StatusOK)
 			f.failDelivery("hook", 1)
 			f.linkSources()
 			job := taskmanager.Job{ProjectID: f.alpha.ID, Kind: taskmanager.JobSync}

@@ -554,6 +554,17 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 	issue(2, "Changed at last", "Last.")
 	c.ok(ok, post, workSource+"/source/refresh", "")
 
+	files := `{"files":[{"path":"docs/a.md","content":"# A"},{"path":"docs/b.md","content":""}]}`
+	c.ok(ok, post, alpha+"/imports", files)
+	c.ok(ok, post, alpha+"/imports/resolve", `{"path":"docs/a.md","status":"done","note":"n",`+
+		`"links":[{"document":"`+doc.ID+`","relation":"updated"}]}`)
+	c.ok(ok, get, alpha+"/imports?statuses=done&statuses=pending&limit=1", "")
+	c.ok(ok, get, alpha+"/imports/record?path=docs%2Fa.md", "")
+	c.ok(ok, post, alpha+"/imports/as-new",
+		`{"files":[{"path":"docs/c.md","content":"C"}],"kind":"note","initiative_id":"`+in.ID+`","again":true}`)
+	c.ok(created, post, alpha+"/imports/tasks", `{"milestone_id":"`+first.ID+`","title":"Old","description":"d",`+
+		`"acceptance_criteria":"c","status":"DONE","reason":"Finished.","source":"TODO.md","position":0}`)
+
 	c.ok(ok, del, taskPath+"?dry_run=true&force=true", "")
 	c.ok(ok, del, taskPath+"?force=true", "")
 	c.ok(ok, del, alpha+"/milestones/"+second.ID+"?force=true&dry_run=false", "")
@@ -918,6 +929,9 @@ func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 		"PlanFile": planFileView{}, "PlanFiles": planFilesView{},
 		"PullRequestRemoval": pullRequestRemovalView{}, "MilestoneMerge": milestoneMergeView{},
 		"Claim": service.ClaimView{}, "ClaimPage": page[service.ClaimView]{}, "ClaimRelease": claimReleaseView{},
+		"Import": service.ImportView{}, "ImportPage": page[service.ImportView]{}, "ImportLink": service.ImportLinkView{},
+		"ImportOutcome": service.ImportOutcome{}, "QueuedImports": queuedImportsView{},
+		"AsNewOutcome": service.AsNewOutcome{}, "ImportedFiles": importedView{},
 	}
 	schemas := loadDescription(t).Components.Schemas
 	for name, ref := range schemas {
@@ -984,7 +998,15 @@ func TestDescribedValues(t *testing.T) {
 		"DriftState": {
 			service.DriftNone, service.DriftFlagged, service.DriftStillFlagged, service.DriftCleared,
 		},
-		"EventType": names(event.Types()),
+		"EventType":      names(event.Types()),
+		"ImportStatus":   names(domain.ImportStatuses()),
+		"ImportRelation": names(domain.ImportRelations()),
+		"ImportOutcomeKind": {
+			service.OutcomeNew, service.OutcomeChanged, service.OutcomeUnchanged, service.OutcomeQueued,
+		},
+		"AsNewOutcomeKind": {
+			service.AsNewCreated, service.AsNewSkipped, service.AsNewRefused, service.AsNewFailed,
+		},
 	}
 	for name, want := range values {
 		var got []string

@@ -76,6 +76,7 @@ tags:
   - name: grants
   - name: work
   - name: plan
+  - name: imports
 
 paths:
   /v1/health:
@@ -3532,6 +3533,186 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /v1/projects/{slug}/imports:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [imports]
+      operationId: listImports
+      summary: List the import records, without their content, by path
+      description: "Access: read."
+      parameters:
+        - name: statuses
+          in: query
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/ImportStatus"}
+          description: Only the records in one of these statuses. Repeat the parameter.
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of import records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [imports]
+      operationId: queueImports
+      summary: Queue files for import
+      description: |-
+        Access: write.
+
+        The client reads the files and sends their text. All are queued or none is.
+        A request over the server's `server.max_body_bytes` is `too_large`; send fewer files.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueueImports"}
+      responses:
+        "200":
+          description: What queueing did for each file.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueuedImports"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/record:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: Read an import record with its content
+      description: "Access: read."
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: {type: string}
+          description: The record's path.
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Import"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/as-new:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [imports]
+      operationId: importAsNew
+      summary: Import each file as one new document
+      description: |-
+        Access: write.
+
+        Each file is imported on its own, so one that fails does not stop the others.
+        A request over the server's `server.max_body_bytes` is `too_large`; send fewer files.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportAsNew"}
+      responses:
+        "200":
+          description: What happened to each file.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportedFiles"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/resolve:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [imports]
+      operationId: resolveImport
+      summary: Resolve a pending or deferred import
+      description: |-
+        Access: write.
+
+        `skipped` and `deferred` need a note.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResolveImport"}
+      responses:
+        "200":
+          description: The record with its content.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Import"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/tasks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [imports]
+      operationId: importTask
+      summary: Create a task directly in a status, from an existing tracker
+      description: |-
+        Access: write.
+
+        The reason is recorded as a note.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportTask"}
+      responses:
+        "201":
+          description: The task created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
 components:
   securitySchemes:
     bearer:
@@ -3762,6 +3943,18 @@ components:
     DocumentKind:
       type: string
       enum: [brief, architecture, design, decision, reference, note]
+    ImportStatus:
+      type: string
+      enum: [pending, done, skipped, deferred]
+    ImportRelation:
+      type: string
+      enum: [created, updated, decision]
+    ImportOutcomeKind:
+      type: string
+      enum: [new, changed, unchanged, queued]
+    AsNewOutcomeKind:
+      type: string
+      enum: [created, skipped, refused, failed]
     ResourceKind:
       type: string
       enum: [initiative, milestone, task, document]
@@ -4668,6 +4861,127 @@ components:
           description: |-
             Name of a bound repository; empty for the primary, absent to keep the task's. Another repository
             is `conflict` once the task has a recorded branch, commit or pull request.
+    ImportFile:
+      type: object
+      additionalProperties: false
+      required: [path, content]
+      properties:
+        path: {type: string, minLength: 1, description: "Relative to the project, clean and slash-separated."}
+        content: {type: string}
+    QueueImports:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/ImportFile"}
+    ImportAsNew:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/ImportFile"}
+        kind:
+          type: string
+          description: The documents' kind; `reference` when left out.
+        initiative_id:
+          description: Left out for project-wide documents.
+          oneOf:
+            - {type: string}
+            - {type: integer, format: int64, minimum: 1}
+        again: {type: boolean, description: Create a new document even for a file already imported.}
+    ImportOutcome:
+      type: object
+      required: [path, outcome]
+      properties:
+        path: {type: string}
+        outcome: {$ref: "#/components/schemas/ImportOutcomeKind"}
+    QueuedImports:
+      type: object
+      required: [queued]
+      properties:
+        queued:
+          type: array
+          items: {$ref: "#/components/schemas/ImportOutcome"}
+    AsNewOutcome:
+      type: object
+      required: [path, outcome]
+      properties:
+        path: {type: string}
+        outcome: {$ref: "#/components/schemas/AsNewOutcomeKind"}
+        document: {type: string}
+        reason: {type: string}
+    ImportedFiles:
+      type: object
+      required: [imported]
+      properties:
+        imported:
+          type: array
+          items: {$ref: "#/components/schemas/AsNewOutcome"}
+    ImportLink:
+      type: object
+      required: [document, relation]
+      properties:
+        document: {type: string}
+        relation: {$ref: "#/components/schemas/ImportRelation"}
+    Import:
+      type: object
+      required: [path, status, content_hash, size, queued_at, changed, links]
+      properties:
+        path: {type: string}
+        status: {$ref: "#/components/schemas/ImportStatus"}
+        content_hash: {type: string}
+        size: {type: integer, format: int64}
+        note: {type: string}
+        queued_at: {type: string, format: date-time}
+        processed_at: {type: string, format: date-time}
+        changed: {type: boolean, description: The content differs from what was last resolved as done.}
+        links:
+          type: array
+          items: {$ref: "#/components/schemas/ImportLink"}
+        content: {type: string, description: Left out of lists.}
+    ImportPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Import"}
+        next_cursor: {type: string}
+    ImportLinkInput:
+      type: object
+      additionalProperties: false
+      required: [document, relation]
+      properties:
+        document: {$ref: "#/components/schemas/IDInput"}
+        relation: {$ref: "#/components/schemas/ImportRelation"}
+    ResolveImport:
+      type: object
+      additionalProperties: false
+      required: [path, status]
+      properties:
+        path: {type: string, minLength: 1}
+        status: {type: string, description: "`done`, `skipped` or `deferred`."}
+        note: {type: string}
+        links:
+          type: array
+          items: {$ref: "#/components/schemas/ImportLinkInput"}
+    ImportTask:
+      type: object
+      additionalProperties: false
+      required: [milestone_id, title, status, reason]
+      properties:
+        milestone_id: {$ref: "#/components/schemas/IDInput"}
+        title: {type: string, minLength: 1}
+        description: {type: string}
+        acceptance_criteria: {type: string}
+        status: {type: string, description: "`PROPOSED`, `TODO`, `BLOCKED`, `DONE` or `CANCELLED`."}
+        reason: {type: string, minLength: 1}
+        source: {type: string}
+        position: {type: integer, minimum: 0}
     CreateDocument:
       type: object
       additionalProperties: false

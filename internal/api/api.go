@@ -129,6 +129,7 @@ func newServer(opts Options) *server {
 	s.gitRoutes()
 	s.claimRoutes()
 	s.planRoutes()
+	s.importRoutes()
 	return s
 }
 

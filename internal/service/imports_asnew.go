@@ -45,6 +45,8 @@ type AsNewOutcome struct {
 	Outcome  string `json:"outcome"`
 	Document string `json:"document,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Err is the error behind AsNewFailed, for a caller that must not show it.
+	Err error `json:"-"`
 }
 
 // ImportAsNew imports each file verbatim as one new document and records it
@@ -81,7 +83,7 @@ func (s *Service) ImportAsNew(ctx context.Context, files []ImportFile, opts AsNe
 			return err
 		})
 		if err != nil {
-			o = AsNewOutcome{Path: f.Path, Outcome: AsNewFailed, Reason: err.Error()}
+			o = AsNewOutcome{Path: f.Path, Outcome: AsNewFailed, Reason: err.Error(), Err: err}
 		}
 		out = append(out, o)
 		if opts.Progress != nil {

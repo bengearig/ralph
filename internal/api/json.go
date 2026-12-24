@@ -31,7 +31,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	}
 	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		writeError(w, r, http.StatusRequestEntityTooLarge, codeTooLarge,
-			fmt.Sprintf("request body is larger than %d bytes", tooLarge.Limit))
+			fmt.Sprintf("request body is larger than %d bytes (server.max_body_bytes)", tooLarge.Limit))
 		return false
 	}
 	writeError(w, r, http.StatusBadRequest, codeInvalid, err.Error())
