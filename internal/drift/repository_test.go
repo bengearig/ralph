@@ -35,16 +35,21 @@ func TestCheckRepository(t *testing.T) {
 			t.Errorf("message = %q, want %q", got, want)
 		}
 	}
-	const only = "; git commands work on the project's own work tree only"
-
 	check(PrimaryRepository, primary)
 	check(primary, primary)
-	refused("api", `invalid input: M-1 belongs to repository "`+primary+`", which is not repository "api"`+only)
+	refused("api", `invalid input: M-1 belongs to repository "`+primary+`", but this clone is of repository "api"; run this in a clone of "`+primary+`"`)
+
+	_, err := CheckRepository(ctx, e.svc, e.mID, "gone")
+	const unbound = `invalid input: remote.repository "gone" is not a repository of the project on the server; run ` + "`ralph connect`" + ` again`
+	if !errors.Is(err, domain.ErrInvalid) || err.Error() != unbound {
+		t.Errorf("CheckRepository(gone) = %v, want %q", err, unbound)
+	}
 
 	name := "api"
 	if _, err := e.svc.UpdateMilestone(ctx, e.mID, service.MilestonePatch{Repository: &name}); err != nil {
 		t.Fatal(err)
 	}
 	check("api", "api")
-	refused(PrimaryRepository, `invalid input: M-1 belongs to repository "api", which is not the project's primary repository`+only)
+	refused(PrimaryRepository, `invalid input: M-1 belongs to repository "api", which is not the project's primary repository`+
+		"; git commands work on the project's own work tree only")
 }

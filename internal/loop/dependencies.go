@@ -127,7 +127,7 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 	default:
 		in, err := input(ctx)
 		if other, ok := errors.AsType[*drift.OtherRepositoryError](err); ok {
-			return classifyElsewhere(f, dm, other.Repository), nil
+			return classifyElsewhere(f, dm, other), nil
 		}
 		if err != nil {
 			return f, err
@@ -184,14 +184,20 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 
 // classifyElsewhere judges a DONE dependency of another repository, which git
 // here cannot check, by its merge record.
-func classifyElsewhere(f DependencyFinding, dm service.MilestoneView, repository string) DependencyFinding {
+func classifyElsewhere(f DependencyFinding, dm service.MilestoneView, other *drift.OtherRepositoryError) DependencyFinding {
 	if dm.MergedAt != "" {
 		f.Satisfied, f.State = true, DependencySatisfied
 		return f
 	}
 	f.State = DependencyUnknown
-	f.Reason = fmt.Sprintf("is in repository %q, which this work tree cannot check", repository)
-	f.Fix = "once it is merged there, use --force"
+	if other.Current == drift.PrimaryRepository {
+		f.Reason = fmt.Sprintf("is in repository %q, which this work tree cannot check", other.Repository)
+		f.Fix = "once it is merged there, use --force"
+		return f
+	}
+	f.Reason = fmt.Sprintf("is in repository %q and not recorded as merged", other.Repository)
+	f.Fix = fmt.Sprintf("in a clone of %q, run %s milestone merge %s, or %[2]s sync once its pull request is merged",
+		other.Repository, names.Binary, dm.ID)
 	return f
 }
 

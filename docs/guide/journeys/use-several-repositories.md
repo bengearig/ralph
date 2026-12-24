@@ -11,6 +11,10 @@ Your recipe app grows a mobile app in a second repository. You would like one pl
 milestone or a one-off task into one, but its git commands work only on the project's own work tree. So to have work run
 in both, give each repository its own project.
 
+A [hosted project](../operating/hosted-server.md) is the exception: there, each clone connected with
+[`ralph connect`](../reference/cli/connect.md) works the milestones of its own repository, as
+[below](#in-a-connected-clone).
+
 ## One project per repository
 
 In the mobile app's repository:
@@ -90,3 +94,21 @@ The refusal reads:
 
 A refusal changes nothing in git or the plan. If a milestone names a repository by mistake, run
 `ralph milestone update <ID> --repo ""`.
+
+## In a connected clone
+
+The table above is for a local project. A connected clone takes the repository `remote.repository` names, primary or
+not, in the place of the primary one:
+
+- `ralph loop` and `ralph milestone reconcile` work on that repository's milestones and one-off tasks, from its base
+  branch, and refuse others, naming the repository they need.
+- `ralph loop --initiative` stops at a milestone of another repository, naming it, unless the milestone is recorded as
+  merged. Run it in a clone of that repository.
+- A dependency in another repository counts as merged only once its merge is recorded.
+- [Initiative branches](../concepts.md#initiative-branches) are kept in the primary repository only.
+
+The refusal reads:
+
+```text
+<ID> belongs to repository "<name>", but this clone is of repository "<other>"; run this in a clone of "<name>"
+```

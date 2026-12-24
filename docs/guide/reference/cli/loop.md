@@ -42,9 +42,14 @@ start time. A claim never lapses: a rerun in the same checkout takes its own
 back, and ralph loop release ends one left elsewhere. A dry run claims nothing
 and reports another clone's claim.
 
-The loop works only on milestones and one-off tasks of the project's primary
-repository and refuses one of another repository. --initiative stops at such a
-milestone (exit code 3) unless it is recorded as merged.
+The loop works only on milestones and one-off tasks of the work tree's
+repository: the project's primary one, or in a connected clone the one
+remote.repository names. It refuses one of another repository, naming it, and
+starts from its own repository's base branch. --initiative stops at such a
+milestone (exit code 3) unless it is recorded as merged, and a dependency in
+another repository counts as merged only when recorded so. Initiative branches
+are kept in the primary repository only, so a clone of another one refuses
+--merge (exit code 3) when there is a milestone to run or merge.
 
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that

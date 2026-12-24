@@ -82,7 +82,11 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	repo, err := drift.CheckRepository(ctx, p.Service, milestoneID, drift.PrimaryRepository)
+	current, err := drift.CurrentRepository(p.Config)
+	if err != nil {
+		return Plan{}, err
+	}
+	repo, err := drift.CheckRepository(ctx, p.Service, milestoneID, current)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -125,7 +129,7 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		return Plan{}, err
 	}
 
-	initiative, err := p.Service.MilestoneInitiativeGit(ctx, milestoneID)
+	initiative, err := drift.InitiativeGit(ctx, p.Service, milestoneID, repo)
 	if err != nil {
 		return Plan{}, err
 	}

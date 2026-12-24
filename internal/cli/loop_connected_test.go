@@ -46,7 +46,7 @@ func newLoopClone(t *testing.T, tasks int) *loopClone {
 	gitIn(t, e.dir, "add", "-A", "--", ".", ":(exclude)"+names.ProjectDir)
 	gitIn(t, e.dir, "commit", "-q", "-m", "base")
 	gitIn(t, e.dir, "push", "-q", bare, "main")
-	c := wrapClone(t, e, bare)
+	c := wrapClone(t, e, bare, cloneURL)
 
 	c.ok("initiative", "create", "Widgets")
 	c.ok("milestone", "create", "I-1", "Build them")
@@ -67,11 +67,11 @@ func identify(t *testing.T, dir string) {
 	gitIn(t, dir, "config", "user.email", "test@example.com")
 }
 
-// wrapClone sends fetches from the clone's origin to bare and gives it a fake
-// harness.
-func wrapClone(t *testing.T, e *connectEnv, bare string) *loopClone {
+// wrapClone sends fetches from the clone's origin, origin, to bare and gives it
+// a fake harness.
+func wrapClone(t *testing.T, e *connectEnv, bare, origin string) *loopClone {
 	t.Helper()
-	gitIn(t, e.dir, "config", "url."+bare+".insteadOf", cloneURL)
+	gitIn(t, e.dir, "config", "url."+bare+".insteadOf", origin)
 	name := strings.ReplaceAll(t.Name(), "/", "_") + filepath.Base(e.dir) + filepath.Base(filepath.Dir(e.dir))
 	e.rt.Environ = append(e.rt.Environ, "RALPH_PROJECT__NAME="+name)
 	c := &loopClone{connectEnv: e, bare: bare}
@@ -86,17 +86,23 @@ func wrapClone(t *testing.T, e *connectEnv, bare string) *loopClone {
 // same server.
 func (c *loopClone) secondClone() *loopClone {
 	c.t.Helper()
+	e := c.newCheckout()
+	gitIn(c.t, e.dir, "clone", "-q", c.bare, ".")
+	identify(c.t, e.dir)
+	gitIn(c.t, e.dir, "remote", "set-url", "origin", cloneURL)
+	e.mustJoin()
+	return wrapClone(c.t, e, c.bare, cloneURL)
+}
+
+// newCheckout is an empty directory with its own user, not yet connected.
+func (c *loopClone) newCheckout() *connectEnv {
+	c.t.Helper()
 	rt, _, _ := testRuntime(c.t)
 	configDir := c.t.TempDir()
 	rt.ConfigDir = func() (string, error) { return configDir, nil }
 	rt.Environ = []string{"RALPH_API_KEY=" + c.key}
 	rt.DetectFileSystem = c.rt.DetectFileSystem
-	e := &connectEnv{t: c.t, rt: rt, url: c.url, key: c.key, build: c.build, server: c.server, dir: rt.WorkDir, configDir: configDir}
-	gitIn(c.t, e.dir, "clone", "-q", c.bare, ".")
-	identify(c.t, e.dir)
-	gitIn(c.t, e.dir, "remote", "set-url", "origin", cloneURL)
-	e.mustJoin()
-	return wrapClone(c.t, e, c.bare)
+	return &connectEnv{t: c.t, rt: rt, url: c.url, key: c.key, build: c.build, server: c.server, dir: rt.WorkDir, configDir: configDir}
 }
 
 // finish writes a file for the task and sets it DONE, as a session would.

@@ -42,6 +42,10 @@ failure is safe.
 --dry-run pushes nothing, calls no provider API, and shows the request that
 would be sent, plus the recorded pull request when there is one.
 
+A connected clone opens pull requests only for milestones and one-off tasks of
+its own repository (remote.repository), from that repository's base branch and
+on its remote URL, and refuses others, naming the repository they need.
+
 The milestone's branch must match its recorded git state: otherwise pr create
 refuses (exit code 3) and points at ralph milestone reconcile. --dry-run
 reports the drift instead of refusing.
@@ -73,7 +77,9 @@ ralph loop --initiative --merge) into the base branch. It contains the DONE
 milestones merged into that branch and not yet into the base branch, and is
 recorded on each of them; no record is kept on the initiative. It is titled by
 the initiative and has a section per milestone, shortened when it would be too
-long. The branch is pushed without force, never fetched.
+long. The branch is pushed without force, never fetched. Initiative branches are
+kept in the primary repository only, so a clone of another one refuses (exit
+code 3).
 
 It refuses (exit code 3), listing every reason, unless the initiative has a
 branch, it contains at least one milestone, every milestone that is not
@@ -110,6 +116,9 @@ on the hosting service and needs no provider, token, or network.
 
 With --initiative I-n it clears the record from each of the initiative's
 milestones that is not recorded as merged.
+
+A connected clone clears records only of its own repository's work: it refuses
+another's milestone or one-off task, and --initiative leaves them alone.
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|

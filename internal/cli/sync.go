@@ -17,8 +17,9 @@ func (b *builder) syncCommand() *cobra.Command {
 		Annotations: map[string]string{annotationNotConnected: "true"},
 		Use:         "sync",
 		Short:       "Fast-forward the base branch to its remote",
-		Long: `Brings the local base branch (the base branch of the project's primary
-repository) up to date with its remote (git.remote) by fast-forward only.
+		Long: `Brings the local base branch up to date with its remote (git.remote) by
+fast-forward only. It is the base branch of the project's primary repository, or
+in a connected clone of the repository remote.repository names.
 
 Sync fetches only that one branch from that one remote, then fast-forwards the
 local branch to it. It never pushes, never creates a merge commit, never
@@ -52,7 +53,8 @@ warning.
 
 Unless --dry-run is set, sync also records every finished milestone it finds
 merged into the local base branch, so the plan knows the milestone merged.
-Milestones of repositories other than the primary one are skipped.
+Milestones of other repositories are skipped. Initiative branches are kept in the
+primary repository only, so a clone of another one retires none.
 
 Syncing is a person's action, so there is no MCP tool for it.
 

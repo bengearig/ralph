@@ -51,6 +51,9 @@ func CheckInitiativeBranch(ctx context.Context, svc application.Application, cfg
 	if b.Name, err = branchName(ctx, svc, cfg, i); err != nil {
 		return b, err
 	}
+	if _, err := drift.InitiativeRepository(ctx, svc, cfg); err != nil {
+		return b, err
+	}
 	repo, err := git.Open(ctx, projectDir)
 	if err != nil {
 		return b, err

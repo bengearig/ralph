@@ -10,7 +10,6 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/gitnaming"
-	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -21,18 +20,6 @@ func EffectiveBase(g domain.InitiativeGit, repo service.RepositoryView) string {
 		return g.Branch
 	}
 	return repo.BaseBranch
-}
-
-// currentRepository is the repository of the work tree: in a connected clone the
-// one remote.repository names, else the primary.
-func currentRepository(cfg *config.Config) (string, error) {
-	if cfg.Remote.URL == "" {
-		return PrimaryRepository, nil
-	}
-	if cfg.Remote.Repository == "" {
-		return "", fmt.Errorf("%w: remote.repository is not set; run `%s connect`", domain.ErrInvalid, names.Binary)
-	}
-	return cfg.Remote.Repository, nil
 }
 
 // NewInput builds the Input for a milestone of the project whose work tree
@@ -54,7 +41,7 @@ func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.
 	if err != nil {
 		return Input{}, err
 	}
-	current, err := currentRepository(cfg)
+	current, err := CurrentRepository(cfg)
 	if err != nil {
 		return Input{}, err
 	}
@@ -65,13 +52,9 @@ func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.
 	if strings.TrimSpace(repo.BaseBranch) == "" {
 		return Input{}, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repo.Name)
 	}
-	initiative, err := svc.MilestoneInitiativeGit(ctx, milestoneID)
+	initiative, err := InitiativeGit(ctx, svc, milestoneID, repo)
 	if err != nil {
 		return Input{}, err
-	}
-	// Initiative branches are kept in the primary repository only.
-	if !repo.Primary {
-		initiative = domain.InitiativeGit{}
 	}
 	work, err := git.Open(ctx, projectDir)
 	if err != nil {

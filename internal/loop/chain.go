@@ -60,6 +60,10 @@ func Overview(ctx context.Context, svc application.Application, cfg *config.Conf
 	if err != nil {
 		return nil, err
 	}
+	current, err := drift.CurrentRepository(cfg)
+	if err != nil {
+		return nil, err
+	}
 	entries := make([]ChainEntry, 0, len(ms))
 	for _, m := range ms {
 		e := ChainEntry{Milestone: m.ID, Title: m.Title, Status: m.Status}
@@ -69,7 +73,7 @@ func Overview(ctx context.Context, svc application.Application, cfg *config.Conf
 		}
 		var other *drift.OtherRepositoryError
 		if m.Status != domain.MilestoneCancelled {
-			_, err := drift.CheckRepository(ctx, svc, id, drift.PrimaryRepository)
+			_, err := drift.CheckRepository(ctx, svc, id, current)
 			if err != nil && !errors.As(err, &other) {
 				return nil, err
 			}
@@ -79,8 +83,7 @@ func Overview(ctx context.Context, svc application.Application, cfg *config.Conf
 			// Git here cannot judge it, so only the record can say it is merged.
 			if m.MergedAt == "" {
 				e.Disposition = DispositionWaiting
-				e.Reason = fmt.Sprintf("belongs to repository %q, not the primary repository", other.Repository)
-				e.Fix = fmt.Sprintf("if it belongs here, run %s milestone update %s --repo \"\"", names.Binary, m.ID)
+				e.Reason, e.Fix = elsewhere(m, other)
 			}
 			entries = append(entries, e)
 			continue
@@ -138,6 +141,21 @@ func Overview(ctx context.Context, svc application.Application, cfg *config.Conf
 		entries = append(entries, e)
 	}
 	return entries, nil
+}
+
+// elsewhere says why the chain waits at a milestone of another repository, and
+// what moves it on.
+func elsewhere(m service.MilestoneView, other *drift.OtherRepositoryError) (reason, fix string) {
+	if other.Current == drift.PrimaryRepository {
+		return fmt.Sprintf("belongs to repository %q, not the primary repository", other.Repository),
+			fmt.Sprintf("if it belongs here, run %s milestone update %s --repo \"\"", names.Binary, m.ID)
+	}
+	reason = fmt.Sprintf("belongs to repository %q, not this clone's repository %q", other.Repository, other.Current)
+	if m.Status == domain.MilestoneDone {
+		return reason, fmt.Sprintf("in a clone of %q, run %s milestone merge %s, or %[2]s sync once its pull request is merged",
+			other.Repository, names.Binary, m.ID)
+	}
+	return reason, fmt.Sprintf("run %s loop --initiative %s in a clone of %q", names.Binary, m.InitiativeID, other.Repository)
 }
 
 // NextStep picks what to do next: the first entry that is neither merged nor

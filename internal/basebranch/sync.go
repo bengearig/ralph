@@ -121,20 +121,26 @@ func primaryBase(ctx context.Context, svc application.Application) (string, erro
 	return "", fmt.Errorf("%w: the project has no primary repository with a base branch", domain.ErrInvalid)
 }
 
-// Sync fetches the base branch from git.remote and fast-forwards the local
-// base branch to it. It never pushes, merges, rewrites, or switches branches,
-// and deletes only when opts.DeleteBranches is set: the local branches of the
-// milestones it brought in and of the initiatives it retired, with git's safe
-// delete. It clears the record of each initiative branch that is retirable,
-// first recording as merged the commit-less milestones Retirable hands back.
+// Sync fetches the base branch of the work tree's repository from git.remote and
+// fast-forwards the local one to it. It records merges of that repository's
+// milestones only, and retires initiative branches only in the primary one. It
+// never pushes, merges, rewrites, or switches branches, and deletes only when
+// opts.DeleteBranches is set: the local branches of the milestones it brought in
+// and of the initiatives it retired, with git's safe delete. It clears the record
+// of each initiative branch that is retirable, first recording as merged the
+// commit-less milestones Retirable hands back.
 // What another clone has claimed is neither recorded nor retired.
 func Sync(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
 	remote := cfg.Git.Remote
 	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}, RetiredBranches: []RetiredBranch{}}
 
-	branch, err := primaryBase(ctx, svc)
+	repository, err := drift.WorkTreeRepository(ctx, svc, cfg)
 	if err != nil {
 		return res, err
+	}
+	branch := strings.TrimSpace(repository.BaseBranch)
+	if branch == "" {
+		return res, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repository.Name)
 	}
 	res.BaseBranch = branch
 
@@ -193,7 +199,9 @@ func Sync(ctx context.Context, svc application.Application, cfg *config.Config, 
 	if st.State == git.BaseCurrent && !opts.DryRun {
 		res.recordMerges(ctx, svc, cfg, projectDir, st.Local, opts)
 	}
-	res.retireBranches(ctx, svc, cfg, projectDir, repo, opts)
+	if repository.Primary {
+		res.retireBranches(ctx, svc, cfg, projectDir, repo, opts)
+	}
 	return res, nil
 }
 

@@ -82,7 +82,11 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	repo, err := drift.CheckRepository(ctx, svc, milestoneID, drift.PrimaryRepository)
+	current, err := drift.CurrentRepository(cfg)
+	if err != nil {
+		return Result{}, err
+	}
+	repo, err := drift.CheckRepository(ctx, svc, milestoneID, current)
 	if err != nil {
 		return Result{}, err
 	}
@@ -95,7 +99,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		return Result{}, err
 	}
 	var initiativeWarnings []string
-	if i.Branch != "" {
+	if i.Branch != "" && repo.Primary {
 		msg := fmt.Sprintf("%s has the branch %s, so its milestones are reviewed through the initiative's pull request; to open one for %s on its own, first run: %s initiative drop-branch %s",
 			i.ID, i.Branch, m.ID, names.Binary, i.ID)
 		if !opts.DryRun {

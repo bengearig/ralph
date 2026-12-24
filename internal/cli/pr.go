@@ -49,6 +49,10 @@ failure is safe.
 --dry-run pushes nothing, calls no provider API, and shows the request that
 would be sent, plus the recorded pull request when there is one.
 
+A connected clone opens pull requests only for milestones and one-off tasks of
+its own repository (remote.repository), from that repository's base branch and
+on its remote URL, and refuses others, naming the repository they need.
+
 The milestone's branch must match its recorded git state: otherwise pr create
 refuses (exit code 3) and points at %[1]s milestone reconcile. --dry-run
 reports the drift instead of refusing.
@@ -80,7 +84,9 @@ With --initiative I-n the pull request is from the initiative's branch (see
 milestones merged into that branch and not yet into the base branch, and is
 recorded on each of them; no record is kept on the initiative. It is titled by
 the initiative and has a section per milestone, shortened when it would be too
-long. The branch is pushed without force, never fetched.
+long. The branch is pushed without force, never fetched. Initiative branches are
+kept in the primary repository only, so a clone of another one refuses (exit
+code 3).
 
 It refuses (exit code 3), listing every reason, unless the initiative has a
 branch, it contains at least one milestone, every milestone that is not
@@ -135,7 +141,10 @@ one, for example after the old one was declined or closed. It changes nothing
 on the hosting service and needs no provider, token, or network.
 
 With --initiative I-n it clears the record from each of the initiative's
-milestones that is not recorded as merged.`,
+milestones that is not recorded as merged.
+
+A connected clone clears records only of its own repository's work: it refuses
+another's milestone or one-off task, and --initiative leaves them alone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
@@ -242,7 +251,7 @@ func (a *app) writeInitiativePRDryRun(res pullrequest.InitiativeResult) error {
 }
 
 func (a *app) prUnlinkInitiative(ctx context.Context, id int64) error {
-	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.application, id)
+	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.application, a.cfg, id)
 	if err != nil {
 		return err
 	}
@@ -308,7 +317,7 @@ func (a *app) writePRDryRun(res pullrequest.Result) error {
 }
 
 func (a *app) prUnlink(ctx context.Context, w service.Work) error {
-	removed, err := a.application.ClearMilestonePullRequest(ctx, w.MilestoneID)
+	removed, err := pullrequest.Unlink(ctx, a.application, a.cfg, w.MilestoneID)
 	if err != nil {
 		return err
 	}
