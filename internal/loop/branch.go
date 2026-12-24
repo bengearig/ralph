@@ -24,6 +24,8 @@ type branchRun struct {
 	svc  application.Application
 	cfg  *config.Config
 	feed feed
+	// box keeps what the server has not been told; only iterations use it.
+	box *outbox
 }
 
 func (r branchRun) milestoneID() (int64, error) {
@@ -301,19 +303,27 @@ func firstRef(ctx context.Context, repo git.Repo, remote, branch string) (string
 }
 
 // recordHead records the branch tip as the milestone's head after an
-// iteration, even when ctx is cancelled. A failure is reported, not returned.
-func recordHead(ctx context.Context, r branchRun) {
+// iteration, even when ctx is cancelled, keeping it in u until the server has
+// it. A failure is reported and returned.
+func recordHead(ctx context.Context, r branchRun, u *unreported) error {
 	ctx = context.WithoutCancel(ctx)
 	id, err := r.milestoneID()
 	if err == nil {
 		var head string
 		if head, err = r.repo.RevParse(ctx, "HEAD"); err == nil {
-			err = r.svc.RecordMilestoneHead(ctx, id, head)
+			u.Head = head
+			u.add(stepRecordHead)
+			r.keep(u)
+			if err = r.svc.RecordMilestoneHead(ctx, id, head); err == nil {
+				u.drop(stepRecordHead)
+				r.keep(u)
+			}
 		}
 	}
 	if err != nil {
 		r.feed.printf("■ could not record head: %v\n", err)
 	}
+	return err
 }
 
 func refName(ref string) string {

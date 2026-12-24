@@ -145,6 +145,17 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		plan.Command = p.Harness.Command(harness.Request{Step: string(config.StepLoop), Model: res.Model, WorkDir: p.ProjectDir})
 	}
 
+	box := newOutbox(cfg, p.ProjectDir)
+	kept, keptErr := box.load()
+	if p.WarnOnly {
+		switch {
+		case keptErr != nil:
+			plan.Warnings = append(plan.Warnings, "would refuse: "+strings.TrimPrefix(keptErr.Error(), errs.ErrNeedsHuman.Error()+": "))
+		case len(kept) > 0:
+			plan.Warnings = append(plan.Warnings, "the run would first report the results in "+box.path)
+		}
+	}
+
 	all, err := p.Service.ListTasks(ctx, service.TaskFilter{MilestoneID: milestoneID})
 	if err != nil {
 		return Plan{}, err
@@ -182,8 +193,9 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		if pending && p.WarnOnly {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("the run would push %s to %s", m.Branch, cfg.Git.Remote))
 		}
-		// A run with nothing to loop still retries a push that failed.
-		if pending || p.WarnOnly {
+		// A run with nothing to loop still retries a push that failed and
+		// reports what an earlier one could not; Run explains a bad file.
+		if pending || len(kept) > 0 || keptErr != nil || p.WarnOnly {
 			return plan, nil
 		}
 		if work.OneOff && len(all) == 1 {

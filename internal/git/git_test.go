@@ -131,6 +131,38 @@ func TestDirtyIgnoresExclude(t *testing.T) {
 	}
 }
 
+func TestWorkTreeIsWhatCommitAllCommits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	before, err := r.TreeOf(ctx, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.WorkTree(ctx); err != nil || got != before {
+		t.Fatalf("clean WorkTree = %q, %v; want %s", got, err, before)
+	}
+	write(t, r.Dir, "a.txt", "a\n")
+	write(t, r.Dir, "README.md", "edited\n")
+	write(t, r.Dir, ".ralph/runs/log.jsonl", "{}")
+	status := mustRun(t, r, "status", "--porcelain")
+
+	tree, err := r.WorkTree(ctx)
+
+	if err != nil || tree == before {
+		t.Fatalf("WorkTree = %q, %v", tree, err)
+	}
+	if got := mustRun(t, r, "status", "--porcelain"); got != status {
+		t.Errorf("status changed from %q to %q", status, got)
+	}
+	if _, _, err := r.CommitAll(ctx, "work"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.TreeOf(ctx, "HEAD"); err != nil || got != tree {
+		t.Errorf("committed tree = %q, %v; want %s", got, err, tree)
+	}
+}
+
 func TestCommitAll(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

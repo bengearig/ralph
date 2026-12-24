@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -418,6 +419,58 @@ func (r Repo) CommitAll(ctx context.Context, message string, trailers ...string)
 	}
 	hash, err = r.RevParse(ctx, "HEAD")
 	return hash, err == nil, err
+}
+
+// TreeOf returns the object name of the tree of the commit ref points to.
+func (r Repo) TreeOf(ctx context.Context, ref string) (string, error) {
+	return r.run(ctx, "rev-parse", "--verify", ref+"^{tree}")
+}
+
+// WorkTree returns the tree CommitAll would commit now. It leaves the index and
+// the work tree alone.
+func (r Repo) WorkTree(ctx context.Context) (string, error) {
+	index, err := r.run(ctx, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(r.Dir, index)
+	}
+	dir, err := os.MkdirTemp("", names.Binary+"-index-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	scratch := filepath.Join(dir, "index")
+	if err := copyIndex(index, scratch); err != nil {
+		return "", err
+	}
+	env := []string{"GIT_INDEX_FILE=" + scratch}
+	if _, err := r.runInputEnv(ctx, nil, env, append([]string{"add", "--all"}, r.pathspec()...)...); err != nil {
+		return "", err
+	}
+	out, err := r.runInputEnv(ctx, nil, env, "write-tree")
+	return strings.TrimSpace(out), err
+}
+
+// copyIndex copies an index with its modification time, by which git tells the
+// entries whose files it has to read again.
+func copyIndex(from, to string) error {
+	info, err := os.Stat(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
 
 // Stash saves every change outside Exclude, including untracked files, as a

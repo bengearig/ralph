@@ -24,17 +24,22 @@ func (r branchRun) push(ctx context.Context) error {
 	remote, branch := r.cfg.Git.Remote, r.plan.Branch
 	res, err := r.repo.PushUnattended(ctx, remote, branch)
 	if err != nil {
-		flag := "--milestone "
-		if r.plan.OneOff {
-			flag = "--task "
-		}
-		return fmt.Errorf("%w: pushing %s to %s failed: %w; the commits are kept; fix the push, then rerun: %s loop %s",
-			errs.ErrNeedsHuman, branch, remote, err, names.Binary, flag+r.plan.Milestone.ID)
+		return fmt.Errorf("%w: pushing %s to %s failed: %w; the commits are kept; fix the push, then rerun: %s",
+			errs.ErrNeedsHuman, branch, remote, err, r.rerun())
 	}
 	if res.Pushed {
 		r.feed.printf("  pushed %s to %s\n", branch, remote)
 	}
 	return nil
+}
+
+// rerun is the command that runs the loop on the plan's work again.
+func (r branchRun) rerun() string {
+	flag := "--milestone "
+	if r.plan.OneOff {
+		flag = "--task "
+	}
+	return names.Binary + " loop " + flag + r.plan.Milestone.ID
 }
 
 // pushPending pushes what an earlier run left unpushed on the checked-out
@@ -58,8 +63,8 @@ func (r branchRun) pushPending(ctx context.Context) error {
 	return r.push(ctx)
 }
 
-// pushStopped ends a run whose push failed.
-func pushStopped(ctx context.Context, out *Outcome, f feed, err error) error {
+// stopped ends a run that could not report or push earlier work.
+func stopped(ctx context.Context, out *Outcome, f feed, err error) error {
 	if ctx.Err() != nil {
 		return interrupted(ctx, out, f, "")
 	}

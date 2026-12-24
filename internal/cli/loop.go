@@ -86,6 +86,16 @@ unpushed, even with nothing left to loop. A failed push keeps the commit and its
 record and stops the run (exit code 3) with git's reason. A local project's loop
 never pushes.
 
+A connected clone keeps what it has yet to report to the server in
+%[1]s/unreported.json. When the server cannot be reached the run stops (exit
+code 1), keeping the commit and counting no failure against the task. The next
+loop run in the checkout, of any milestone, reports it before new work, first
+committing the changes of a task that finished unseen. It refuses (exit code 3),
+keeping the file, when the server contradicts the result (the task reopened or
+cancelled, another commit or head recorded, the milestone deleted or claimed by
+another clone), when those changes are no longer as the task left them on the
+branch, or when the file is corrupt.
+
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that
 branch to the base branch, and refuses (exit code 3) when the two have

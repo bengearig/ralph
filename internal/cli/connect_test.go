@@ -47,6 +47,8 @@ type connectEnv struct {
 	configDir string
 	// out and errOut hold the output of the last connect.
 	out, errOut string
+	// outage, when set, makes the server unreachable.
+	outage atomic.Pointer[outage]
 }
 
 func newConnectEnv(t *testing.T) *connectEnv {
@@ -68,6 +70,9 @@ func newConnectEnv(t *testing.T) *connectEnv {
 	e := &connectEnv{t: t, key: h.key, build: connectBuild, server: h, tracker: tracker, configDir: t.TempDir()}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.requests.Add(1)
+		if o := e.outage.Load(); o != nil && o.takes(w, r, handler) {
+			return
+		}
 		handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
