@@ -71,7 +71,7 @@ func (t *tools) importQueue(ctx context.Context, _ *mcp.CallToolRequest, in impo
 	}
 	files, skipped, warnings, err := importer.Collect(ctx, t.projectRoot, inputs, t.importMaxBytes, t.lister)
 	if err != nil {
-		return nil, importQueueOut{}, toolError(err)
+		return nil, importQueueOut{}, t.toolError(err)
 	}
 	for i, s := range skipped {
 		if p, ok := given[s.Path]; ok {
@@ -94,7 +94,7 @@ func (t *tools) importQueue(ctx context.Context, _ *mcp.CallToolRequest, in impo
 	} else {
 		out.Queued, err = t.svc.QueueImports(ctx, queue, nil)
 	}
-	return nil, out, toolError(err)
+	return nil, out, t.toolError(err)
 }
 
 type importListIn struct {
@@ -118,7 +118,7 @@ func (t *tools) importList(ctx context.Context, _ *mcp.CallToolRequest, in impor
 	if v == nil {
 		v = []service.ImportView{}
 	}
-	return nil, importList{Imports: v}, toolError(err)
+	return nil, importList{Imports: v}, t.toolError(err)
 }
 
 type importGetIn struct {
@@ -127,7 +127,7 @@ type importGetIn struct {
 
 func (t *tools) importGet(ctx context.Context, _ *mcp.CallToolRequest, in importGetIn) (*mcp.CallToolResult, service.ImportView, error) {
 	v, err := t.svc.GetImport(ctx, in.Path)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type importLinkIn struct {
@@ -152,7 +152,7 @@ func (t *tools) importResolve(ctx context.Context, _ *mcp.CallToolRequest, in im
 		links[i] = service.ImportLinkInput{Document: l.DocumentID, Relation: domain.ImportRelation(l.Relation)}
 	}
 	v, err := t.svc.ResolveImport(ctx, in.Path, st, in.Note, links)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskImportIn struct {
@@ -180,7 +180,7 @@ func (t *tools) taskImport(ctx context.Context, _ *mcp.CallToolRequest, in taskI
 		AcceptanceCriteria: in.AcceptanceCriteria, Status: st,
 		Reason: in.Reason, Source: in.Source, Position: in.Position,
 	})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 func (t *tools) registerImports(ts toolset) {

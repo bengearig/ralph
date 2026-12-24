@@ -32,7 +32,7 @@ func (t *tools) docCreate(ctx context.Context, _ *mcp.CallToolRequest, in docCre
 		return nil, service.DocumentView{}, err
 	}
 	v, err := t.svc.CreateDocument(ctx, service.DocumentInput{InitiativeID: iID, Kind: kind, Title: in.Title, Body: in.Body, Slug: in.Slug})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type docListIn struct {
@@ -58,7 +58,7 @@ func (t *tools) docList(ctx context.Context, _ *mcp.CallToolRequest, in docListI
 		}
 	}
 	docs, err := t.svc.ListDocuments(ctx, f)
-	return nil, docList{Documents: docs}, toolError(err)
+	return nil, docList{Documents: docs}, t.toolError(err)
 }
 
 func (t *tools) docGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, service.DocumentView, error) {
@@ -67,7 +67,7 @@ func (t *tools) docGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*m
 		return nil, service.DocumentView{}, err
 	}
 	v, err := t.svc.GetDocument(ctx, id)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type docUpdateIn struct {
@@ -91,7 +91,7 @@ func (t *tools) docUpdate(ctx context.Context, _ *mcp.CallToolRequest, in docUpd
 		p.Kind = &k
 	}
 	v, err := t.svc.UpdateDocument(ctx, id, p)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 func (t *tools) docArchive(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, service.DocumentView, error) {
@@ -100,7 +100,7 @@ func (t *tools) docArchive(ctx context.Context, _ *mcp.CallToolRequest, in idIn)
 		return nil, service.DocumentView{}, err
 	}
 	v, err := t.svc.ArchiveDocument(ctx, id)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 func (t *tools) docUnarchive(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, service.DocumentView, error) {
@@ -109,7 +109,7 @@ func (t *tools) docUnarchive(ctx context.Context, _ *mcp.CallToolRequest, in idI
 		return nil, service.DocumentView{}, err
 	}
 	v, err := t.svc.UnarchiveDocument(ctx, id)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type docMoveIn struct {
@@ -123,7 +123,7 @@ func (t *tools) docPromote(ctx context.Context, _ *mcp.CallToolRequest, in docMo
 		return nil, service.DocumentView{}, err
 	}
 	v, err := t.svc.PromoteDocument(ctx, id, in.Slug)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 func (t *tools) docReturn(ctx context.Context, _ *mcp.CallToolRequest, in docMoveIn) (*mcp.CallToolResult, service.DocumentView, error) {
@@ -132,7 +132,7 @@ func (t *tools) docReturn(ctx context.Context, _ *mcp.CallToolRequest, in docMov
 		return nil, service.DocumentView{}, err
 	}
 	v, err := t.svc.ReturnDocument(ctx, id, in.Slug)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type deleteDocIn struct {
@@ -145,7 +145,7 @@ func (t *tools) docDelete(ctx context.Context, _ *mcp.CallToolRequest, in delete
 		return nil, service.DeleteView{}, err
 	}
 	v, err := t.svc.DeleteDocument(ctx, id)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type searchIn struct {
@@ -170,22 +170,30 @@ func (t *tools) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn)
 		return nil, service.SearchView{}, err
 	}
 	v, err := t.svc.Search(ctx, service.SearchInput{Query: in.Query, Kinds: kinds, InitiativeID: iID, Limit: in.Limit, IncludeArchived: in.IncludeArchived})
+	if t.hosted {
+		for i, w := range v.Warnings {
+			v.Warnings[i] = askToReindex(w)
+		}
+	}
 	return nil, v, t.searchError(err)
 }
 
 func (t *tools) searchError(err error) error {
 	if errors.Is(err, embed.ErrUnavailable) || errors.Is(err, search.ErrNotIndexed) {
-		if t.connected {
+		if t.hosted && errors.Is(err, search.ErrNotIndexed) {
+			err = reworded{askToReindex(err.Error()), err}
+		}
+		if t.connected || t.hosted {
 			return fmt.Errorf("%w (tell the user; the server's administrator looks after its search index)", err)
 		}
 		return fmt.Errorf("%w (tell the user; they can check the embedding provider or run the %s index command)", err, names.Binary)
 	}
-	return toolError(err)
+	return t.toolError(err)
 }
 
 func (t *tools) projectGet(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, service.ProjectView, error) {
 	v, err := t.svc.GetProject(ctx)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 func (t *tools) registerKnowledge(ts toolset) {
@@ -214,8 +222,10 @@ func (t *tools) registerKnowledge(ts toolset) {
 	addTool(ts, capRead, &mcp.Tool{Name: "search", Annotations: readOnly("Search"),
 		Description: "Semantic search across initiatives, milestones, tasks, and documents, ranked by embedding similarity. " +
 			"It fails with a clear error when the embedding provider is unavailable; there is no keyword fallback, so tell the user. " +
-			"With embeddings.provider none it is keyword-only. The result reports the mode and how many chunks are pending embedding. " +
+			t.describe("With embeddings.provider none", "When the server's embeddings.provider is none") +
+			" it is keyword-only. The result reports the mode and how many chunks are pending embedding. " +
 			"Archived items are excluded unless include_archived is set."}, t.search)
 	addTool(ts, capRead, &mcp.Tool{Name: "project_get", Annotations: readOnly("Get project"),
-		Description: "Get the project and its repositories, the primary first, with each one's remote URL and base branch. Repositories are changed through the " + names.Binary + " CLI, not through this server."}, t.projectGet)
+		Description: "Get the project and its repositories, the primary first, with each one's remote URL and base branch. Repositories are changed " +
+			t.describe("through the "+names.Binary+" CLI", "with `"+names.Binary+" project repo` in a clone connected to the project") + ", not through this server."}, t.projectGet)
 }

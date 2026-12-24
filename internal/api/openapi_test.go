@@ -985,7 +985,7 @@ func TestDescribedValues(t *testing.T) {
 	doc := loadDescription(t)
 	codes := []string{codeMethodNotAllowed, codeTooLarge, codeInternal}
 	for _, m := range errorMappings {
-		codes = append(codes, m.code)
+		codes = append(codes, m.Code)
 	}
 	slices.Sort(codes)
 	values := map[string][]string{

@@ -46,7 +46,7 @@ func (t *tools) driftCheckInput(ctx context.Context, milestoneID string) (drift.
 		return drift.Input{}, err
 	}
 	in, err := t.driftInput(ctx, id)
-	return in, toolError(err)
+	return in, t.toolError(err)
 }
 
 func (t *tools) milestoneDrift(ctx context.Context, _ *mcp.CallToolRequest, in milestoneDriftIn) (*mcp.CallToolResult, drift.Report, error) {
@@ -55,10 +55,10 @@ func (t *tools) milestoneDrift(ctx context.Context, _ *mcp.CallToolRequest, in m
 		return nil, drift.Report{}, err
 	}
 	if _, err := din.Fetch(ctx, drift.FetchApply); err != nil {
-		return nil, drift.Report{}, toolError(err)
+		return nil, drift.Report{}, t.toolError(err)
 	}
 	r, err := drift.Check(ctx, din)
-	return nil, r, toolError(err)
+	return nil, r, t.toolError(err)
 }
 
 func (t *tools) milestoneReconcile(ctx context.Context, _ *mcp.CallToolRequest, in milestoneReconcileIn) (*mcp.CallToolResult, milestoneReconcileOut, error) {
@@ -89,14 +89,14 @@ func (t *tools) milestoneReconcile(ctx context.Context, _ *mcp.CallToolRequest, 
 	// A refused branch is what the actions are there to resolve.
 	if _, err := din.Fetch(ctx, mode); err != nil {
 		if _, refused := errors.AsType[*drift.BranchError](err); !refused || a.Empty() {
-			return nil, milestoneReconcileOut{}, toolError(err)
+			return nil, milestoneReconcileOut{}, t.toolError(err)
 		}
 	}
 	before, after, err := drift.Apply(ctx, din, a)
 	if err != nil {
 		// toolError's conflict hint is about slugs.
 		if !errors.Is(err, store.ErrConflict) {
-			err = toolError(err)
+			err = t.toolError(err)
 		}
 		// Apply reports a failed re-check after the writes with this prefix.
 		if strings.HasPrefix(err.Error(), "reconcile applied, but") {

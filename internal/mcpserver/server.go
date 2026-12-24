@@ -22,22 +22,32 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
-const instructions = names.Binary + ` stores the plan for work following the RALPH method:
+const instructions = instructionsIntro + instructionsModel + instructionsPlanning +
+	"- The loop works TODO tasks in position order. " + instructionsRules +
+	"- The workflows are available as MCP prompts of the same names; run one when the user asks for that phase."
+
+const instructionsIntro = names.Binary + ` stores the plan for work following the RALPH method:
 Receive instructions → Articulate a solution → Loop over tasks → Pull request → Human review.
 
-- An initiative holds one set of received instructions (its brief) plus its documents and milestones.
+`
+
+const instructionsModel = `- An initiative holds one set of received instructions (its brief) plus its documents and milestones.
 - Documents capture architecture, design, decisions, and reference material, project-wide or per initiative.
 - A milestone is an ordered group of tasks and becomes one branch and, by default, one pull request.
-- Receive plans at a high level: milestones and unplanned PROPOSED tasks (a title and maybe a summary).
+`
+
+const instructionsPlanning = `- Receive plans at a high level: milestones and unplanned PROPOSED tasks (a title and maybe a summary).
   Articulate works out each task's details with the user and promotes it.
 - Tasks start PROPOSED. Promote a task to TODO only when it has a description and acceptance criteria
   that a fresh agent with no other context could implement and verify.
-- The loop works TODO tasks in position order. Use BLOCKED (with a reason) or PROPOSED to kick work back
+`
+
+const instructionsRules = `Use BLOCKED (with a reason) or PROPOSED to kick work back
   instead of guessing. IDs look like I-1, M-2, T-3, D-4.
 - Search before writing new documents or tasks, to build on what already exists.
 - Deleting is for mistakes such as duplicates and needs the user's agreement; CANCELLED is the normal way to drop work.
 - Archived initiatives and documents are hidden and read-only; list them with include_archived.
-- The workflows are available as MCP prompts of the same names; run one when the user asks for that phase.`
+`
 
 // Options configures tool behavior that comes from configuration.
 type Options struct {
@@ -65,6 +75,13 @@ type Options struct {
 	// NoCheckout leaves out the tools that need the files or git of a checkout,
 	// and keeps the others from running git.
 	NoCheckout bool
+	// Hosted selects the server of a hosted endpoint: its wording, no checkout
+	// whatever NoCheckout says, and no text of an unexpected error.
+	Hosted bool
+	// ProjectSlug is the hosted server's project, named in its wording and logs.
+	ProjectSlug string
+	// RequestID identifies the hosted server's request in a hidden error and its log record.
+	RequestID string
 	// SchemaCache, when set, spares servers that share it from rebuilding the tool schemas.
 	SchemaCache *mcp.SchemaCache
 }
@@ -72,6 +89,10 @@ type Options struct {
 // New builds an MCP server over svc. A nil log discards the SDK's logs.
 func New(svc application.Application, version string, log *slog.Logger, opts Options) *mcp.Server {
 	ins := instructions
+	if opts.Hosted {
+		opts.NoCheckout = true
+		ins = hostedInstructions(opts)
+	}
 	if opts.Notice != "" {
 		ins += "\n\n" + opts.Notice
 	}
@@ -89,14 +110,23 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 		Logger:       log,
 		SchemaCache:  opts.SchemaCache,
 	})
-	t := &tools{connected: opts.Connected, svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
+	t := &tools{hosted: opts.Hosted, connected: opts.Connected, svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
 	if opts.NoCheckout {
 		t.driftInput = nil
 	}
-	if err := t.register(toolset{server: s, noWrite: opts.NoWrite, noCheckout: opts.NoCheckout}); err != nil {
+	ts := toolset{server: s, noWrite: opts.NoWrite, noCheckout: opts.NoCheckout}
+	var hidden *hider
+	if opts.Hosted {
+		hidden = &hider{log: log, project: opts.ProjectSlug, requestID: opts.RequestID}
+		ts.hide = hidden.tool
+	}
+	if err := t.register(ts); err != nil {
 		panic(err)
 	}
-	registerPrompts(s)
+	registerPrompts(ts, opts)
+	if hidden != nil {
+		s.AddReceivingMiddleware(hidden.middleware)
+	}
 	if unavailable != nil {
 		s.AddReceivingMiddleware(refuseToolCalls(unavailable))
 	}
@@ -132,6 +162,8 @@ const (
 type toolset struct {
 	server              *mcp.Server
 	noWrite, noCheckout bool
+	// hide, when set, replaces a tool's error with what the client may see.
+	hide func(ctx context.Context, tool string, err error) error
 }
 
 func (ts toolset) offers(c capability) bool {
@@ -147,9 +179,20 @@ func (ts toolset) offers(c capability) bool {
 }
 
 func addTool[In, Out any](ts toolset, c capability, tool *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
-	if ts.offers(c) {
-		mcp.AddTool(ts.server, tool, h)
+	if !ts.offers(c) {
+		return
 	}
+	if ts.hide != nil {
+		inner := h
+		h = func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+			res, out, err := inner(ctx, req, in)
+			if err != nil {
+				err = ts.hide(ctx, tool.Name, err)
+			}
+			return res, out, err
+		}
+	}
+	mcp.AddTool(ts.server, tool, h)
 }
 
 type tools struct {
@@ -160,6 +203,23 @@ type tools struct {
 	lister         importer.FileLister
 	driftInput     func(ctx context.Context, milestoneID int64) (drift.Input, error)
 	connected      bool
+	hosted         bool
+}
+
+// claimed says, in a tool description, what makes a change wait for a loop.
+func (t *tools) claimed() string {
+	if t.hosted {
+		return "a `" + names.Binary + " loop` run holds a claim"
+	}
+	return "a loop is running"
+}
+
+// describe picks a tool description's wording.
+func (t *tools) describe(local, hosted string) string {
+	if t.hosted {
+		return hosted
+	}
+	return local
 }
 
 // toolError rewrites service errors into guidance an agent can act on.

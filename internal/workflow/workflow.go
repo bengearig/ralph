@@ -1,5 +1,6 @@
 // Package workflow holds the RALPH workflows as one shared source and renders
-// them for each target: Claude Code command files and neutral MCP prompts.
+// them for each target: Claude Code command files, neutral MCP prompts and the
+// prompts of a hosted MCP endpoint.
 package workflow
 
 import (
@@ -29,12 +30,19 @@ type Target string
 const (
 	ClaudeCode Target = "claude_code"
 	Neutral    Target = "neutral"
+	// Hosted is a neutral prompt for a server without a checkout.
+	Hosted Target = "hosted"
 )
 
-// Data is the template input. Args is used only by the neutral target.
+// Data is the template input. Args is used by the neutral and hosted targets,
+// the fields after it by the hosted target.
 type Data struct {
 	Target Target
 	Args   string
+	// ReadOnly says the server offers no tool that changes the plan.
+	ReadOnly bool
+	// Project is the project's slug; empty leaves a placeholder.
+	Project string
 }
 
 // Workflow is a workflow's metadata from its source header.
@@ -60,8 +68,16 @@ var shipped = func() *set {
 	return s
 }()
 
-// load parses every source in fsys and checks that each one renders for both
-// targets, which also proves every cmd reference names an existing workflow.
+// ConnectCommand joins a clone to the project with the slug.
+func ConnectCommand(slug string) string {
+	if slug == "" {
+		slug = "<slug>"
+	}
+	return names.Binary + " connect <url> --project " + slug
+}
+
+// load parses every source in fsys and checks that each one renders for every
+// target, which also proves every cmd reference names an existing workflow.
 func load(fsys fs.FS) (*set, error) {
 	files, err := fs.Glob(fsys, sourceDir+"/*"+sourceExt)
 	if err != nil {
@@ -87,8 +103,9 @@ func load(fsys fs.FS) (*set, error) {
 	}
 	sort.Slice(s.list, func(i, j int) bool { return s.list[i].Name < s.list[j].Name })
 	for _, w := range s.list {
-		for _, t := range []Target{ClaudeCode, Neutral} {
-			if _, err := s.render(w.Name, Data{Target: t, Args: "x"}); err != nil {
+		for _, d := range []Data{{Target: ClaudeCode}, {Target: Neutral}, {Target: Hosted}, {Target: Hosted, ReadOnly: true}} {
+			d.Args = "x"
+			if _, err := s.render(w.Name, d); err != nil {
 				return nil, err
 			}
 		}
@@ -106,10 +123,10 @@ func (s *set) render(name string, d Data) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown workflow %q", name)
 	}
-	if d.Target != ClaudeCode && d.Target != Neutral {
+	if d.Target != ClaudeCode && d.Target != Neutral && d.Target != Hosted {
 		return "", fmt.Errorf("unknown target %q", d.Target)
 	}
-	claude := d.Target == ClaudeCode
+	claude, hosted := d.Target == ClaudeCode, d.Target == Hosted
 	funcs := template.FuncMap{
 		"args": func() string {
 			switch {
@@ -130,6 +147,9 @@ func (s *set) render(name string, d Data) (string, error) {
 			return "the `" + n + "` workflow (MCP prompt `" + n + "`)", nil
 		},
 		"claudeCode": func() bool { return claude },
+		"hosted":     func() bool { return hosted },
+		"readOnly":   func() bool { return hosted && d.ReadOnly },
+		"connect":    func() string { return ConnectCommand(d.Project) },
 		"server":     func() string { return names.MCPServerName },
 		"binary":     func() string { return names.Binary },
 	}

@@ -7,14 +7,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/bengearig/ralph/internal/domain"
-	"github.com/bengearig/ralph/internal/embed"
-	"github.com/bengearig/ralph/internal/identity"
-	"github.com/bengearig/ralph/internal/issuetracker"
-	"github.com/bengearig/ralph/internal/looplock"
-	"github.com/bengearig/ralph/internal/search"
+	"github.com/bengearig/ralph/internal/publicerr"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 var (
@@ -25,21 +19,21 @@ var (
 
 const (
 	codeUnauthenticated        = "unauthenticated"
-	codeForbidden              = "forbidden"
-	codeNotFound               = "not_found"
+	codeForbidden              = publicerr.CodeForbidden
+	codeNotFound               = publicerr.CodeNotFound
 	codeMethodNotAllowed       = "method_not_allowed"
-	codeInvalid                = "invalid"
-	codeInvalidTransition      = "invalid_transition"
-	codeArchived               = "archived"
-	codeNeedsForce             = "needs_force"
-	codeDocumentChoiceRequired = "document_choice_required"
-	codeLastAdmin              = "last_admin"
-	codeClaimed                = "claimed"
-	codeConflict               = "conflict"
+	codeInvalid                = publicerr.CodeInvalid
+	codeInvalidTransition      = publicerr.CodeInvalidTransition
+	codeArchived               = publicerr.CodeArchived
+	codeNeedsForce             = publicerr.CodeNeedsForce
+	codeDocumentChoiceRequired = publicerr.CodeDocumentChoiceRequired
+	codeLastAdmin              = publicerr.CodeLastAdmin
+	codeClaimed                = publicerr.CodeClaimed
+	codeConflict               = publicerr.CodeConflict
 	codeVersionMismatch        = "version_mismatch"
 	codeTooLarge               = "too_large"
-	codeBusy                   = "busy"
-	codeUnavailable            = "unavailable"
+	codeBusy                   = publicerr.CodeBusy
+	codeUnavailable            = publicerr.CodeUnavailable
 	codeInternal               = "internal"
 )
 
@@ -64,40 +58,18 @@ type documentChoiceDetail struct {
 	Suggested  []service.DocumentSummary `json:"suggested"`
 }
 
-// errorMappings is in match order: an error can wrap several sentinels, and the
-// first hit wins.
-var errorMappings = []struct {
-	target error
-	status int
-	code   string
-	header http.Header
-}{
-	{ErrUnauthenticated, http.StatusUnauthorized, codeUnauthenticated, http.Header{"Www-Authenticate": {"Bearer"}}},
-	{ErrForbidden, http.StatusForbidden, codeForbidden, nil},
-	{service.ErrBindingNeedsWrite, http.StatusForbidden, codeForbidden, nil},
-	{store.ErrNotFound, http.StatusNotFound, codeNotFound, nil},
-	{issuetracker.ErrNotFound, http.StatusNotFound, codeNotFound, nil},
-	{domain.ErrMissingRequirement, http.StatusBadRequest, codeInvalid, nil},
-	{domain.ErrInvalidTransition, http.StatusConflict, codeInvalidTransition, nil},
-	{domain.ErrInvalid, http.StatusBadRequest, codeInvalid, nil},
-	{service.ErrArchived, http.StatusConflict, codeArchived, nil},
-	{service.ErrNeedsForce, http.StatusConflict, codeNeedsForce, nil},
-	{service.ErrDocumentChoiceRequired, http.StatusConflict, codeDocumentChoiceRequired, nil},
-	{identity.ErrLastAdmin, http.StatusConflict, codeLastAdmin, nil},
-	{service.ErrClaimed, http.StatusConflict, codeClaimed, nil},
-	{looplock.ErrLoopRunning, http.StatusConflict, codeConflict, nil},
-	{store.ErrConflict, http.StatusConflict, codeConflict, nil},
-	{ErrVersionMismatch, http.StatusPreconditionFailed, codeVersionMismatch, nil},
-	{store.ErrBusy, http.StatusServiceUnavailable, codeBusy, http.Header{"Retry-After": {"1"}}},
-	{embed.ErrUnavailable, http.StatusServiceUnavailable, codeUnavailable, nil},
-	{search.ErrNotIndexed, http.StatusServiceUnavailable, codeUnavailable, nil},
-	{issuetracker.ErrUnavailable, http.StatusServiceUnavailable, codeUnavailable, nil},
-}
+// errorMappings is publicerr.Mappings, in its match order, after the errors that
+// only the API has.
+var errorMappings = slices.Concat([]publicerr.Mapping{
+	{Target: ErrUnauthenticated, Status: http.StatusUnauthorized, Code: codeUnauthenticated, Header: http.Header{"Www-Authenticate": {"Bearer"}}},
+	{Target: ErrForbidden, Status: http.StatusForbidden, Code: codeForbidden},
+	{Target: ErrVersionMismatch, Status: http.StatusPreconditionFailed, Code: codeVersionMismatch},
+}, publicerr.Mappings)
 
 // mapped reports whether err's message is one a client is told.
 func mapped(err error) bool {
 	for _, m := range errorMappings {
-		if errors.Is(err, m.target) {
+		if errors.Is(err, m.Target) {
 			return true
 		}
 	}
@@ -111,13 +83,13 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	for _, m := range errorMappings {
-		if !errors.Is(err, m.target) {
+		if !errors.Is(err, m.Target) {
 			continue
 		}
-		for name, values := range m.header {
+		for name, values := range m.Header {
 			w.Header()[name] = slices.Clone(values)
 		}
-		detail := errorDetail{Code: m.code, Message: err.Error()}
+		detail := errorDetail{Code: m.Code, Message: err.Error()}
 		if choice, ok := errors.AsType[*service.DocumentChoiceError](err); ok {
 			detail.DocumentChoice = &documentChoiceDetail{
 				Initiative: choice.Initiative,
@@ -125,7 +97,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 				Suggested:  append([]service.DocumentSummary{}, choice.Suggested...),
 			}
 		}
-		writeErrorDetail(w, r, m.status, detail)
+		writeErrorDetail(w, r, m.Status, detail)
 		return
 	}
 	s.log.ErrorContext(r.Context(), "request failed", "error", err, "request_id", requestID(r.Context()))

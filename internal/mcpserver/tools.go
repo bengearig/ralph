@@ -20,5 +20,5 @@ func (t *tools) status(ctx context.Context, _ *mcp.CallToolRequest, in statusIn)
 		return nil, service.StatusView{}, err
 	}
 	v, err := t.svc.Status(ctx, iID, service.ListOptions{IncludeArchived: in.IncludeArchived})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
