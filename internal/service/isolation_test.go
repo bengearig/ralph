@@ -41,10 +41,22 @@ type tenant struct {
 
 func openPostgresStore(t *testing.T) store.Store {
 	t.Helper()
-	url, schema := postgrestest.Schema(t)
-	opts := []postgres.Option{postgres.WithSchema(schema), postgres.WithMaxConns(postgrestest.MaxConns)}
-	_, err := postgres.Migrate(t.Context(), url, append(opts, postgres.WithLockTimeout(postgrestest.MigrateLockTimeout))...)
+	url, schema := migratedSchema(t)
+	return openSchema(t, url, schema)
+}
+
+func migratedSchema(t *testing.T) (url, schema string) {
+	t.Helper()
+	url, schema = postgrestest.Schema(t)
+	_, err := postgres.Migrate(t.Context(), url, postgres.WithSchema(schema),
+		postgres.WithMaxConns(postgrestest.MaxConns), postgres.WithLockTimeout(postgrestest.MigrateLockTimeout))
 	mustCreate(t, err)
+	return url, schema
+}
+
+func openSchema(t *testing.T, url, schema string, more ...postgres.Option) store.Store {
+	t.Helper()
+	opts := append([]postgres.Option{postgres.WithSchema(schema), postgres.WithMaxConns(postgrestest.MaxConns)}, more...)
 	st, err := postgres.Open(t.Context(), url, opts...)
 	mustCreate(t, err)
 	t.Cleanup(func() { _ = st.Close() })
