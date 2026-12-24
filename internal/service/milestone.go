@@ -37,7 +37,7 @@ type MilestonePatch struct {
 // error wrapping domain.ErrInvalid for a blank title, a negative position, an
 // unknown repository or invalid dependencies.
 func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (MilestoneView, error) {
-	if err := s.refuseInLoop("a milestone"); err != nil {
+	if err := s.loopScope.Refuse("a milestone"); err != nil {
 		return MilestoneView{}, err
 	}
 	if err := domain.RequireText("title", in.Title); err != nil {

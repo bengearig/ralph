@@ -28,7 +28,7 @@ type ConvertInput struct {
 // and ErrArchived when its initiative is archived. A Repository is applied as
 // UpdateMilestone applies one; nothing else changes.
 func (s *Service) ConvertOneOff(ctx context.Context, taskID int64, in ConvertInput) (ConvertedOneOff, error) {
-	if err := s.refuseInLoop("an initiative from a one-off task"); err != nil {
+	if err := s.loopScope.Refuse("an initiative from a one-off task"); err != nil {
 		return ConvertedOneOff{}, err
 	}
 	var out ConvertedOneOff

@@ -83,6 +83,22 @@ func recordPath(dir string, r Record) string {
 
 func relPath(k Kind, key string) string { return k.Dir() + "/" + key + ".md" }
 
+// ParsePath returns the kind and key of the plan file at a path relative to the
+// plan directory, slash separated.
+func ParsePath(p string) (Kind, string, error) {
+	dir, name, _ := strings.Cut(p, "/")
+	key, isMarkdown := strings.CutSuffix(name, ".md")
+	for _, k := range Kinds() {
+		if k.Dir() == dir && isMarkdown {
+			if err := checkKey(k, key); err != nil {
+				return "", "", fmt.Errorf("%q: %w", p, err)
+			}
+			return k, key, nil
+		}
+	}
+	return "", "", fmt.Errorf("%w: %q is not the path of a plan file", ErrInvalid, p)
+}
+
 func fieldErr(field, format string, args ...any) error {
 	return fmt.Errorf("%w: field %q: %s", ErrInvalid, field, fmt.Sprintf(format, args...))
 }

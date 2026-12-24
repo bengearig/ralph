@@ -3923,6 +3923,26 @@ components:
         code: {$ref: "#/components/schemas/ErrorCode"}
         message: {type: string}
         request_id: {type: string}
+        document_choice: {$ref: "#/components/schemas/DocumentChoice"}
+    DocumentChoice:
+      type: object
+      description: Sent with `document_choice_required`.
+      required: [initiative, documents, suggested]
+      properties:
+        initiative: {type: string}
+        documents:
+          type: array
+          items: {$ref: "#/components/schemas/DocumentSummary"}
+        suggested:
+          type: array
+          items: {$ref: "#/components/schemas/DocumentSummary"}
+    DocumentSummary:
+      type: object
+      required: [id, kind, title]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/DocumentKind"}
+        title: {type: string}
     ErrorCode:
       type: string
       enum:

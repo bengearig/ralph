@@ -902,7 +902,8 @@ func checkAccepted(
 func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 	t.Parallel()
 	types := map[string]any{
-		"Error": errorBody{}, "ErrorDetail": errorDetail{}, "Health": healthView{}, "OriginID": service.OriginIDView{},
+		"Error": errorBody{}, "ErrorDetail": errorDetail{},
+		"DocumentChoice": documentChoiceDetail{}, "DocumentSummary": service.DocumentSummary{}, "Health": healthView{}, "OriginID": service.OriginIDView{},
 		"Card": service.CardView{}, "PullRequest": service.PullRequestView{}, "Initiative": service.InitiativeView{},
 		"Milestone": service.MilestoneView{}, "Task": service.TaskView{}, "Note": service.NoteView{},
 		"Document": service.DocumentView{}, "ConvertedOneOffTask": service.ConvertedOneOff{},

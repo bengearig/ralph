@@ -166,6 +166,8 @@ The CLI and the stdio MCP server ask for those use cases through the interface i
 services satisfy. Card sync and reconcile, and the files of a plan export, have interfaces of their own there, which the
 CLI satisfies over its database. What only works with that database, such as processing, indexing and plan import, the
 CLI reaches through one local backend, a single place to refuse it.
+`internal/remote` implements the same interfaces over the API, matching the errors the services return; no command uses
+it yet.
 
 `ralph serve` also runs a processor for each project in its database, with the same notifiers as a local project's. Each
 project has at most one pass running, a bounded number of passes run at once, and a pass takes one batch before the next

@@ -26,7 +26,7 @@ type ImportTaskInput struct {
 // without a description and acceptance criteria. An unknown milestone is
 // store.ErrNotFound and one of an archived initiative is ErrArchived.
 func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView, error) {
-	if err := s.refuseTaskInLoop(in.MilestoneID); err != nil {
+	if err := s.loopScope.RefuseTask(in.MilestoneID); err != nil {
 		return TaskView{}, err
 	}
 	in.Title = strings.TrimSpace(in.Title)

@@ -53,6 +53,15 @@ type errorDetail struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	RequestID string `json:"request_id"`
+	// DocumentChoice is set with document_choice_required.
+	DocumentChoice *documentChoiceDetail `json:"document_choice,omitempty"`
+}
+
+// documentChoiceDetail is service.DocumentChoiceError.
+type documentChoiceDetail struct {
+	Initiative string                    `json:"initiative"`
+	Documents  []service.DocumentSummary `json:"documents"`
+	Suggested  []service.DocumentSummary `json:"suggested"`
 }
 
 // errorMappings is in match order: an error can wrap several sentinels, and the
@@ -108,7 +117,15 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		for name, values := range m.header {
 			w.Header()[name] = slices.Clone(values)
 		}
-		writeError(w, r, m.status, m.code, err.Error())
+		detail := errorDetail{Code: m.code, Message: err.Error()}
+		if choice, ok := errors.AsType[*service.DocumentChoiceError](err); ok {
+			detail.DocumentChoice = &documentChoiceDetail{
+				Initiative: choice.Initiative,
+				Documents:  append([]service.DocumentSummary{}, choice.Documents...),
+				Suggested:  append([]service.DocumentSummary{}, choice.Suggested...),
+			}
+		}
+		writeErrorDetail(w, r, m.status, detail)
 		return
 	}
 	s.log.ErrorContext(r.Context(), "request failed", "error", err, "request_id", requestID(r.Context()))
@@ -116,8 +133,13 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	writeErrorDetail(w, r, status, errorDetail{Code: code, Message: message})
+}
+
+func writeErrorDetail(w http.ResponseWriter, r *http.Request, status int, detail errorDetail) {
+	detail.RequestID = requestID(r.Context())
 	// Marshaling a struct of strings cannot fail.
-	data, _ := json.Marshal(errorBody{Error: errorDetail{Code: code, Message: message, RequestID: requestID(r.Context())}})
+	data, _ := json.Marshal(errorBody{Error: detail})
 	send(w, status, data)
 }
 
