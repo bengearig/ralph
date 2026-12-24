@@ -185,6 +185,15 @@ func (s *Store) within(tx pgx.Tx) *Store {
 	return &Store{pool: s.pool, q: translatingQuerier{tx}, tx: tx, schema: s.schema}
 }
 
+// write runs a write the port does not exempt from the write lock. Inside a
+// transaction a failed fn is undone alone, so the caller can go on.
+func (s *Store) write(ctx context.Context, fn func(*Store) error) error {
+	if s.tx != nil {
+		return s.savepoint(ctx, fn)
+	}
+	return s.inTx(ctx, fn)
+}
+
 // savepoint runs a write whose failure the port reports as ErrConflict or
 // ErrNotFound, so that inside a transaction the failed statement does not abort
 // it and the caller can go on. Outside a transaction fn runs directly.

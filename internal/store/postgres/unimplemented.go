@@ -17,62 +17,6 @@ func notImplemented(method string) error {
 	return fmt.Errorf("the PostgreSQL store does not implement %s yet: %w", method, errors.ErrUnsupported)
 }
 
-func (*Store) CreateProject(context.Context, *domain.Project) error {
-	return notImplemented("CreateProject")
-}
-
-func (*Store) GetProject(context.Context, int64) (domain.Project, error) {
-	return domain.Project{}, notImplemented("GetProject")
-}
-
-func (*Store) GetProjectBySlug(context.Context, string) (domain.Project, error) {
-	return domain.Project{}, notImplemented("GetProjectBySlug")
-}
-
-func (*Store) ListProjects(context.Context) ([]domain.Project, error) {
-	return nil, notImplemented("ListProjects")
-}
-
-func (*Store) UpdateProject(context.Context, *domain.Project) error {
-	return notImplemented("UpdateProject")
-}
-
-func (*Store) SetProjectArchived(context.Context, int64, time.Time) error {
-	return notImplemented("SetProjectArchived")
-}
-
-func (*Store) DeleteProject(context.Context, int64) (store.ProjectContents, error) {
-	return store.ProjectContents{}, notImplemented("DeleteProject")
-}
-
-func (*Store) CreateRepository(context.Context, *domain.Repository) error {
-	return notImplemented("CreateRepository")
-}
-
-func (*Store) GetRepository(context.Context, int64) (domain.Repository, error) {
-	return domain.Repository{}, notImplemented("GetRepository")
-}
-
-func (*Store) ListRepositories(context.Context, int64) ([]domain.Repository, error) {
-	return nil, notImplemented("ListRepositories")
-}
-
-func (*Store) UpdateRepository(context.Context, *domain.Repository) error {
-	return notImplemented("UpdateRepository")
-}
-
-func (*Store) SetPrimaryRepository(context.Context, int64) error {
-	return notImplemented("SetPrimaryRepository")
-}
-
-func (*Store) DeleteRepository(context.Context, int64) error {
-	return notImplemented("DeleteRepository")
-}
-
-func (*Store) CreateInitiative(context.Context, *domain.Initiative) error {
-	return notImplemented("CreateInitiative")
-}
-
 func (*Store) GetInitiative(context.Context, int64) (domain.Initiative, error) {
 	return domain.Initiative{}, notImplemented("GetInitiative")
 }
@@ -89,20 +33,12 @@ func (*Store) SetInitiativeGit(context.Context, int64, domain.InitiativeGit) err
 	return notImplemented("SetInitiativeGit")
 }
 
-func (*Store) SetInitiativeArchived(context.Context, int64, time.Time) error {
-	return notImplemented("SetInitiativeArchived")
-}
-
 func (*Store) ClearInitiativeImplicit(context.Context, int64) error {
 	return notImplemented("ClearInitiativeImplicit")
 }
 
 func (*Store) SetInitiativeImplicit(context.Context, int64) error {
 	return notImplemented("SetInitiativeImplicit")
-}
-
-func (*Store) DeleteInitiative(context.Context, int64) error {
-	return notImplemented("DeleteInitiative")
 }
 
 func (*Store) CreateMilestone(context.Context, *domain.Milestone) error {
@@ -203,38 +139,6 @@ func (*Store) UpdateTaskNote(context.Context, *domain.TaskNote) error {
 
 func (*Store) DeleteTaskNote(context.Context, int64) error {
 	return notImplemented("DeleteTaskNote")
-}
-
-func (*Store) CreateDocument(context.Context, *domain.Document) error {
-	return notImplemented("CreateDocument")
-}
-
-func (*Store) GetDocument(context.Context, int64) (domain.Document, error) {
-	return domain.Document{}, notImplemented("GetDocument")
-}
-
-func (*Store) ListDocuments(context.Context, store.DocumentFilter) ([]domain.Document, error) {
-	return nil, notImplemented("ListDocuments")
-}
-
-func (*Store) UpdateDocument(context.Context, *domain.Document) error {
-	return notImplemented("UpdateDocument")
-}
-
-func (*Store) SetDocumentArchived(context.Context, int64, time.Time) error {
-	return notImplemented("SetDocumentArchived")
-}
-
-func (*Store) SetDocumentScope(context.Context, int64, *int64, *int64, string) error {
-	return notImplemented("SetDocumentScope")
-}
-
-func (*Store) DeleteDocument(context.Context, int64) error {
-	return notImplemented("DeleteDocument")
-}
-
-func (*Store) SetCreatedAt(context.Context, domain.Kind, int64, time.Time) error {
-	return notImplemented("SetCreatedAt")
 }
 
 func (*Store) ReplaceChunks(context.Context, store.Owner, []store.Chunk) error {

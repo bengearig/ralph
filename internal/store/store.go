@@ -208,8 +208,8 @@ type Store interface {
 	GetRepository(ctx context.Context, id int64) (domain.Repository, error)
 	// ListRepositories returns a project's repositories in ascending ID order.
 	ListRepositories(ctx context.Context, projectID int64) ([]domain.Repository, error)
-	// UpdateRepository writes the name, remote URL and base branch, and sets
-	// UpdatedAt. It never changes the ID, StableID, CreatedAt or project.
+	// UpdateRepository writes the name, remote URL and base branch. It never
+	// changes the ID, StableID, CreatedAt or project.
 	UpdateRepository(ctx context.Context, r *domain.Repository) error
 	// SetPrimaryRepository makes the repository its project's primary and
 	// clears the previous primary in the same transaction.

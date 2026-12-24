@@ -10,7 +10,7 @@ import (
 )
 
 // Naming no group would run every group.
-var conformanceGroups = []string{"meta"}
+var conformanceGroups = []string{"projects", "repositories", "documents", "meta"}
 
 func TestConformance(t *testing.T) {
 	t.Parallel()
@@ -52,7 +52,7 @@ func TestPortTransaction(t *testing.T) {
 
 func TestUnwrittenMethodsReportUnsupported(t *testing.T) {
 	t.Parallel()
-	_, err := new(Store).ListProjects(t.Context())
+	_, err := new(Store).KeywordSearch(t.Context(), "word", store.ChunkFilter{ProjectID: 1}, 0)
 	if !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("err = %v, want %v", err, errors.ErrUnsupported)
 	}
