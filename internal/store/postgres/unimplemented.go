@@ -115,34 +115,6 @@ func (*Store) ClaimCard(context.Context, domain.Kind, int64, string, time.Time, 
 	return false, notImplemented("ClaimCard")
 }
 
-func (*Store) CreateCardJob(context.Context, *taskmanager.Job) error {
-	return notImplemented("CreateCardJob")
-}
-
-func (*Store) GetCardJob(context.Context, int64, int64) (taskmanager.Job, error) {
-	return taskmanager.Job{}, notImplemented("GetCardJob")
-}
-
-func (*Store) ListCardJobs(context.Context, int64, taskmanager.JobFilter) ([]taskmanager.Job, error) {
-	return nil, notImplemented("ListCardJobs")
-}
-
-func (*Store) ClaimCardJob(context.Context, int64, time.Time, time.Duration) (taskmanager.Job, bool, error) {
-	return taskmanager.Job{}, false, notImplemented("ClaimCardJob")
-}
-
-func (*Store) RenewCardJob(context.Context, int64, int, time.Time) error {
-	return notImplemented("RenewCardJob")
-}
-
-func (*Store) ReleaseCardJob(context.Context, int64, int) error {
-	return notImplemented("ReleaseCardJob")
-}
-
-func (*Store) FinishCardJob(context.Context, taskmanager.Job) error {
-	return notImplemented("FinishCardJob")
-}
-
 func (*Store) ListSyncBase(context.Context, int64) ([]store.SyncBaseRow, error) {
 	return nil, notImplemented("ListSyncBase")
 }

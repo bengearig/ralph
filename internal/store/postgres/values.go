@@ -32,6 +32,14 @@ func nullableTime(t time.Time) any {
 	return formatTime(t)
 }
 
+// formatOptionalTime stores an unset time as empty text.
+func formatOptionalTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return formatTime(t)
+}
+
 func parseOptionalTime(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, nil
