@@ -300,6 +300,10 @@ func (s tamperStore) RestoreDatabase(ctx context.Context, d store.DatabaseSnapsh
 	return s.Store.(store.Restorer).RestoreDatabase(ctx, d)
 }
 
+func (s tamperStore) CheckDatabaseRestore(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).CheckDatabaseRestore(ctx, d)
+}
+
 func (s tamperStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	if err := s.Store.(store.Restorer).RestorePlan(ctx, p); err != nil {
 		return err

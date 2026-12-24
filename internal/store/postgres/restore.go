@@ -94,18 +94,22 @@ func (s *Store) requireEmptyProject(ctx context.Context, projectID int64) error 
 // restoreRow inserts one row of a restore. row identifies it by numbers alone;
 // name adds stored text, which is quoted only once it is known to be text.
 func (s *Store) restoreRow(ctx context.Context, row, name, query string, args ...any) error {
+	what := "restoring " + row
+	if name != "" && holdable(name) {
+		what += " (" + name + ")"
+	}
 	for _, a := range args {
 		if v, ok := a.(string); ok {
-			if err := checkText("restoring "+row, v); err != nil {
+			if err := checkText(what, v); err != nil {
 				return err
 			}
 		}
 	}
+	if s.checkOnly {
+		return nil
+	}
 	if _, err := s.q.Exec(ctx, query, args...); err != nil {
-		if name != "" {
-			row += " (" + name + ")"
-		}
-		return mapError(err, "restoring "+row, false)
+		return mapError(err, what, false)
 	}
 	return nil
 }

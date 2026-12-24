@@ -269,10 +269,16 @@ func restoreDatabaseRoundTrip(t *testing.T, f restoreFactory) {
 			t.Errorf("the populated store has no %s", v.Type().Field(i).Name)
 		}
 	}
+	before := target.state(t)
+	noErr(t, "CheckDatabaseRestore", target.CheckDatabaseRestore(t.Context(), d))
+	assertUnchanged(t, target, before)
 	noErr(t, "RestoreDatabase", target.RestoreDatabase(t.Context(), d))
 	got, err := store.ReadDatabase(t.Context(), target)
 	noErr(t, "ReadDatabase", err)
 	SameDatabase(t, got, d)
+	if diffs := store.DiffDatabases(d, got); len(diffs) != 0 {
+		t.Errorf("differences = %v, want none", diffs)
+	}
 }
 
 func restoreDatabaseContinuesIDs(t *testing.T, f restoreFactory) {
@@ -339,11 +345,14 @@ func restoreDatabaseRequiresEmptyStore(t *testing.T, f restoreFactory) {
 			s := restoreWorld{restorable: st, target: target}
 			noErr(t, "seed", seed(t.Context(), t, s))
 			before := s.state(t)
-			err := s.RestoreDatabase(t.Context(), d)
-			if want := "target already holds 1 row of " + table; !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), want) {
-				t.Fatalf("error = %v, want ErrConflict containing %q", err, want)
+			want := "target already holds 1 row of " + table
+			for _, restore := range []func(context.Context, store.DatabaseSnapshot) error{s.CheckDatabaseRestore, s.RestoreDatabase} {
+				err := restore(t.Context(), d)
+				if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), want) {
+					t.Fatalf("error = %v, want ErrConflict containing %q", err, want)
+				}
+				assertUnchanged(t, s, before)
 			}
-			assertUnchanged(t, s, before)
 		})
 	}
 }

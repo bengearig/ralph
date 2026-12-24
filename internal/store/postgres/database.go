@@ -87,6 +87,19 @@ func (s *Store) RestoreDatabase(ctx context.Context, d store.DatabaseSnapshot) e
 	})
 }
 
+// CheckDatabaseRestore returns the error RestoreDatabase would give for a store
+// that is not empty or a value PostgreSQL cannot hold.
+func (s *Store) CheckDatabaseRestore(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.inReadTx(ctx, func(tx *Store) error {
+		if err := tx.requireEmptyDatabase(ctx); err != nil {
+			return err
+		}
+		check := *tx
+		check.checkOnly = true
+		return check.insertDatabaseRows(ctx, d)
+	})
+}
+
 func (s *Store) requireEmptyDatabase(ctx context.Context) error {
 	found := map[string]int{}
 	for _, table := range store.CopiedTables {
@@ -157,7 +170,7 @@ func (s *Store) insertDatabaseRows(ctx context.Context, d store.DatabaseSnapshot
 		return err
 	}
 	for _, o := range d.OriginIDs {
-		if err := insert(fmt.Sprintf("origin ID of entity %d", o.EntityID), "",
+		if err := insert(fmt.Sprintf("origin ID of entity %d", o.EntityID), string(o.Kind),
 			`INSERT INTO origin_ids (`+originColumns+`) VALUES ($1, $2, $3, $4)`,
 			string(o.Kind), o.EntityID, o.StoreID, o.Display); err != nil {
 			return err

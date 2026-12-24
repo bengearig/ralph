@@ -114,6 +114,12 @@ func (s *Store) RestoreDatabase(ctx context.Context, d store.DatabaseSnapshot) e
 	})
 }
 
+// CheckDatabaseRestore returns the error RestoreDatabase gives when the store
+// is not empty.
+func (s *Store) CheckDatabaseRestore(ctx context.Context, _ store.DatabaseSnapshot) error {
+	return s.inReadTx(ctx, func(tx *Store) error { return tx.requireEmptyDatabase(ctx) })
+}
+
 func (s *Store) requireEmptyDatabase(ctx context.Context) error {
 	found := map[string]int{}
 	for _, table := range store.CopiedTables {

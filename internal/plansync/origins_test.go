@@ -225,6 +225,10 @@ func (s failingOrigins) RestoreDatabase(ctx context.Context, d store.DatabaseSna
 	return s.Store.(store.Restorer).RestoreDatabase(ctx, d)
 }
 
+func (s failingOrigins) CheckDatabaseRestore(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).CheckDatabaseRestore(ctx, d)
+}
+
 func (s failingOrigins) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	return s.Store.(store.Restorer).RestorePlan(ctx, p)
 }

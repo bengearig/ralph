@@ -116,6 +116,8 @@ func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return ni
 
 func (restorerStub) RestoreDatabase(context.Context, DatabaseSnapshot) error { return nil }
 
+func (restorerStub) CheckDatabaseRestore(context.Context, DatabaseSnapshot) error { return nil }
+
 func (restorerStub) ListOrphanCards(context.Context, int64) ([]taskmanager.Record, error) {
 	return nil, nil
 }

@@ -19,7 +19,7 @@ func (b *builder) dbCommand() *cobra.Command {
 		Use:   "db",
 		Short: "Administer a Postgres database",
 	}
-	cmd.AddCommand(b.dbMigrateCommand())
+	cmd.AddCommand(b.dbMigrateCommand(), b.dbCopyCommand())
 	return cmd
 }
 

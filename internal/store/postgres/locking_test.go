@@ -636,6 +636,14 @@ func lockCases(f lockFixture) map[string]lockCase {
 		"RestoreDatabase": locked(func(ctx context.Context, s *Store) error {
 			return s.RestoreDatabase(ctx, store.DatabaseSnapshot{})
 		}),
+		"CheckDatabaseRestore": read(func(ctx context.Context, s *Store) error {
+			// The store holds rows, so the conflict shows the check ran.
+			err := s.CheckDatabaseRestore(ctx, store.DatabaseSnapshot{})
+			if errors.Is(err, store.ErrConflict) {
+				return nil
+			}
+			return err
+		}),
 		"ListDependencyRows": read(func(ctx context.Context, s *Store) error {
 			_, err := s.ListDependencyRows(ctx)
 			return err

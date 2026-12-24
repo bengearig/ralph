@@ -66,10 +66,14 @@ type ImportLinkRow struct {
 // CounterTables, never lowering one, so one can end above the snapshot's. It
 // returns CopyTargetError when the store holds any row of CopiedTables other
 // than metadata.
+//
+// CheckDatabaseRestore writes nothing and returns the error RestoreDatabase
+// would give for a store that is not empty, or for text this store cannot hold.
 type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
 	ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error)
 	RestoreDatabase(ctx context.Context, d DatabaseSnapshot) error
+	CheckDatabaseRestore(ctx context.Context, d DatabaseSnapshot) error
 }
 
 // AsStored returns the plan's rows as RestorePlan stores them: in the plan's

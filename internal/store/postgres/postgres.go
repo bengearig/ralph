@@ -36,6 +36,8 @@ type Store struct {
 	q      querier
 	tx     pgx.Tx
 	schema string
+	// checkOnly makes restoreRow validate its row without inserting it.
+	checkOnly bool
 }
 
 var _ store.Store = (*Store)(nil)
