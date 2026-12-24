@@ -32,7 +32,7 @@ func newCopyEnv(t *testing.T, url string) *planEnv {
 		{"milestone", "create", "I-1", "Second milestone", "--depends-on", "M-1"},
 		{"task", "create", "M-1", "First task", "--description", "d", "--criteria", "c"},
 		{"task", "create", "M-2", "Second task"},
-		{"note", "add", "T-1", "a note"},
+		{"task", "note", "T-1", "a note"},
 		{"doc", "create", "Design", "--kind", "design", "--initiative", "I-1", "--body", "b"},
 		{"webhook", "add", "hook", "https://example.test/hook", "--secret-env", "HOOK_SECRET"},
 	} {
@@ -96,6 +96,9 @@ func TestDBCopy(t *testing.T) {
 	e := newCopyEnv(t, db)
 	migrateTarget(e)
 	source := copyState(e)
+	if !strings.Contains(source, "a note") {
+		t.Fatalf("the source has no note: %s", source)
+	}
 	empty := databaseState(t, db)
 
 	out := e.mustRun("db", "copy", "--dry-run")
