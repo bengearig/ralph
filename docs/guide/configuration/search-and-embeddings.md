@@ -40,6 +40,18 @@ After changing the model or `document_prefix`, the stored embeddings are out of 
 ralph index
 ```
 
+## Vertex AI
+
+This build does not accept `vertex` as an `embeddings.provider` yet, so these have no effect. They
+are checked when the provider is `vertex`. There is no setting for an endpoint, key or credentials.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `embeddings.vertex.project` | `""` | The Google Cloud project ID. Required. |
+| `embeddings.vertex.location` | `""` | The region the model is served from, such as `us-central1`; not `global`, `us` or `eu`. Required. |
+| `embeddings.vertex.model` | `gemini-embedding-001` | The embedding model. Only `gemini-embedding-001` is supported. |
+| `embeddings.vertex.dimensions` | `768` | A whole number from 128 to 3072: the length of each vector. With the `postgres` storage driver it must be listed in `storage.postgres.vector_dimensions`, which takes lengths up to 2000; run `ralph db migrate` after adding it. |
+
 ## Search
 
 | Key | Default | Meaning |
