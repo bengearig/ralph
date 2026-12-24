@@ -11,5 +11,5 @@ Connecting ralph to other tools.
 - [Task manager](task-manager.md): Jira cards for your plan.
 - [Issue tracker](issue-tracker.md): work from GitHub issues and report back on them.
 - [Webhooks](webhooks.md): signed HTTP requests when your plan changes.
-- [Hosted MCP](hosted-mcp.md) (planned): use a shared [hosted server](../operating/hosted-server.md) from an agent over
-  MCP.
+- [Hosted MCP](hosted-mcp.md): use a shared [hosted server](../operating/hosted-server.md) from an agent over MCP,
+  without a checkout.
