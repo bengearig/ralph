@@ -192,6 +192,7 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 	}
 	out, runErr := loop.Runner{
 		Service:    a.application,
+		Claims:     a.claims,
 		Config:     a.cfg,
 		ProjectDir: a.projectDir,
 		Executor:   executor.NewLocal(a.projectDir, h),

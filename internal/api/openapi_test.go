@@ -510,6 +510,10 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 		`{"provider":"github","namespace":"o","repository":"r","number":2}`)
 	c.ok(ok, del, hidden+"/pull-request", "")
 	c.ok(ok, del, hidden+"/pull-request", "")
+	c.ok(ok, http.MethodPut, hidden+"/claim", `{"holder":"clone","host":"laptop"}`)
+	c.ok(ok, get, alpha+"/claims?limit=1", "")
+	c.ok(ok, del, hidden+"/claim?holder=clone", "")
+	c.ok(ok, del, hidden+"/claim?force=true", "")
 	c.ok(ok, post, hidden+"/drift-resolution",
 		`{"expected":{"branch":"fix","base_commit":"`+commit+`","head_commit":"`+commit+`"},"record":`+record+
 			`,"reopen":[],"commits":[{"task_id":"`+oneOff.ID+`","commit":"","note":"Lost."}]}`)
@@ -619,6 +623,10 @@ func TestEveryErrorCodeMatchesItsSchema(t *testing.T) {
 	want(codeDocumentChoiceRequired, root, http.MethodPost, initiatives+"/"+in.ID+"/archive", `{}`)
 	want(codeLastAdmin, root, http.MethodPost, "/v1/keys/"+f.rootKey.Prefix+"/revoke", "")
 	want(codeConflict, root, http.MethodPost, "/v1/projects", `{"name":"Alpha","slug":"alpha"}`)
+	claim := "/v1/projects/alpha/work/milestones/" + milestone.ID + "/claim"
+	c.ok(http.StatusOK, http.MethodPut, claim, `{"holder":"a","host":"laptop"}`)
+	want(codeClaimed, root, http.MethodPut, claim, `{"holder":"b","host":"desktop"}`)
+	c.ok(http.StatusOK, http.MethodDelete, claim+"?force=true", "")
 	want(codeVersionMismatch, root, http.MethodPatch, initiatives+"/"+in.ID, `{}`, ifMatchHeader, `"stale"`)
 	want(codeTooLarge, root, http.MethodPost, initiatives,
 		`{"title":"`+strings.Repeat("x", int(f.server.maxBodyBytes))+`"}`)
@@ -907,6 +915,7 @@ func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 		"StoreID": storeIDView{}, "SourceTarget": sourceTargetView{}, "SourceTargetPage": page[sourceTargetView]{},
 		"PlanFile": planFileView{}, "PlanFiles": planFilesView{},
 		"PullRequestRemoval": pullRequestRemovalView{}, "MilestoneMerge": milestoneMergeView{},
+		"Claim": service.ClaimView{}, "ClaimPage": page[service.ClaimView]{}, "ClaimRelease": claimReleaseView{},
 	}
 	schemas := loadDescription(t).Components.Schemas
 	for name, ref := range schemas {

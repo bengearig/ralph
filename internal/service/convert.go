@@ -45,7 +45,7 @@ func (s *Service) ConvertOneOff(ctx context.Context, taskID int64, in ConvertInp
 			return err
 		}
 		if tx.loopGuard != nil {
-			if err := tx.loopGuard(ctx, "convert", what, []int64{m.ID}); err != nil {
+			if err := tx.loopGuard(ctx, tx.store, "convert", what, []int64{m.ID}); err != nil {
 				return err
 			}
 		}

@@ -151,7 +151,8 @@ SQLite database into it.
    ralph index --rebuild
    ```
 
-Also left behind are unfinished card jobs and the sync base of [shared plan files](../systems/plan-sharing.md).
+Also left behind are unfinished card jobs, a server's claims on milestones and the sync base of
+[shared plan files](../systems/plan-sharing.md).
 
 The SQLite file stays where it was. It receives none of your later changes, and there is no copy from Postgres back to
 SQLite.

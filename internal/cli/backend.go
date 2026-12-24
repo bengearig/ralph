@@ -23,6 +23,7 @@ type backend struct {
 	cards     application.CardOperations
 	planFiles application.PlanExport
 	planBase  plansync.SyncBase
+	claims    application.Claims
 	// local is nil without a database here; read it through localOnly.
 	local *localBackend
 }
@@ -50,7 +51,7 @@ func (a *app) useLocal(svc *service.Service, st store.Store, project store.Impli
 	plan := localPlan{local}
 	a.backend = backend{
 		application: svc, implicit: svc.WithImplicit(), cards: localCards{a: a, local: local},
-		planFiles: plan, planBase: plan, local: local,
+		planFiles: plan, planBase: plan, claims: application.NewLockFile(a.projectDir, a.cfg), local: local,
 	}
 }
 

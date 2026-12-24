@@ -2124,6 +2124,97 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /v1/projects/{slug}/claims:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [work]
+      operationId: listClaims
+      summary: List the claims on milestones, a one-off's hidden one included
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of claims, in milestone order.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClaimPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/claim:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: claimMilestone
+      summary: Claim a milestone for a run
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        A milestone has one claim, which never expires. Its holder may claim it again, which
+        replaces the claim; another holder is refused with `claimed`, naming who has it.
+        While it lasts, deleting, archiving or converting anything that touches the milestone
+        is refused with `claimed`, forced or not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ClaimMilestone"}
+      responses:
+        "200":
+          description: The claim.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Claim"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [work]
+      operationId: releaseClaim
+      summary: Release a milestone's claim
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        Give `holder` to release that holder's claim, refused with `claimed` for another's, or
+        `force=true` to release whoever has it, never both.
+      parameters:
+        - name: holder
+          in: query
+          schema: {type: string}
+          description: The holder whose claim to release.
+        - name: force
+          in: query
+          schema: {type: boolean, default: false}
+          description: Release the claim, whoever holds it.
+      responses:
+        "200":
+          description: The claim released, left out when there was none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClaimRelease"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
   /v1/projects/{slug}/work/milestones/{id}/merged:
     parameters:
       - {$ref: "#/components/parameters/Slug"}
@@ -3539,7 +3630,7 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Conflict:
-      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `conflict`."
+      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `claimed`, `conflict`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
       content:
@@ -3603,6 +3694,7 @@ components:
         - needs_force
         - document_choice_required
         - last_admin
+        - claimed
         - conflict
         - version_mismatch
         - too_large
@@ -4177,6 +4269,35 @@ components:
       properties:
         removed: {$ref: "#/components/schemas/PullRequest"}
         milestone: {$ref: "#/components/schemas/Milestone"}
+    ClaimMilestone:
+      type: object
+      additionalProperties: false
+      required: [holder, host]
+      properties:
+        holder: {type: string, description: "The claiming clone's ID, at most 255 bytes."}
+        host: {type: string, description: "A name for the holder's machine, at most 255 bytes."}
+    Claim:
+      type: object
+      required: [milestone_id, work, holder, host, started_at]
+      properties:
+        milestone_id: {type: string}
+        work: {type: string, description: "What is run: the milestone's ID, or a one-off task's."}
+        holder: {type: string}
+        host: {type: string}
+        principal: {type: string, description: The name of the principal that claimed.}
+        started_at: {type: string, format: date-time}
+    ClaimPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Claim"}
+        next_cursor: {type: string}
+    ClaimRelease:
+      type: object
+      properties:
+        released: {$ref: "#/components/schemas/Claim"}
     RecordMilestoneMerged:
       type: object
       additionalProperties: false

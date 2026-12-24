@@ -229,7 +229,7 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 		return nil, err
 	}
 	svcOpts.ProjectID = project.Project.ID
-	svcOpts.LoopGuard = looplock.NewGuard(config.LoopLockPath(projectDir, cfg))
+	svcOpts.LoopGuard = service.WithoutStore(looplock.NewGuard(config.LoopLockPath(projectDir, cfg)))
 	svcOpts.TakenStoreIDs = takenStoreIDs(projectDir, cfg)
 	svc, err := service.New(st, svcOpts)
 	if err != nil {

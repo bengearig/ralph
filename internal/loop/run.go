@@ -17,7 +17,6 @@ import (
 	"github.com/bengearig/ralph/internal/executor"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/harness"
-	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
@@ -36,6 +35,7 @@ const reasonRunes = 300
 // Runner executes loop plans, one fresh session per task.
 type Runner struct {
 	Service    application.Application
+	Claims     application.Claims
 	Config     *config.Config
 	ProjectDir string
 	Executor   executor.Executor
@@ -92,19 +92,15 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 
 	milestoneID := plan.MilestoneID
 
-	lockPath := config.LoopLockPath(r.ProjectDir, r.Config)
-	var checkout string
-	if r.Config.Storage.Path != "" {
-		checkout = r.ProjectDir
-	}
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return out, fmt.Errorf("creating the loop lock's directory: %w", err)
-	}
-	lock, err := looplock.Acquire(lockPath, lockHolder(plan), looplock.InCheckout(checkout))
+	release, err := r.Claims.ClaimWork(ctx, service.Work{MilestoneID: milestoneID, DisplayID: plan.Milestone.ID, OneOff: plan.OneOff})
 	if err != nil {
 		return out, err
 	}
-	defer func() { _ = lock.Release() }()
+	defer func() {
+		if err := release(context.WithoutCancel(ctx)); err != nil {
+			f.printf("! releasing the claim: %v\n", err)
+		}
+	}()
 
 	ws, err := r.Executor.Open(ctx)
 	if err != nil {
@@ -418,11 +414,4 @@ func sessionReason(res harness.Result) string {
 		why += ": " + s
 	}
 	return why
-}
-
-func lockHolder(plan Plan) string {
-	if plan.OneOff {
-		return "task " + plan.Milestone.ID
-	}
-	return "milestone " + plan.Milestone.ID
 }

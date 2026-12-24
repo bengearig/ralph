@@ -34,6 +34,7 @@ const (
 	codeNeedsForce             = "needs_force"
 	codeDocumentChoiceRequired = "document_choice_required"
 	codeLastAdmin              = "last_admin"
+	codeClaimed                = "claimed"
 	codeConflict               = "conflict"
 	codeVersionMismatch        = "version_mismatch"
 	codeTooLarge               = "too_large"
@@ -73,6 +74,7 @@ var errorMappings = []struct {
 	{service.ErrNeedsForce, http.StatusConflict, codeNeedsForce, nil},
 	{service.ErrDocumentChoiceRequired, http.StatusConflict, codeDocumentChoiceRequired, nil},
 	{identity.ErrLastAdmin, http.StatusConflict, codeLastAdmin, nil},
+	{service.ErrClaimed, http.StatusConflict, codeClaimed, nil},
 	{looplock.ErrLoopRunning, http.StatusConflict, codeConflict, nil},
 	{store.ErrConflict, http.StatusConflict, codeConflict, nil},
 	{ErrVersionMismatch, http.StatusPreconditionFailed, codeVersionMismatch, nil},

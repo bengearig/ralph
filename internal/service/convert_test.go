@@ -252,7 +252,7 @@ func TestConvertOneOffRefusedWhileLoopRunning(t *testing.T) {
 	var action string
 	svc, err := New(st, Options{
 		ProjectID: implicit.Project.ID,
-		LoopGuard: func(_ context.Context, a, _ string, _ []int64) error { action = a; return refuse },
+		LoopGuard: func(_ context.Context, _ store.Store, a, _ string, _ []int64) error { action = a; return refuse },
 	})
 	if err != nil {
 		t.Fatal(err)

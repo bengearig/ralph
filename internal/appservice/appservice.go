@@ -48,10 +48,12 @@ type Factory struct {
 	opts  service.Options
 }
 
-// NewFactory returns a Factory over st. Its services have no checkout, so no
-// loop guard.
+// NewFactory returns a Factory over st. Its services have no checkout, so
+// claims are their loop guard.
 func NewFactory(st store.Store, cfg *config.Config, log *slog.Logger) *Factory {
-	return &Factory{store: st, opts: Options(cfg, log)}
+	opts := Options(cfg, log)
+	opts.LoopGuard = service.ClaimGuard
+	return &Factory{store: st, opts: opts}
 }
 
 // Index is the search index the factory's services share.

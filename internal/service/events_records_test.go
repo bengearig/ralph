@@ -204,7 +204,7 @@ func TestDeleteRefusedByLoopGuardRecordsNothing(t *testing.T) {
 	refuse := errors.New("loop running")
 	svc, err := New(st, Options{
 		ProjectID: implicit.Project.ID,
-		LoopGuard: func(_ context.Context, _, _ string, _ []int64) error { return refuse },
+		LoopGuard: func(_ context.Context, _ store.Store, _, _ string, _ []int64) error { return refuse },
 	})
 	if err != nil {
 		t.Fatal(err)

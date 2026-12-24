@@ -202,6 +202,11 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"POST /v1/projects/{slug}/work/milestones/{id}/drift-resolution": {
 			hidden + "/drift-resolution", `{"expected":{"branch":"","base_commit":"","head_commit":""}}`, refused,
 		},
+		"GET /v1/projects/{slug}/claims": {alpha + "/claims", "", http.StatusOK},
+		"PUT /v1/projects/{slug}/work/milestones/{id}/claim": {
+			hidden + "/claim", `{"holder":"a","host":"h"}`, refused,
+		},
+		"DELETE /v1/projects/{slug}/work/milestones/{id}/claim":         {hidden + "/claim?holder=a", "", refused},
 		"PUT /v1/projects/{slug}/tasks/{id}/commit":                     {task + "/commit", `{"commit":""}`, refused},
 		"POST /v1/projects/{slug}/tasks/{id}/reopen":                    {task + "/reopen", `{"reason":"Lost."}`, refused},
 		"POST /v1/projects/{slug}/work/initiatives/{id}/source/check":   {alpha + "/work/initiatives/I-2/source/check", "", refused},

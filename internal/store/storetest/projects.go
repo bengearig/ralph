@@ -273,6 +273,7 @@ var projectDeleteCases = []Case{
 				m := newMilestone(t, st, newInitiative(t, st, p.ID).ID, 1)
 				task := newTask(t, st, m.ID, 1)
 				newCardJob(t, st, p.ID)
+				claimMilestone(t, st, m.ID, "clone")
 				return r, task, newNote(t, st, task.ID), newDocument(t, st, p.ID, nil)
 			}
 			gone, kept := newProject(t, st), newProject(t, st)
@@ -307,6 +308,10 @@ var projectDeleteCases = []Case{
 			noErr(t, "kept note", err)
 			_, err = st.GetDocument(t.Context(), keptDoc.ID)
 			noErr(t, "kept document", err)
+			_, err = st.GetMilestoneClaim(t.Context(), task.MilestoneID)
+			wantErr(t, "GetMilestoneClaim", err, store.ErrNotFound)
+			_, err = st.GetMilestoneClaim(t.Context(), keptTask.MilestoneID)
+			noErr(t, "kept claim", err)
 
 			again := projectValue()
 			again.Slug = gone.Slug

@@ -127,6 +127,7 @@ func newServer(opts Options) *server {
 	s.cardJobRoutes()
 	s.workRoutes()
 	s.gitRoutes()
+	s.claimRoutes()
 	s.planRoutes()
 	return s
 }

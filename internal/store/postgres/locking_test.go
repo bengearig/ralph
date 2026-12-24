@@ -474,6 +474,22 @@ func lockCases(f lockFixture) map[string]lockCase {
 			return err
 		}),
 
+		"ClaimMilestone": locked(func(ctx context.Context, s *Store) error {
+			_, err := s.ClaimMilestone(ctx, domain.MilestoneClaim{MilestoneID: m, Holder: "a", Host: "h", Work: "M-1"})
+			return err
+		}),
+		"GetMilestoneClaim": read(func(ctx context.Context, s *Store) error {
+			_, err := s.GetMilestoneClaim(ctx, m)
+			return err
+		}),
+		"ListMilestoneClaims": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListMilestoneClaims(ctx, p)
+			return err
+		}),
+		"DeleteMilestoneClaim": locked(func(ctx context.Context, s *Store) error {
+			return s.DeleteMilestoneClaim(ctx, m)
+		}),
+
 		"CreateCardJob": locked(func(ctx context.Context, s *Store) error {
 			return s.CreateCardJob(ctx, &taskmanager.Job{ProjectID: p, Kind: taskmanager.JobSync})
 		}),
@@ -714,6 +730,8 @@ func newLockFixture(t *testing.T, s *Store) lockFixture {
 	}))
 	must("SaveCard", s.SaveCard(ctx, taskmanager.Record{Kind: domain.KindTask, EntityID: f.task.ID, Provider: "jira"}))
 	f.job = queueCardJob(t, s, p)
+	_, err = s.ClaimMilestone(ctx, domain.MilestoneClaim{MilestoneID: f.milestone.ID, Holder: "a", Host: "h", Work: "M-1"})
+	must("ClaimMilestone", err)
 	_, err = s.SetMetaIfAbsent(ctx, "key", "v")
 	must("SetMetaIfAbsent", err)
 	f.principal = domain.Principal{Name: "admin", Kind: domain.PrincipalAPIKey, Admin: true}

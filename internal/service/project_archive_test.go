@@ -206,6 +206,15 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"RecordMilestoneMerged": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.RecordMilestoneMerged(ctx, w.milestone, time.Now()))
 	},
+	"ClaimMilestone": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ClaimMilestone(ctx, w.milestone, ClaimInput{Holder: "clone", Host: "laptop"}))
+	},
+	"ReleaseClaim": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ReleaseClaim(ctx, w.milestone, "clone"))
+	},
+	"ForceReleaseClaim": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ForceReleaseClaim(ctx, w.milestone))
+	},
 	"QueueImports": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.QueueImports(ctx, []ImportFile{{Path: "new.md", Content: "new"}}, nil))
 	},
@@ -381,6 +390,7 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"InAnotherProject": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.InAnotherProject(ctx, domain.KindTask, w.task))
 	},
+	"ListClaims": func(ctx context.Context, w planWorld) error { return ignore(w.svc.ListClaims(ctx)) },
 	"ListCardRecords": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ListCardRecords(ctx, ""))
 	},

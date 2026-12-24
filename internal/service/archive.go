@@ -77,7 +77,7 @@ func (s *Service) guardLoop(ctx context.Context, action string, id int64) error 
 	for n, m := range ms {
 		ids[n] = m.ID
 	}
-	return s.loopGuard(ctx, action, domain.FormatID(domain.KindInitiative, id), ids)
+	return s.loopGuard(ctx, s.store, action, domain.FormatID(domain.KindInitiative, id), ids)
 }
 
 // promoteForArchive validates the choice against the initiative's candidate
