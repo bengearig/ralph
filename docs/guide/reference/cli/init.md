@@ -1,6 +1,6 @@
 ---
 title: ralph init
-order: 6
+order: 7
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -21,6 +21,10 @@ that). Safe to rerun; existing config.yaml and integration files are left alone 
 given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says
 what would happen. A database on a network or virtual file system is refused unless
 storage.allow_unsafe_path is true.
+
+With storage.driver postgres there is no database file: storage.postgres.project names the
+checkout's project, which is created in the database when it is missing. The database must have
+been prepared with ralph db migrate.
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|

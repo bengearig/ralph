@@ -292,8 +292,16 @@ func (s tamperStore) InTx(ctx context.Context, fn func(store.Store) error) error
 	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(tamperStore{tx}) })
 }
 
-func (s tamperStore) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
-	return s.Store.(store.Restorer).ListOrphanCards(ctx)
+func (s tamperStore) ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error) {
+	return s.Store.(store.Restorer).ListOrphanCards(ctx, projectID)
+}
+
+func (s tamperStore) RestoreDatabase(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).RestoreDatabase(ctx, d)
+}
+
+func (s tamperStore) CheckDatabaseRestore(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).CheckDatabaseRestore(ctx, d)
 }
 
 func (s tamperStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,7 @@ type runningServe struct {
 	t        *testing.T
 	address  string
 	database string
+	driver   string
 	cancel   context.CancelFunc
 	done     chan struct{}
 	err      error
@@ -63,9 +65,9 @@ func startServe(t *testing.T, rt Runtime, mod func(*builder), args ...string) *r
 	for {
 		select {
 		case line := <-log.writes:
-			var entry struct{ Msg, Address, Database string }
+			var entry struct{ Msg, Address, Database, Driver string }
 			if err := json.Unmarshal([]byte(line), &entry); err == nil && entry.Msg == "listening" {
-				s.address, s.database = entry.Address, entry.Database
+				s.address, s.database, s.driver = entry.Address, entry.Database, entry.Driver
 				return s
 			}
 		case <-s.done:
@@ -132,6 +134,17 @@ func portFree(address string) bool {
 	return ln.Close() == nil
 }
 
+// databaseEnv is the environment variable that names the database at path.
+func databaseEnv(path string) string {
+	return config.EnvVar("storage.path") + "=" + path
+}
+
+// withDatabase returns rt with path added to its environment as the database.
+func withDatabase(rt Runtime, path string) Runtime {
+	rt.Environ = append(slices.Clone(rt.Environ), databaseEnv(path))
+	return rt
+}
+
 // runServe runs a serve that is expected to fail; the deadline ends one that serves instead.
 func runServe(t *testing.T, rt Runtime, args ...string) error {
 	t.Helper()
@@ -179,7 +192,7 @@ func TestServeWithoutAProject(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
 	db := filepath.Join(t.TempDir(), "server.db")
-	s := startServe(t, rt, nil, "--db", db)
+	s := startServe(t, withDatabase(rt, db), nil)
 	if s.database != db {
 		t.Errorf("logged database = %q, want %q", s.database, db)
 	}
@@ -212,7 +225,7 @@ func TestServeWithSeveralProjects(t *testing.T) {
 			rt.Environ = []string{"RALPH_EMBEDDINGS__PROVIDER=ollama", "RALPH_EMBEDDINGS__OLLAMA__BASE_URL=" + embedder.URL}
 			db := filepath.Join(t.TempDir(), "server.db")
 			createProjects(t, db, slugs...)
-			s := startServe(t, rt, nil, "--db", db)
+			s := startServe(t, withDatabase(rt, db), nil)
 			if got := getHealth(s.address); got.err != nil || got.status != http.StatusOK {
 				t.Errorf("health = %+v, want 200", got)
 			}
@@ -287,7 +300,7 @@ func TestServeAuthenticatesAgainstItsDatabase(t *testing.T) {
 	rt, _, _ := testRuntime(t)
 	db := filepath.Join(t.TempDir(), "server.db")
 	key := createKey(t, db)
-	s := startServe(t, rt, nil, "--db", db)
+	s := startServe(t, withDatabase(rt, db), nil)
 	if got := get(s.address, "/nope", ""); got.err != nil || got.status != http.StatusUnauthorized {
 		t.Errorf("without a key = %+v, want 401", got)
 	}
@@ -305,10 +318,31 @@ func TestServeNeedsADatabasePath(t *testing.T) {
 	rt, _, _ := testRuntime(t)
 	err := runServe(t, rt, "--listen", "127.0.0.1:0")
 	assertExitOne(t, err)
-	if err == nil || !strings.Contains(err.Error(), "--db") || !strings.Contains(err.Error(), "storage.path") {
-		t.Errorf("err = %v, want one naming --db and storage.path", err)
-	}
+	assertNamesDatabaseSetting(t, err)
 	assertEmptyDir(t, rt.WorkDir)
+}
+
+func assertNamesDatabaseSetting(t *testing.T, err error) {
+	t.Helper()
+	for _, want := range []string{"storage.path", "--config", config.EnvVar("storage.path")} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want one naming %s", err, want)
+		}
+	}
+}
+
+func TestDatabaseFlagIsUnknown(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"serve", "--db", "x"}, {"server", "--db", "x", "project", "list"}} {
+		rt, out, _ := testRuntime(t)
+		ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+		defer cancel()
+		err := Execute(ctx, withDatabase(rt, "server.db"), args)
+		if err == nil || !strings.Contains(err.Error(), "unknown flag: --db") || out.Len() != 0 {
+			t.Errorf("%v: %q, %v; want an unknown flag", args, out, err)
+		}
+		assertEmptyDir(t, rt.WorkDir)
+	}
 }
 
 func TestServeDatabasePathPrecedence(t *testing.T) {
@@ -316,12 +350,13 @@ func TestServeDatabasePathPrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		environ []string
-		args    []string
+		extra   bool
 		want    string
 	}{
 		{name: "user file", want: "file.db"},
+		{name: "config file over user file", extra: true, want: "extra.db"},
 		{name: "environment over user file", environ: []string{"RALPH_STORAGE__PATH=env.db"}, want: "env.db"},
-		{name: "flag over environment", environ: []string{"RALPH_STORAGE__PATH=env.db"}, args: []string{"--db", "flag.db"}, want: "flag.db"},
+		{name: "environment over config file", environ: []string{"RALPH_STORAGE__PATH=env.db"}, extra: true, want: "env.db"},
 		{name: "listen flag over setting", environ: []string{"RALPH_SERVER__LISTEN=0.0.0.0:1"}, want: "file.db"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -332,7 +367,14 @@ func TestServeDatabasePathPrecedence(t *testing.T) {
 			rt.Environ = tc.environ
 			writeFile(t, config.GlobalPath(configDir), "storage:\n  path: file.db\n")
 
-			s := startServe(t, rt, nil, tc.args...)
+			var args []string
+			if tc.extra {
+				path := filepath.Join(t.TempDir(), "server.yaml")
+				writeFile(t, path, "storage:\n  path: extra.db\n")
+				args = []string{"--config", path}
+			}
+
+			s := startServe(t, rt, nil, args...)
 			want := filepath.Join(rt.WorkDir, tc.want)
 			if s.database != want {
 				t.Errorf("logged database = %q, want %q", s.database, want)
@@ -371,7 +413,7 @@ func TestServeAnnouncesExposure(t *testing.T) {
 	t.Parallel()
 	for _, exposed := range []bool{false, true} {
 		var out bytes.Buffer
-		announce(slog.New(slog.NewTextHandler(&out, nil)), "0.0.0.0:1", "/db", exposed)
+		announce(slog.New(slog.NewTextHandler(&out, nil)), "0.0.0.0:1", slog.String("database", "/db"), exposed)
 		if got := strings.Contains(out.String(), "level=WARN"); got != exposed {
 			t.Errorf("exposed %v, warning logged %v:\n%s", exposed, got, out.String())
 		}
@@ -384,7 +426,7 @@ func TestServeAnnouncesExposure(t *testing.T) {
 func TestServeRefusesNonLoopbackBeforeOpening(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
-	err := runServe(t, rt, "--listen", "0.0.0.0:0", "--db", filepath.Join("data", "server.db"))
+	err := runServe(t, withDatabase(rt, filepath.Join("data", "server.db")), "--listen", "0.0.0.0:0")
 	assertExitOne(t, err)
 	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--allow-non-loopback") {
 		t.Errorf("err = %v, want one naming --allow-non-loopback", err)
@@ -396,7 +438,7 @@ func TestServeAllowNonLoopbackPassesTheCheck(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
 	// A documentation address no interface holds, so no external port is opened.
-	err := runServe(t, rt, "--listen", "192.0.2.1:0", "--allow-non-loopback", "--db", "server.db")
+	err := runServe(t, withDatabase(rt, "server.db"), "--listen", "192.0.2.1:0", "--allow-non-loopback")
 	if op, ok := errors.AsType[*net.OpError](err); !ok || op.Op != "listen" {
 		t.Errorf("err = %v, want the listen to fail", err)
 	}
@@ -413,7 +455,7 @@ func TestServePortInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	err = runServe(t, rt, "--listen", ln.Addr().String(), "--db", "server.db")
+	err = runServe(t, withDatabase(rt, "server.db"), "--listen", ln.Addr().String())
 	assertExitOne(t, err)
 	if op, ok := errors.AsType[*net.OpError](err); !ok || op.Op != "listen" || !strings.Contains(err.Error(), ln.Addr().String()) {
 		t.Errorf("err = %v, want a listen error for %s", err, ln.Addr())
@@ -431,7 +473,7 @@ func startHeldServe(t *testing.T, rt Runtime) heldServe {
 	t.Helper()
 	entered, released := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(released) })
-	s := startServe(t, rt, func(b *builder) {
+	s := startServe(t, withDatabase(rt, "server.db"), func(b *builder) {
 		b.wrapHandler = func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				close(entered)
@@ -439,7 +481,7 @@ func startHeldServe(t *testing.T, rt Runtime) heldServe {
 				next.ServeHTTP(w, r)
 			})
 		}
-	}, "--db", "server.db")
+	})
 	t.Cleanup(release)
 	got := make(chan response, 1)
 	go func() { got <- getHealth(s.address) }()
@@ -512,13 +554,11 @@ func TestServeIgnoresTheProject(t *testing.T) {
 
 	writeFile(t, config.ProjectPath(rt.WorkDir), "storage:\n  path: project.db\n")
 	err = runServe(t, rt, "--listen", "127.0.0.1:0")
-	if err == nil || !strings.Contains(err.Error(), "--db") {
-		t.Errorf("err = %v, want no database path", err)
-	}
+	assertNamesDatabaseSetting(t, err)
 
 	writeFile(t, config.ProjectPath(rt.WorkDir), "no_such_setting: true\n")
 	db := filepath.Join(t.TempDir(), "server.db")
-	s := startServe(t, rt, nil, "--db", db, "--project-dir", rt.WorkDir)
+	s := startServe(t, withDatabase(rt, db), nil, "--project-dir", rt.WorkDir)
 	if s.database != db {
 		t.Errorf("logged database = %q, want %q", s.database, db)
 	}
@@ -553,7 +593,7 @@ func TestServeRefusesUnsafeFileSystem(t *testing.T) {
 	t.Parallel()
 	rt, _, _ := testRuntime(t)
 	rt.DetectFileSystem = func(string) (fscheck.Info, error) { return fscheck.Info{Type: "nfs", Unsafe: true}, nil }
-	err := runServe(t, rt, "--listen", "127.0.0.1:0", "--db", filepath.Join("data", "server.db"))
+	err := runServe(t, withDatabase(rt, filepath.Join("data", "server.db")), "--listen", "127.0.0.1:0")
 	assertExitOne(t, err)
 	if !errors.Is(err, fscheck.ErrUnsafeFileSystem) {
 		t.Errorf("err = %v, want ErrUnsafeFileSystem", err)
@@ -561,7 +601,7 @@ func TestServeRefusesUnsafeFileSystem(t *testing.T) {
 	assertEmptyDir(t, rt.WorkDir)
 
 	rt.Environ = []string{"RALPH_STORAGE__ALLOW_UNSAFE_PATH=true"}
-	if err := startServe(t, rt, nil, "--db", "server.db").stop(); err != nil {
+	if err := startServe(t, withDatabase(rt, "server.db"), nil).stop(); err != nil {
 		t.Error(err)
 	}
 }

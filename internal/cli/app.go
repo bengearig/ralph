@@ -16,7 +16,7 @@ import (
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/fscheck"
+	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
 	"github.com/bengearig/ralph/internal/loop"
@@ -28,8 +28,8 @@ import (
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
-	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/storecheck"
+	"github.com/bengearig/ralph/internal/storeopen"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -122,19 +122,19 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
-	dbPath := config.StoragePath(projectDir, cfg)
-	if err := fscheck.CheckWith(dbPath, cfg.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
+	if err := requireProjectSetting(cfg); err != nil {
 		return nil, err
 	}
-	st, err := sqlite.Open(ctx, dbPath, rt.StoreOptions...)
+	storeOpts := rt.openOptions(projectDir, cfg)
+	st, err := storeopen.Open(ctx, storeOpts)
 	if err != nil {
 		return nil, err
 	}
-	// Before wireApp, so a refused database gets no project.
-	if err := checkStoreID(ctx, st, projectDir, dbPath, cfg); err != nil {
+	project, err := selectProject(ctx, st, projectDir, storeopen.Location(storeOpts), cfg)
+	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
-	a, err := wireApp(ctx, st, rt, projectDir, cfg, opts)
+	a, err := wireApp(ctx, st, project, rt, projectDir, cfg, opts)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -142,11 +142,56 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 	return a, nil
 }
 
-func wireApp(ctx context.Context, st store.Store, rt Runtime, projectDir string, cfg *config.Config, opts []appOption) (*app, error) {
-	project, err := store.EnsureImplicitProject(ctx, st, cfg.ProjectName(projectDir))
-	if err != nil {
-		return nil, err
+// openOptions is how a command opens the configured store, taking a relative database path from baseDir.
+func (rt Runtime) openOptions(baseDir string, cfg *config.Config) storeopen.Options {
+	return storeopen.Options{
+		Config:           cfg,
+		BaseDir:          baseDir,
+		LookupEnv:        func(name string) (string, bool) { return lookupEnviron(rt.Environ, name) },
+		SQLite:           rt.StoreOptions,
+		Postgres:         rt.PostgresOptions,
+		DetectFileSystem: rt.DetectFileSystem,
 	}
+}
+
+// requireProjectSetting refuses a Postgres store, whose projects share one
+// database, unless the checkout names its own.
+func requireProjectSetting(cfg *config.Config) error {
+	if cfg.Storage.Driver == config.StorageDriverPostgres && cfg.Storage.Postgres.Project == "" {
+		return fmt.Errorf("%w: storage.postgres.project: not set; set it to the slug of this checkout's project",
+			domain.ErrInvalid)
+	}
+	return nil
+}
+
+// selectProject returns the checkout's project once the store ID check passes.
+// A SQLite database gets its project when it has none; in Postgres only init
+// creates one.
+func selectProject(ctx context.Context, st store.Store, projectDir, database string, cfg *config.Config) (store.ImplicitProject, error) {
+	var none store.ImplicitProject
+	if cfg.Storage.Driver != config.StorageDriverPostgres {
+		// Before the project is created, so a refused database gets none.
+		if err := checkStoreID(ctx, st, projectDir, database, cfg); err != nil {
+			return none, err
+		}
+		return store.EnsureImplicitProject(ctx, st, cfg.ProjectName(projectDir))
+	}
+	// Before the store ID check, which writes, so a refused command writes nothing.
+	project, err := store.ProjectBySlug(ctx, st, cfg.Storage.Postgres.Project)
+	if errors.Is(err, store.ErrNotFound) {
+		return none, fmt.Errorf("storage.postgres.project: %w; correct the setting, or run %q to create what is missing",
+			err, names.Binary+" init")
+	}
+	if err != nil {
+		return none, err
+	}
+	return project, checkStoreID(ctx, st, projectDir, database, cfg)
+}
+
+func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject, rt Runtime, projectDir string, cfg *config.Config,
+	opts []appOption,
+) (*app, error) {
+	var err error
 	log := newLogger(rt.Err, cfg.Log)
 	svcOpts := appservice.Options(cfg, log)
 	if svcOpts.LoopScope, err = loopScope(rt, projectDir, cfg); err != nil {
@@ -218,12 +263,12 @@ func takenStoreIDs(projectDir string, cfg *config.Config) func() (map[string]boo
 
 // checkStoreID gives the database an identifier and refuses one that differs
 // from the checkout's record.
-func checkStoreID(ctx context.Context, st store.Store, projectDir, dbPath string, cfg *config.Config) error {
+func checkStoreID(ctx context.Context, st store.Store, projectDir, database string, cfg *config.Config) error {
 	id, err := store.EnsureStoreIDAvoiding(ctx, st, nil, takenStoreIDs(projectDir, cfg))
 	if err != nil {
 		return err
 	}
-	return storecheck.Verify(filepath.Join(projectDir, names.ProjectDir), dbPath, id)
+	return storecheck.Verify(filepath.Join(projectDir, names.ProjectDir), database, id)
 }
 
 // appOption adjusts an app before its processor is built.

@@ -31,8 +31,18 @@ It needs no project: it reads no project config file, and --project-dir has no
 effect. Settings come from the user config file, --config, ` + config.EnvPrefix + `* environment
 variables and flags.
 
-The database is set by --db or storage.path and has no default. A relative path
-is taken from the working directory. It is created or migrated as needed.
+storage.driver chooses the database: sqlite, the default, or postgres.
+
+With sqlite it is the file at storage.path, set in the user config file, a
+--config file or ` + config.EnvVar("storage.path") + `, and has no default. A relative
+path is taken from the working directory. It is created or migrated as needed.
+
+With postgres the connection URL is read from the environment variable that
+storage.postgres.url_env names, RALPH_POSTGRES_URL unless set otherwise. Every
+project in the database is served, and storage.path and storage.postgres.project
+are not used. serve never migrates the database: run "` + names.Binary + ` db migrate" with
+the server's settings before the first start, and again after an upgrade that
+asks for it.
 
 Every request but GET /v1/health needs an API key, sent as
 "Authorization: Bearer <key>".
@@ -53,7 +63,8 @@ embeddings and cards, gives those in flight up to server.shutdown_timeout to
 finish and exits 0. If any had to be cut off, it exits 1; a delivery or embedding
 cut off is tried again after a restart. A card sync or reconcile that did not
 finish is queued again.`,
-		Example:     "  " + names.Binary + " serve --db /var/lib/" + names.Binary + "/server.db",
+		Example: "  " + names.Binary + " serve --config /etc/" + names.Binary + "/server.yaml\n" +
+			"  " + config.EnvVar("storage.path") + "=/var/lib/" + names.Binary + "/server.db " + names.Binary + " serve",
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -61,7 +72,6 @@ finish is queued again.`,
 		},
 	}
 	f := cmd.Flags()
-	f.String("db", "", "database file (overrides storage.path)")
 	f.String("listen", "", "host:port to listen on (overrides server.listen)")
 	f.BoolVar(&allowNonLoopback, "allow-non-loopback", false, "allow listening on an address that is not loopback")
 	f.BoolVar(&noProcessor, "no-processor", false, "do no delivery or embedding, leaving the work queued (\""+
@@ -80,7 +90,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 	if err != nil {
 		return err
 	}
-	st, dbPath, err := b.openServerDatabase(ctx, cfg)
+	st, database, err := b.openServerDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -94,7 +104,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		return err
 	}
 	log := newLogger(b.rt.Err, cfg.Log)
-	announce(log, ln.Addr().String(), dbPath, exposed)
+	announce(log, ln.Addr().String(), database, exposed)
 
 	newHandler := b.rt.NewAPIHandler
 	if newHandler == nil {
@@ -153,8 +163,8 @@ func checkListenAddress(listen string, allowNonLoopback bool) (exposed bool, err
 	}
 }
 
-func announce(log *slog.Logger, address, dbPath string, exposed bool) {
-	log.Info("listening", "address", address, "database", dbPath)
+func announce(log *slog.Logger, address string, database slog.Attr, exposed bool) {
+	log.Info("listening", "address", address, database)
 	if exposed {
 		log.Warn("listening on a non-loopback address; TLS must be provided by a reverse proxy", "address", address)
 	}

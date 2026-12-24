@@ -152,6 +152,9 @@ project's `config.yaml` to the default. Add `--dry-run` to see what it would do 
 
 ## Database backups
 
+This is about SQLite; a [Postgres](postgres.md#prepare-and-upgrade-the-database) database is upgraded only by
+`ralph db migrate`, and [backing it up](postgres.md#backups) is yours to do.
+
 A new release may change the database schema. The first command to open an existing database then makes the change,
 after saving a copy of the database beside it, named like `ralph.db.pre-<n>-<timestamp>.bak`, where `<n>` is the number
 of the schema change and the time is in UTC. ralph never deletes these copies. They are not regular backups; see

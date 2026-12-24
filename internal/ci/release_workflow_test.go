@@ -26,7 +26,16 @@ type workflowJob struct {
 	Strategy    struct {
 		Matrix map[string]any `yaml:"matrix"`
 	} `yaml:"strategy"`
-	Steps []workflowStep `yaml:"steps"`
+	Services map[string]workflowService `yaml:"services"`
+	Env      map[string]string          `yaml:"env"`
+	Steps    []workflowStep             `yaml:"steps"`
+}
+
+type workflowService struct {
+	Image   string            `yaml:"image"`
+	Env     map[string]string `yaml:"env"`
+	Ports   []string          `yaml:"ports"`
+	Options string            `yaml:"options"`
 }
 
 type workflowStep struct {

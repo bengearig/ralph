@@ -90,7 +90,7 @@ func TestGroupsRegistry(t *testing.T) {
 
 	want := []string{
 		"projects", "repositories", "initiatives", "milestones", "dependencies",
-		"tasks", "notes", "documents", "events", "webhooks", "cards", "card jobs", "initiative sources", "plan sync base", "origin ids", "chunks", "indexinbox", "imports", "meta", "project delete", "transactions",
+		"tasks", "notes", "documents", "events", "webhooks", "cards", "card jobs", "initiative sources", "plan sync base", "origin ids", "chunks", "similarity", "indexinbox", "imports", "meta", "project delete", "transactions",
 	}
 	if got := Groups(); !slices.Equal(got, want) {
 		t.Fatalf("Groups() = %v, want %v", got, want)

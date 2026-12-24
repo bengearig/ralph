@@ -179,6 +179,90 @@ func TestIndexNotFoundErrorRemovesRow(t *testing.T) {
 	}
 }
 
+type indexerFunc func(context.Context, store.Store, store.Owner) (int, error)
+
+func (f indexerFunc) EmbedOwner(ctx context.Context, st store.Store, o store.Owner) (int, error) {
+	return f(ctx, st, o)
+}
+
+// rewrite replaces the owner's chunks and queues it, as a write does.
+func (w *indexWorld) rewrite(ctx context.Context, st store.Store, o store.Owner, body string) error {
+	return st.InTx(ctx, func(tx store.Store) error {
+		if _, err := w.index.Chunk(ctx, tx, search.Item{Owner: o, InitiativeID: o.ID, Title: "Rewritten", Body: body}); err != nil {
+			return err
+		}
+		return tx.EnqueueIndex(ctx, w.project, o, w.clock.Now())
+	})
+}
+
+func TestIndexOwnerRewrittenDuringEmbeddingStaysQueued(t *testing.T) {
+	t.Parallel()
+	for name, result := range map[string]error{
+		"replaced chunk not found": store.ErrNotFound,
+		"embedded":                 nil,
+		"embedder failed":          errEmbedDown,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newIndexWorld(t)
+			o := w.queue(t, "Search")
+			indexer := indexerFunc(func(ctx context.Context, st store.Store, o store.Owner) (int, error) {
+				if err := w.rewrite(ctx, st, o, "newer text"); err != nil {
+					return 0, err
+				}
+				return 0, result
+			})
+			once(t, w.processorWith(t, Options{Indexer: indexer}), PassOptions{})
+			if r := w.onlyRow(t); r.lastError != "" {
+				t.Fatalf("row = %+v, want no error", r)
+			}
+
+			once(t, w.processor(t), PassOptions{})
+			if got := w.rows(t); len(got) != 0 {
+				t.Fatalf("inbox after a later pass = %+v, want empty", got)
+			}
+			chunks, err := w.st.OwnerChunks(t.Context(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(chunks) == 0 {
+				t.Fatal("owner has no chunks")
+			}
+			for _, c := range chunks {
+				if !strings.Contains(c.Text, "newer text") || c.Embedding == nil {
+					t.Errorf("chunk %d: text %q, embedded %v; want the new text embedded", c.Seq, c.Text, c.Embedding != nil)
+				}
+			}
+		})
+	}
+}
+
+func TestIndexOwnerDeletedDuringEmbeddingLeavesNoRow(t *testing.T) {
+	t.Parallel()
+	for name, requeued := range map[string]bool{"deleted": false, "rewritten then deleted": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newIndexWorld(t)
+			w.queue(t, "Search")
+			indexer := indexerFunc(func(ctx context.Context, st store.Store, o store.Owner) (int, error) {
+				if requeued {
+					if err := w.rewrite(ctx, st, o, "newer text"); err != nil {
+						return 0, err
+					}
+				}
+				if err := st.DeleteInitiative(ctx, o.ID); err != nil {
+					return 0, err
+				}
+				return 0, store.ErrNotFound
+			})
+			once(t, w.processorWith(t, Options{Indexer: indexer}), PassOptions{})
+			if got := w.rows(t); len(got) != 0 {
+				t.Fatalf("inbox = %+v, want empty", got)
+			}
+		})
+	}
+}
+
 func TestRetryNowIndexesBeforeNextAttempt(t *testing.T) {
 	t.Parallel()
 	w := newIndexWorld(t)

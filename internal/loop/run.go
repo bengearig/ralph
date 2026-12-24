@@ -358,7 +358,7 @@ func (r Runner) finishSession(ctx context.Context, taskID int64, res harness.Res
 	} else {
 		reason = sessionReason(res)
 	}
-	return r.Service.SetTaskStatus(ctx, taskID, domain.StatusTodo, reason)
+	return r.Service.SetTaskStatus(ctx, taskID, domain.StatusTodo, domain.CleanText(reason))
 }
 
 // collectRemaining records the milestone's BLOCKED and PROPOSED tasks in out

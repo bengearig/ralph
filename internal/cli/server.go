@@ -12,37 +12,45 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
-	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/storeopen"
 )
 
-// openServerDatabase opens the database of a server, which is set by --db or
-// storage.path, and returns its absolute path too.
-func (b *builder) openServerDatabase(ctx context.Context, cfg *config.Config) (*sqlite.Store, string, error) {
-	if cfg.Storage.Path == "" {
-		return nil, "", errors.New("no database path: set --db or storage.path")
+// openServerDatabase opens the store the settings select for a server. The
+// attribute names it in the log, and never holds a connection URL.
+func (b *builder) openServerDatabase(ctx context.Context, cfg *config.Config) (identity.Store, slog.Attr, error) {
+	var none slog.Attr
+	database := slog.String("driver", cfg.Storage.Driver)
+	// The default path of a project's database is not a server's.
+	if cfg.Storage.Driver == config.StorageDriverSQLite {
+		if cfg.Storage.Path == "" {
+			return nil, none, errors.New("no database path: set storage.path in the user config file or a --config file, or set " +
+				config.EnvVar("storage.path"))
+		}
+		path, err := filepath.Abs(config.StoragePath(b.rt.WorkDir, cfg))
+		if err != nil {
+			return nil, none, err
+		}
+		database = slog.String("database", path)
 	}
-	path, err := filepath.Abs(config.StoragePath(b.rt.WorkDir, cfg))
+	opened, err := storeopen.Open(ctx, b.rt.openOptions(b.rt.WorkDir, cfg))
 	if err != nil {
-		return nil, "", err
+		return nil, none, err
 	}
-	if err := fscheck.CheckWith(path, cfg.Storage.AllowUnsafePath, b.rt.DetectFileSystem); err != nil {
-		return nil, "", err
+	st, ok := opened.(identity.Store)
+	if !ok {
+		err := fmt.Errorf("the %s store holds no principals or API keys, which a server needs", cfg.Storage.Driver)
+		return nil, none, errors.Join(err, opened.Close())
 	}
-	st, err := sqlite.Open(ctx, path, b.rt.StoreOptions...)
-	if err != nil {
-		return nil, "", err
-	}
-	return st, path, nil
+	return st, database, nil
 }
 
 // adminRun is what a server administration command works with.
 type adminRun struct {
 	*identity.Admin
-	st   *sqlite.Store
+	st   identity.Store
 	cfg  *config.Config
 	log  *slog.Logger
 	rt   Runtime
@@ -86,15 +94,20 @@ func (b *builder) serverCommand() *cobra.Command {
 database that "` + names.Binary + ` serve" serves, by opening it directly. It works while the
 server is running, and a change applies to the next request.
 
-The database is chosen as "` + names.Binary + ` serve" chooses it: by --db or storage.path, with
-no default, and it is created or migrated as needed. No project config file is
-read, and --project-dir has no effect.
+The database is chosen as "` + names.Binary + ` serve" chooses it, by storage.driver and the
+settings that go with it, in the user config file, a --config file or the
+environment. No project config file is read, and --project-dir has no effect.
+With sqlite, the default, it is the file at storage.path, which has no default
+and is created or migrated as needed. With postgres the connection URL is read
+from the environment variable that storage.postgres.url_env names, and the
+database must already have been migrated with "` + names.Binary + ` db migrate".
 
 Anyone who can open the database can use these commands. They are not held to
 the API's rule that a usable administrator key must remain, so they are how to
 recover access.`,
+		Example: "  " + names.Binary + " server principal list --config /etc/" + names.Binary + "/server.yaml\n" +
+			"  " + config.EnvVar("storage.path") + "=/var/lib/" + names.Binary + "/server.db " + names.Binary + " server project list",
 	}
-	cmd.PersistentFlags().String("db", "", "database file (overrides storage.path)")
 	cmd.AddCommand(b.serverPrincipalCommand(), b.serverKeyCommand(), b.serverGrantCommand(), b.serverProjectCommand(),
 		b.serverReindexCommand())
 	return cmd

@@ -4,12 +4,21 @@ How a request becomes a project: local use, a hosted request, and remote mode. R
 
 ```mermaid
 flowchart TD
-    subgraph local["Local: a repository with a local database"]
+    subgraph local["Local: a repository using its configured database"]
         l1["Command or stdio MCP started in the repository"] --> l2["Find the nearest .ralph directory above the working directory"]
-        l2 --> l3{"Project exists in the database?"}
+        l2 --> driver{"storage.driver?"}
+        driver -- sqlite --> l3{"Project exists in the database?"}
         l3 -- no --> l4["Create the implicit project and bind this repository to it as its primary repository"]
         l3 -- yes --> l5["Use that project"]
         l4 --> l5
+        driver -- postgres --> p1{"storage.postgres.project set?"}
+        p1 -- no --> p2["Fail naming storage.postgres.project, for every command that works in a project, ralph init included"]
+        p1 -- yes --> p3{"A project has that slug?"}
+        p3 -- yes --> l5
+        p3 -- no --> p4{"Is the command ralph init?"}
+        p4 -- yes --> p5["Create the project and bind this repository to it as its primary repository"]
+        p4 -- no --> p6["Fail naming storage.postgres.project and ralph init"]
+        p5 --> l5
     end
 
     subgraph hosted["Hosted: an API request"]

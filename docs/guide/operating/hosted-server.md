@@ -20,31 +20,65 @@ and administration. It does nothing that needs a checkout: no loop, git drift or
 merge or file import.
 
 - **One process.** Run a single `ralph serve` for a database. `ralph server` commands may run beside it.
-- **SQLite.** The database is a file on a local disk. A [Postgres](postgres.md) store is planned.
+- **SQLite or Postgres.** The database is a SQLite file on a local disk, the default, or a
+  [Postgres](postgres.md) database.
 - **Shared settings.** The issue tracker, the task manager, the stall threshold, search and embeddings are set once for
   the server and apply to every project, with one set of tokens.
 - **IDs are numbered across the database**, so a project sees gaps in its own.
 
 ## Choose the database
 
-The server needs its own database, and has no default path: give `--db`, or set
-[`storage.path`](../configuration/project-and-storage.md#storage). Do not point it at a project's `.ralph/ralph.db`:
-local commands refuse a database that holds more than one project. Your user config file applies to local projects
-too, so keep the server's path out of it.
+Give the server a settings file of its own, and name that file with `--config` on every `ralph serve` and
+`ralph server` command. Your user config file and `RALPH_STORAGE__*` variables apply to local projects too, so keep
+the server's database settings out of them.
 
-The database holds every project's plan, so keep its directory to yourself. The commands on this page use:
+### SQLite
+
+The server needs its own database file, and has no default path: set
+[`storage.path`](../configuration/project-and-storage.md#storage). Do not point it at a project's `.ralph/ralph.db`:
+local commands refuse a database that holds more than one project. The database holds every project's plan, so keep its
+directory to yourself. The commands on this page use:
 
 ```sh
 mkdir -p -m 700 "$HOME/ralph-server"
-export DB="$HOME/ralph-server/server.db"
+export SERVER_CONFIG="$HOME/ralph-server/server.yaml"
+cat > "$SERVER_CONFIG" <<EOF
+storage:
+  path: $HOME/ralph-server/server.db
+EOF
 ```
 
-The database is created on first use. Set `DB` in every terminal you use.
+The shell writes the database's absolute path into the file. The database is created on first use.
+`SERVER_CONFIG` is a name these examples chose, not a setting that ralph reads; set it in every terminal you use.
+
+### Postgres
+
+The database must meet the [requirements](postgres.md#what-you-need). Instead of the file above, write one that selects
+Postgres:
+
+```sh
+mkdir -p -m 700 "$HOME/ralph-server"
+export SERVER_CONFIG="$HOME/ralph-server/server.yaml"
+cat > "$SERVER_CONFIG" <<EOF
+storage:
+  driver: postgres
+EOF
+```
+
+Set the connection URL in `RALPH_POSTGRES_URL`, [or the variable you name](postgres.md#settings), in every terminal that
+runs `ralph serve` or `ralph server`. Then prepare the database, from a directory that is not inside a ralph project:
+
+```sh
+ralph db migrate --config "$SERVER_CONFIG"
+```
+
+Run it again after an update that asks for it: the server never changes the schema itself. To bring a server's SQLite
+database over, see [a server's database](postgres.md#a-servers-database).
 
 ## Start and stop it
 
 ```sh
-ralph serve --db "$DB"
+ralph serve --config "$SERVER_CONFIG"
 ```
 
 It logs the address it listens on, `127.0.0.1:8080` unless `--listen` or
@@ -58,7 +92,7 @@ curl -sS http://127.0.0.1:8080/v1/health
 To stop it, press Ctrl-C or send it `SIGTERM`. It stops taking requests, gives work in flight up to
 `server.shutdown_timeout` to finish, and exits `0`, or `1` if it had to cut something off.
 
-`ralph serve` reads no project config file. Its settings come from your user config file, a file named with
+`ralph serve` reads no project config file. Its settings come from your user config file, the file named with
 `--config`, `RALPH_*` environment variables and flags; see [server settings](../configuration/server.md). Give
 `ralph server` commands the same settings, so that they open the same database.
 
@@ -68,8 +102,8 @@ A *principal* is who holds keys and access: a person, a script or a service. A n
 administrator, and a key for it, with `ralph server`, which opens the database directly:
 
 ```sh
-ralph server principal add ops --admin --db "$DB"
-export RALPH_API_KEY="$(ralph server key create ops --name bootstrap --db "$DB")"
+ralph server principal add ops --admin --config "$SERVER_CONFIG"
+export RALPH_API_KEY="$(ralph server key create ops --name bootstrap --config "$SERVER_CONFIG")"
 ```
 
 A key is printed once, when it is created; only its hash is stored. The command above puts it straight into an
@@ -81,7 +115,7 @@ one.
 ## Create a project
 
 ```sh
-ralph server project create Recipes --slug recipes --db "$DB"
+ralph server project create Recipes --slug recipes --config "$SERVER_CONFIG"
 ```
 
 The slug names the project in API paths and cannot be changed. Without `--slug` it is derived from the name. A new
@@ -95,14 +129,14 @@ project, held by the principal and shared by all of its keys. Reading and search
 needs `write`.
 
 ```sh
-ralph server grant set ops recipes write --db "$DB"
-ralph server principal add ci --db "$DB"
-ralph server grant set ci recipes read --db "$DB"
-export CI_KEY="$(ralph server key create ci --name pipeline --expires 90d --db "$DB")"
+ralph server grant set ops recipes write --config "$SERVER_CONFIG"
+ralph server principal add ci --config "$SERVER_CONFIG"
+ralph server grant set ci recipes read --config "$SERVER_CONFIG"
+export CI_KEY="$(ralph server key create ci --name pipeline --expires 90d --config "$SERVER_CONFIG")"
 
-ralph server principal list --db "$DB"
-ralph server key list --db "$DB"
-ralph server grant list --project recipes --db "$DB"
+ralph server principal list --config "$SERVER_CONFIG"
+ralph server key list --config "$SERVER_CONFIG"
+ralph server grant list --project recipes --config "$SERVER_CONFIG"
 ```
 
 `--expires` takes whole days, such as `90d`, or a duration such as `12h`; without it a key does not expire. To rotate a
@@ -111,15 +145,15 @@ key, create a second one for the same principal, switch over, and revoke the fir
 Disabling a principal rejects all of its keys until you enable it again:
 
 ```sh
-ralph server principal disable ci --db "$DB"
-ralph server principal enable ci --db "$DB"
+ralph server principal disable ci --config "$SERVER_CONFIG"
+ralph server principal enable ci --config "$SERVER_CONFIG"
 ```
 
 Revoking a key is permanent. Take the prefix from `ralph server key list`:
 
 ```sh
-ralph server key revoke <prefix> --db "$DB"
-ralph server grant remove ci recipes --db "$DB"
+ralph server key revoke <prefix> --config "$SERVER_CONFIG"
+ralph server grant remove ci recipes --config "$SERVER_CONFIG"
 ```
 
 Both ask for confirmation; `--yes` skips it. A revoked, expired or disabled key, and a removed grant, take effect on
@@ -207,14 +241,14 @@ still expire or be lost. `ralph server` is not bound by that rule, so on the ser
 in. Find the principal, enable it, make it an administrator and give it a key:
 
 ```sh
-ralph server principal list --db "$DB"
-ralph server principal enable ops --db "$DB"
-ralph server principal admin ops --db "$DB"
-export RALPH_API_KEY="$(ralph server key create ops --name recovery --db "$DB")"
+ralph server principal list --config "$SERVER_CONFIG"
+ralph server principal enable ops --config "$SERVER_CONFIG"
+ralph server principal admin ops --config "$SERVER_CONFIG"
+export RALPH_API_KEY="$(ralph server key create ops --name recovery --config "$SERVER_CONFIG")"
 ```
 
-`ralph server principal admin` with `--off` takes the right away. Anyone who can open the database file can run these
-commands, so guard it as you would the keys.
+`ralph server principal admin` with `--off` takes the right away. Anyone who can open the database can run these
+commands, so guard the database file or connection URL as you would the keys.
 
 ## Archive and delete a project
 
@@ -222,13 +256,13 @@ An archived project can be read and searched, and refuses changes to its plan. O
 deleted:
 
 ```sh
-ralph server project create Scratch --db "$DB"
-ralph server project archive scratch --db "$DB"
-ralph server project unarchive scratch --db "$DB"
-ralph server project archive scratch --db "$DB"
-ralph server project delete scratch --confirm scratch --dry-run --db "$DB"
-ralph server project delete scratch --confirm scratch --db "$DB"
-ralph server project list --db "$DB"
+ralph server project create Scratch --config "$SERVER_CONFIG"
+ralph server project archive scratch --config "$SERVER_CONFIG"
+ralph server project unarchive scratch --config "$SERVER_CONFIG"
+ralph server project archive scratch --config "$SERVER_CONFIG"
+ralph server project delete scratch --confirm scratch --dry-run --config "$SERVER_CONFIG"
+ralph server project delete scratch --confirm scratch --config "$SERVER_CONFIG"
+ralph server project list --config "$SERVER_CONFIG"
 ```
 
 Deleting is permanent: it removes the project's plan, documents, history, webhooks, card records and grants, and
@@ -244,8 +278,8 @@ its own environment, so set them where it starts, and restart it when they chang
 
 ### Issues and cards
 
-These are server-wide. Put them in a file such as `server.yaml` in the server's directory, and name it with `--config`
-when you start the server, as [below](#webhooks):
+These are server-wide. Add them to the server's settings file, `server.yaml`, below what it already holds, and restart
+the server:
 
 ```yaml
 issue_tracker:
@@ -274,11 +308,11 @@ Webhooks belong to one project. Managing them needs an administrator that also h
 webhook makes the server call a URL and read one of its environment variables. [Webhooks](../integrations/webhooks.md)
 describes the request a receiver gets and how to verify it.
 
-Stop the server, then start it with the signing secret and your settings file:
+Stop the server, then start it with the signing secret:
 
 ```sh
 export RALPH_WEBHOOK_SECRET="$(openssl rand -hex 32)"
-ralph serve --config "$HOME/ralph-server/server.yaml" --db "$DB"
+ralph serve --config "$SERVER_CONFIG"
 ```
 
 Give the receiver the same secret. Then, in the other terminal:
@@ -300,11 +334,11 @@ which then stays queued, start it with `--no-processor`.
 
 Search by meaning needs [Ollama](../configuration/search-and-embeddings.md#ollama) or another configured provider. Set
 `embeddings.provider` to `none` for keyword search. After changing the embedding model or the chunking settings,
-rebuild the index, with the settings the server runs with. Leave out `--config` if the server has no settings file:
+rebuild the index, with the settings the server runs with:
 
 ```sh
-ralph server reindex recipes --config "$HOME/ralph-server/server.yaml" --db "$DB"
-ralph server reindex --all --config "$HOME/ralph-server/server.yaml" --db "$DB"
+ralph server reindex recipes --config "$SERVER_CONFIG"
+ralph server reindex --all --config "$SERVER_CONFIG"
 api "$API/v1/projects/recipes/index"
 ```
 
@@ -326,12 +360,15 @@ Clients then use the proxy's `https` URL as `API`.
 
 ## Back up the database
 
+With Postgres, [backups are the database's job](postgres.md#backups); after you update ralph, run `ralph db migrate`
+with the server's settings if the server asks for it, and start it again. The rest of this section is about SQLite.
+
 Stop the server and any `ralph server` command, then copy the database with the files beside it whose names start the
 same way:
 
 ```sh
 mkdir -m 700 "$HOME/ralph-server/backup"
-cp "$DB"* "$HOME/ralph-server/backup/"
+cp "$HOME/ralph-server/server.db"* "$HOME/ralph-server/backup/"
 ```
 
 Keep your settings file and secrets with your usual backups; they are not in the database. To restore, stop the same

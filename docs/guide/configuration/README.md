@@ -85,7 +85,6 @@ Some flags set a setting:
 | Flag | Setting | Commands |
 |---|---|---|
 | `--log-level` | `log.level` | Any command. |
-| `--db` | `storage.path` | [`ralph serve`](server.md) and [`ralph server`](server.md#flags-and-the-database). |
 | `--listen` | `server.listen` | [`ralph serve`](server.md). |
 | `--no-processor` | `server.processor`, as `false` | [`ralph serve`](server.md). |
 
@@ -104,6 +103,7 @@ variable when it needs it.
 | `RALPH_BITBUCKET_TOKEN` | `pr.bitbucket_cloud.token_env` | A Bitbucket Cloud token. |
 | `RALPH_JIRA_EMAIL` | `task_manager.jira.email_env` | The email of your Jira account. |
 | `RALPH_JIRA_TOKEN` | `task_manager.jira.token_env` | A Jira API token. |
+| `RALPH_POSTGRES_URL` | `storage.postgres.url_env` | A [Postgres](../operating/postgres.md) connection URL. |
 
 Set them in the environment ralph runs in, including the shell you start Claude Code from. To read a secret from another
 variable, change the setting to its name. A webhook names its secret variable when you add it, not in these settings.

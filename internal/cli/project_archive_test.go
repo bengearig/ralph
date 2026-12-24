@@ -72,7 +72,10 @@ func (e *planEnv) administerLocal(action string) string {
 	if err != nil || len(dbs) != 1 {
 		e.t.Fatalf("databases = %v, %v", dbs, err)
 	}
-	e.mustRun("server", "--db", dbs[0], "project", action, v.Slug)
+	environ := e.rt.Environ
+	e.rt = withDatabase(e.rt, dbs[0])
+	e.mustRun("server", "project", action, v.Slug)
+	e.rt.Environ = environ
 	return v.Slug
 }
 

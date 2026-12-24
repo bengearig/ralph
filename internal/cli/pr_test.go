@@ -19,6 +19,7 @@ import (
 	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/pullrequest"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 const prURL = "https://github.com/acme/widgets/pull/7"
@@ -315,7 +316,7 @@ func TestPRCreateFailedPushExitsThree(t *testing.T) {
 	t.Parallel()
 	e := newPREnv(t)
 	hook := filepath.Join(e.remote, "hooks", "pre-receive")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := testexec.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_, err := e.create()

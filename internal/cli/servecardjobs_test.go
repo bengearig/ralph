@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
@@ -268,6 +271,47 @@ func TestServeRecordsCardJobFailures(t *testing.T) {
 		t.Errorf("job = %+v with report %+v, want the cancel failed", got, rr)
 	}
 	h.stop()
+}
+
+// textStore refuses a card job's error as PostgreSQL would.
+type textStore struct{ store.Store }
+
+func (s textStore) FinishCardJob(ctx context.Context, j taskmanager.Job) error {
+	if !utf8.ValidString(j.Error) || strings.ContainsRune(j.Error, 0) {
+		return fmt.Errorf("finish card job: %w", domain.ErrInvalid)
+	}
+	return s.Store.FinishCardJob(ctx, j)
+}
+
+func TestCardJobErrorIsRecordedAsStorableText(t *testing.T) {
+	t.Parallel()
+	h := newCardHost(t)
+	st, p := h.alpha()
+	loaded, err := config.Load(config.Sources{Environ: h.rt.Environ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBuilder(h.rt)
+	b.cardProvider = func() (taskmanager.Provider, error) { return h.provider, nil }
+	server := b.newServerProcessor(textStore{st}, loaded.Config, slog.New(slog.DiscardHandler),
+		appservice.NewFactory(st, loaded.Config, nil))
+	project, err := server.build(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := taskmanager.Job{ProjectID: p.ID, Kind: taskmanager.JobSync, CreatedAt: time.Now().UTC()}
+	if err := st.CreateCardJob(t.Context(), &job); err != nil {
+		t.Fatal(err)
+	}
+	h.provider.FailNext(faketasks.OpPreflight, errors.New("bad \x00gateway \xff"))
+
+	server.jobSlots <- struct{}{}
+	server.runCardJob(t.Context(), t.Context(), p, project.app)
+
+	got := h.stored(job.ID)
+	if got.State != taskmanager.JobFailed || !strings.Contains(got.Error, "bad gateway \uFFFD") {
+		t.Errorf("job = %+v, want it failed with cleaned text", got)
+	}
 }
 
 func TestServeRunsAReconcile(t *testing.T) {

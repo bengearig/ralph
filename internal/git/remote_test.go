@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 // newRemote creates a bare repository and registers it as origin of r.
@@ -351,7 +353,7 @@ func TestFetchBranchDisablesTerminalPromptOnlyForFetch(t *testing.T) { // allow-
 	shimDir := t.TempDir()
 	log := filepath.Join(shimDir, "env.log")
 	script := "#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"${GIT_TERMINAL_PROMPT-unset}\" >> " + log + "\nexec " + realGit + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -11,6 +11,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 // taskView creates an IN_PROGRESS task and returns it.
@@ -160,7 +161,7 @@ func TestCommitHookFailureRecordsNothing(t *testing.T) {
 	t.Parallel()
 	b := newBranchEnv(t)
 	hook := filepath.Join(b.dir, ".git", "hooks", "pre-commit")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho rejected by hook >&2\nexit 1\n"), 0o755); err != nil {
+	if err := testexec.WriteFile(hook, []byte("#!/bin/sh\necho rejected by hook >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	tv := b.taskView(t, "add login")

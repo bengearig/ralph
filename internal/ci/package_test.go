@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 const packageTag = "v0.0.1-test"
@@ -171,14 +172,11 @@ func TestPackageOneTarget(t *testing.T) {
 		t.Errorf("entry mode = %v, want 0755", hdr.FileInfo().Mode().Perm())
 	}
 	bin := filepath.Join(t.TempDir(), names.Binary)
-	out, err := os.OpenFile(bin, os.O_CREATE|os.O_WRONLY, 0o755)
+	content, err := io.ReadAll(tr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.Copy(out, tr); err != nil {
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
+	if err := testexec.WriteFile(bin, content, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tr.Next(); err != io.EOF {

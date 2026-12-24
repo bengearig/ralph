@@ -40,15 +40,15 @@ func TestStoreMethodSet(t *testing.T) {
 		"AddImportLink", "AddTaskNote", "ClearInitiativeImplicit", "Close", "CountStaleChunks", "CreateDocument", "CreateImport", "CreateInitiative", "CreateMilestone",
 		"CreateProject", "CreateRepository", "CreateTask", "DeleteDocument",
 		"DeleteInitiative", "DeleteMilestone", "DeleteRepository", "DeleteTask", "DeleteProject",
-		"DeleteTaskNote", "EmbeddedChunks", "GetDocument", "GetImportByPath", "GetInitiative", "GetMeta", "GetMilestone",
+		"DeleteTaskNote", "GetDocument", "GetImportByPath", "GetInitiative", "GetMeta", "GetMilestone",
 		"GetProject", "GetProjectBySlug", "GetRepository", "GetTask", "GetTaskNote",
-		"InTx", "KeywordSearch", "ListDependents", "ListDocuments", "ListImportLinks", "ListImports", "ListInitiatives",
+		"HasEmbeddedChunks", "InTx", "KeywordSearch", "ListDependents", "ListDocuments", "ListImportLinks", "ListImports", "ListInitiatives",
 		"ListMilestoneDependencies", "ListMilestones", "ListProjects",
 		"ListRepositories", "ListTaskNotes", "ListTasks", "OwnerChunks", "ReplaceChunks",
 		"SetDocumentArchived",
 		"SetDocumentScope", "SetEmbedding", "SetInitiativeArchived", "SetProjectArchived", "SetInitiativeGit", "SetMetaIfAbsent",
 		"SetMilestoneDependencies", "SetMilestoneGit", "SetMilestoneMerged", "SetMilestonePullRequest",
-		"SetPrimaryRepository", "SetTaskCommit", "StaleChunks", "UpdateDocument", "UpdateImport", "UpdateInitiative",
+		"SetPrimaryRepository", "SetTaskCommit", "SimilarChunks", "StaleChunks", "UpdateDocument", "UpdateImport", "UpdateInitiative",
 		"UpdateMilestone", "UpdateProject", "UpdateRepository", "UpdateTask",
 		"AppendEvent", "ClaimDeliveries", "CompleteDelivery", "ConsumerMark", "CreateDeliveries", "FailDelivery",
 		"GetEvent", "ListDeliveries", "UpdateDeliveryDue", "ListEvents", "MaxEventID", "CountDeliveries", "SetConsumerMark",
@@ -60,6 +60,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"CreateCardJob", "GetCardJob", "ListCardJobs", "ClaimCardJob", "RenewCardJob", "ReleaseCardJob", "FinishCardJob",
 		"ReplaceMilestoneMerged", "SetCreatedAt", "SetInitiativeImplicit", "SetInitiativeSourceCreatedAt",
 		"SetMilestoneInitiative", "SetTaskMilestone", "UpdateTaskNote",
+		"HighestIDs", "ListAllCards", "ListAllOriginIDs", "ListDependencyRows", "ListMeta",
 		"ListSyncBase", "SaveSyncBase", "DeleteSyncBase", "ListOriginIDs", "ListOriginIDsByProject", "SaveOriginIDs", "DeleteOriginIDs", "GetInitiativeSource", "CreateInitiativeSource", "UpdateInitiativeSource", "ListInitiativeSources", "ListInitiativeSourcesByIssue",
 	}
 	sort.Strings(want)
@@ -113,4 +114,10 @@ type restorerStub struct{}
 
 func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return nil }
 
-func (restorerStub) ListOrphanCards(context.Context) ([]taskmanager.Record, error) { return nil, nil }
+func (restorerStub) RestoreDatabase(context.Context, DatabaseSnapshot) error { return nil }
+
+func (restorerStub) CheckDatabaseRestore(context.Context, DatabaseSnapshot) error { return nil }
+
+func (restorerStub) ListOrphanCards(context.Context, int64) ([]taskmanager.Record, error) {
+	return nil, nil
+}

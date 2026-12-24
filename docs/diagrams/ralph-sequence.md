@@ -10,7 +10,7 @@ sequenceDiagram
     participant H as Agent harness
     participant I as CLI or stdio MCP
     participant A as Application services
-    participant S as SQLite store
+    participant S as Store
     participant G as Git
     participant R as Pull request host
 
@@ -68,7 +68,7 @@ sequenceDiagram
     participant H as Agent harness
     participant I as CLI or stdio MCP
     participant A as Application services
-    participant S as SQLite store
+    participant S as Store
     participant G as Git
     participant R as Pull request host
 
@@ -122,7 +122,7 @@ sequenceDiagram
     participant API as API server (HTTP MCP planned)
     participant Au as Identity and access
     participant A as Application services
-    participant S as SQLite store (Postgres planned)
+    participant S as Store: SQLite or Postgres
     participant G as Local git
     participant R as Pull request host
 

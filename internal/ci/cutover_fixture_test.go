@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/migrate/migratetest"
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 type fixtureOptions struct {
@@ -69,7 +70,7 @@ func copyFile(t testing.TB, src, dst string) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(dst, data, info.Mode().Perm()); err != nil {
+	if err := testexec.WriteFile(dst, data, info.Mode().Perm()); err != nil {
 		t.Fatal(err)
 	}
 }

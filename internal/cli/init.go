@@ -14,12 +14,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/config"
-	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/harness"
 	_ "github.com/bengearig/ralph/internal/harness/claudecode" // registers the claude_code installer
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
-	"github.com/bengearig/ralph/internal/store/sqlite"
+	"github.com/bengearig/ralph/internal/storeopen"
 )
 
 const (
@@ -56,7 +55,10 @@ func (b *builder) initCommand() *cobra.Command {
 			"that). Safe to rerun; existing config.yaml and integration files are left alone unless --force is\n" +
 			"given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says\n" +
 			"what would happen. A database on a network or virtual file system is refused unless\n" +
-			"storage.allow_unsafe_path is true.",
+			"storage.allow_unsafe_path is true.\n\n" +
+			"With storage.driver postgres there is no database file: storage.postgres.project names the\n" +
+			"checkout's project, which is created in the database when it is missing. The database must have\n" +
+			"been prepared with " + names.Binary + " db migrate.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -148,16 +150,22 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored = func(path string) bool {
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	dbPath := config.StoragePath(dir, loaded.Config)
+	storeOpts := rt.openOptions(dir, loaded.Config)
 	// After the config file, so a refused user has somewhere to set the override.
-	if err := fscheck.CheckWith(dbPath, loaded.Config.Storage.AllowUnsafePath, rt.DetectFileSystem); err != nil {
+	if err := storeopen.Check(storeOpts); err != nil {
 		return nil, err
 	}
-	action, err = initDatabase(ctx, rt, dbPath, loaded.Config.ProjectName(dir), dryRun)
+	if err := requireProjectSetting(loaded.Config); err != nil {
+		return nil, err
+	}
+	action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
 	if err != nil {
 		return nil, err
 	}
-	rows = append(rows, initRow{Path: relPath(dir, dbPath), Action: label(action)})
+	// A Postgres store has no database file to report.
+	if loaded.Config.Storage.Driver == config.StorageDriverSQLite {
+		rows = append(rows, initRow{Path: relPath(dir, config.StoragePath(dir, loaded.Config)), Action: label(action)})
+	}
 
 	ignorePath := filepath.Join(dir, ".gitignore")
 	giRow := initRow{Path: relPath(dir, ignorePath)}
@@ -247,21 +255,30 @@ func initConfigFile(path string, force, dryRun bool) (string, error) {
 	return action, nil
 }
 
-func initDatabase(ctx context.Context, rt Runtime, path, project string, dryRun bool) (string, error) {
+// initDatabase opens the store, unless dryRun, and gives it its project. The
+// action says what happens to a SQLite database file.
+func initDatabase(ctx context.Context, o storeopen.Options, project string, dryRun bool) (string, error) {
 	action := actionUnchanged
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		action = actionCreated
-	} else if err != nil {
-		return "", err
+	if o.Config.Storage.Driver == config.StorageDriverSQLite {
+		if _, err := os.Stat(config.StoragePath(o.BaseDir, o.Config)); errors.Is(err, fs.ErrNotExist) {
+			action = actionCreated
+		} else if err != nil {
+			return "", err
+		}
 	}
 	if dryRun {
 		return action, nil
 	}
-	st, err := sqlite.Open(ctx, path, rt.StoreOptions...)
+	st, err := storeopen.Open(ctx, o)
 	if err != nil {
 		return "", err
 	}
-	if _, err := store.EnsureImplicitProject(ctx, st, project); err != nil {
+	if o.Config.Storage.Driver == config.StorageDriverPostgres {
+		_, err = store.EnsureProject(ctx, st, o.Config.Storage.Postgres.Project, project)
+	} else {
+		_, err = store.EnsureImplicitProject(ctx, st, project)
+	}
+	if err != nil {
 		return "", errors.Join(err, st.Close())
 	}
 	if err := st.Close(); err != nil {

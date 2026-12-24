@@ -20,6 +20,7 @@ import (
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/store/postgres"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/watch"
@@ -44,8 +45,10 @@ type Runtime struct {
 	OutIsTerminal bool
 	// OutSize returns the size of the output terminal; ok is false when unknown. A nil function means unknown.
 	OutSize func() (width, height int, ok bool)
-	// StoreOptions are applied to every store a command opens. Production leaves it empty.
+	// StoreOptions are applied to every SQLite store a command opens. Production leaves it empty.
 	StoreOptions []sqlite.Option
+	// PostgresOptions is StoreOptions for a PostgreSQL store.
+	PostgresOptions []postgres.Option
 	// DetectFileSystem replaces the detection of the database's file system; production leaves it nil.
 	DetectFileSystem fscheck.Detector
 	// NewAPIHandler builds the handler serve runs; nil means api.New, as in production.
@@ -109,7 +112,7 @@ func newBuilder(rt Runtime) *builder {
 
 	root.AddCommand(
 		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(), a.dbCommand(),
 	)
 	a.root = root
 	return a

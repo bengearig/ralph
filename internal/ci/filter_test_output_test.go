@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bengearig/ralph/internal/testexec"
 )
 
 func requireJQ(t *testing.T) {
@@ -227,7 +229,7 @@ func runCIStep(t *testing.T, script, fakeGo string) (stdout, stderr, dir string,
 	if err := os.Symlink(repoScripts(t), filepath.Join(work, "scripts")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+fakeGo), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+fakeGo), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script)

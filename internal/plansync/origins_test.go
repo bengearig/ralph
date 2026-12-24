@@ -217,8 +217,16 @@ func (s failingOrigins) InTx(ctx context.Context, fn func(store.Store) error) er
 
 func (s failingOrigins) SaveOriginIDs(context.Context, []store.OriginID) error { return errOrigins }
 
-func (s failingOrigins) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
-	return s.Store.(store.Restorer).ListOrphanCards(ctx)
+func (s failingOrigins) ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error) {
+	return s.Store.(store.Restorer).ListOrphanCards(ctx, projectID)
+}
+
+func (s failingOrigins) RestoreDatabase(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).RestoreDatabase(ctx, d)
+}
+
+func (s failingOrigins) CheckDatabaseRestore(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).CheckDatabaseRestore(ctx, d)
 }
 
 func (s failingOrigins) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {

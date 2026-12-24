@@ -38,7 +38,6 @@ const (
 // FlagKeys maps flag names to the setting keys they override.
 var FlagKeys = map[string]string{
 	"log-level": "log.level",
-	"db":        "storage.path",
 	"listen":    "server.listen",
 }
 
@@ -164,7 +163,7 @@ func Load(src Sources) (*Loaded, error) {
 		WeaklyTypedInput: true,
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
 			mapstructure.StringToTimeDurationHookFunc(),
-			mapstructure.StringToSliceHookFunc(","),
+			mapstructure.StringToWeakSliceHookFunc(","),
 		),
 	}
 	if err := k.UnmarshalWithConf("", &cfg, koanf.UnmarshalConf{Tag: "koanf", DecoderConfig: dc}); err != nil {

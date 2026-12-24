@@ -199,9 +199,10 @@ again, first delete or rename a kept git branch that has commits the base branch
 
 ## Where the plan is stored
 
-The plan lives in a database, `.ralph/ralph.db` in the project's directory unless `storage.path` says otherwise. It is
-not committed to git, so a fresh clone starts without it, and it is yours to [back up](operating/updating.md#database-backups).
-The agent reaches it through ralph's MCP server, and you through the `ralph` command.
+The plan lives in a database, `.ralph/ralph.db` in the project's directory unless `storage.path` says otherwise, or in
+[Postgres](operating/postgres.md). It is not committed to git, so a fresh clone starts without it, and it is yours to
+[back up](operating/updating.md#database-backups). The agent reaches it through ralph's MCP server, and you through the
+`ralph` command.
 
 To share a plan between clones, `ralph plan` writes it to files under `.ralph/plan` that you commit, and merges other
 people's changes back in. See [plan sharing](systems/plan-sharing.md).

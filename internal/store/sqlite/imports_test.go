@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
 )
 
 func TestMigrationsIncludeImports(t *testing.T) {
@@ -53,18 +54,18 @@ func TestMigrationsIncludeImports(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ms, err := loadMigrations(migrationFS)
+		ms, err := sqlmigrate.Load(migrationFS)
 		if err != nil {
 			t.Fatal(err)
 		}
 		const last = 2
-		if len(ms) <= last || ms[last].name != "0003_imports.sql" {
+		if len(ms) <= last || ms[last].Name != "0003_imports.sql" {
 			t.Fatalf("migration %d is not 0003_imports.sql", last+1)
 		}
 		stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`}
 		for _, m := range ms[:last] {
-			stmts = append(stmts, m.sql,
-				`INSERT INTO schema_migrations VALUES (`+strconv.Itoa(m.version)+`, '`+m.name+`', '2026-01-01T00:00:00Z')`)
+			stmts = append(stmts, m.SQL,
+				`INSERT INTO schema_migrations VALUES (`+strconv.Itoa(m.Version)+`, '`+m.Name+`', '2026-01-01T00:00:00Z')`)
 		}
 		stmts = append(stmts,
 			`INSERT INTO projects (stable_id, slug, name, created_at, updated_at) VALUES ('s', 'kept', 'Kept', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,

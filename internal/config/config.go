@@ -19,7 +19,16 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 )
 
-const minChunkChars = 100
+const (
+	minChunkChars       = 100
+	maxVectorDimensions = 2000 // pgvector's HNSW limit for the vector type
+)
+
+// Values of storage.driver.
+const (
+	StorageDriverSQLite   = "sqlite"
+	StorageDriverPostgres = "postgres"
+)
 
 // Values of init.update.
 const (
@@ -86,6 +95,7 @@ var (
 	logLevels  = []string{"debug", "info", "warn", "error"}
 	logFormats = []string{"text", "json"}
 
+	storageDrivers     = []string{StorageDriverSQLite, StorageDriverPostgres}
 	embeddingProviders = []string{"ollama", "none"}
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
@@ -550,10 +560,44 @@ func (c *Config) ProjectName(projectDir string) string {
 	return filepath.Base(projectDir)
 }
 
-// StorageConfig locates the database.
+// StorageConfig selects and locates the database.
 type StorageConfig struct {
-	Path            string `koanf:"path" json:"path"`
-	AllowUnsafePath bool   `koanf:"allow_unsafe_path" json:"allow_unsafe_path"`
+	Driver          string         `koanf:"driver" json:"driver"`
+	Path            string         `koanf:"path" json:"path"`
+	AllowUnsafePath bool           `koanf:"allow_unsafe_path" json:"allow_unsafe_path"`
+	Postgres        PostgresConfig `koanf:"postgres" json:"postgres"`
+}
+
+// PostgresConfig names the connection URL variable and the checkout's project.
+type PostgresConfig struct {
+	URLEnv           string `koanf:"url_env" json:"url_env"`
+	Project          string `koanf:"project" json:"project"`
+	VectorDimensions []int  `koanf:"vector_dimensions" json:"vector_dimensions"`
+}
+
+func (s StorageConfig) validate() []error {
+	var errs []error
+	if !slices.Contains(storageDrivers, s.Driver) {
+		errs = append(errs, fmt.Errorf("storage.driver: %q is not valid; allowed values: %s", s.Driver, strings.Join(storageDrivers, ", ")))
+	}
+	p := s.Postgres
+	if s.Driver == StorageDriverPostgres && strings.TrimSpace(p.URLEnv) == "" {
+		errs = append(errs, errors.New("storage.postgres.url_env: must name an environment variable"))
+	}
+	if p.Project != "" && domain.ValidateSlug(p.Project) != nil {
+		errs = append(errs, fmt.Errorf("storage.postgres.project: %q is not valid; it must be a slug of at most %d characters: lowercase letters and digits separated by single dashes", p.Project, domain.MaxSlugLen))
+	}
+	seen := map[int]bool{}
+	for _, d := range p.VectorDimensions {
+		switch {
+		case d < 1 || d > maxVectorDimensions:
+			errs = append(errs, fmt.Errorf("storage.postgres.vector_dimensions: %d is not valid; it must be from 1 to %d", d, maxVectorDimensions))
+		case seen[d]:
+			errs = append(errs, fmt.Errorf("storage.postgres.vector_dimensions: %d is listed more than once", d))
+		}
+		seen[d] = true
+	}
+	return errs
 }
 
 // StoragePath returns the database file: the default inside the project's
@@ -576,11 +620,15 @@ func StoreIdentity(projectDir string, c *Config) string {
 	return resolveFile(StoragePath(projectDir, c))
 }
 
-// LoopLockPath returns the loop's lock file. It follows the database file with
-// symlinks resolved, not the spelling of storage.path, so that the checkouts
-// sharing a database share one loop: loop.lock beside a ralph.db in a state
-// directory, else <database file>.loop.lock.
+// LoopLockPath returns the loop's lock file. With the postgres driver it is
+// loop.lock in the project's state directory. Otherwise it follows the database
+// file with symlinks resolved, not the spelling of storage.path, so that the
+// checkouts sharing a database share one loop: loop.lock beside a ralph.db in a
+// state directory, else <database file>.loop.lock.
 func LoopLockPath(projectDir string, c *Config) string {
+	if c.Storage.Driver == StorageDriverPostgres {
+		return filepath.Join(resolveFile(filepath.Join(projectDir, names.ProjectDir)), "loop.lock")
+	}
 	db := StoreIdentity(projectDir, c)
 	dir := filepath.Dir(db)
 	if filepath.Base(db) == "ralph.db" && filepath.Base(dir) == names.ProjectDir {
@@ -634,6 +682,7 @@ func (c *Config) Validate() error {
 	}
 	check("log.level", c.Log.Level, logLevels)
 	check("log.format", c.Log.Format, logFormats)
+	errs = append(errs, c.Storage.validate()...)
 	if c.Loop.StallThreshold < 0 {
 		errs = append(errs, fmt.Errorf("loop.stall_threshold: %d is not valid; it must not be negative", c.Loop.StallThreshold))
 	}

@@ -78,7 +78,7 @@ func (s *serverProcessor) runCardJob(ctx, work context.Context, p domain.Project
 	job.State, job.Report, job.FinishedAt = taskmanager.JobDone, report, time.Now().UTC()
 	switch {
 	case err != nil:
-		job.State, job.Error = taskmanager.JobFailed, err.Error()
+		job.State, job.Error = taskmanager.JobFailed, domain.CleanText(err.Error())
 	case failed > 0:
 		action := "sync"
 		if job.Kind == taskmanager.JobReconcile {

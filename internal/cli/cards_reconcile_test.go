@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/cards"
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/store/postgres/postgrestest"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/taskmanager/fake"
 )
@@ -208,5 +210,41 @@ func TestCardsReconcileWithoutProvider(t *testing.T) {
 	err := b.execute(t.Context(), []string{"cards", "reconcile"})
 	if err == nil || !strings.Contains(err.Error(), "task_manager.provider") || errors.Is(err, errs.ErrNeedsHuman) {
 		t.Errorf("err = %v, want one naming task_manager.provider", err)
+	}
+}
+
+func TestCardsReconcileLeavesAnotherProjectsCards(t *testing.T) {
+	t.Parallel()
+	db := postgrestest.Database(t)
+	checkout := func(slug string) *planEnv {
+		e := newPostgresCheckout(t, db, slug)
+		writeFile(t, config.ProjectPath(e.rt.WorkDir), "storage:\n  driver: postgres\n  postgres:\n    project: "+slug+
+			"\nembeddings:\n  provider: none\n"+jiraProject+reconcileCanceled)
+		return e
+	}
+	theirs, own := checkout("theirs"), checkout("own")
+	theirs.mustRun("db", "migrate")
+	theirs.mustRun("init", "--no-harness")
+	theirs.mustRun("initiative", "create", "Theirs")
+	own.mustRun("init", "--no-harness")
+
+	fk := fake.New()
+	fk.SetOpenCards([]taskmanager.CardCandidate{
+		{Key: "PROJ-1", Summary: "I-1: Theirs", Status: "To Do"},
+		{Key: "PROJ-2", Summary: "T-90: Gone", Status: "To Do"},
+	})
+	b := newBuilder(own.rt)
+	b.cardProvider = func() (taskmanager.Provider, error) { return fk, nil }
+	s := &syncEnv{planEnv: own, b: b, fk: fk}
+
+	out, err := s.reconcile("--apply", "--created-after", "2026-01-02")
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if want := "orphans 0, cancelled 1, skipped 0, failed 0\ncancelled PROJ-2: T-90: Gone\n"; out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+	if n := s.statusCalls(); n != 1 {
+		t.Errorf("status calls = %d, want only the own orphan's", n)
 	}
 }

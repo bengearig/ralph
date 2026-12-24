@@ -1,6 +1,6 @@
 ---
 title: ralph serve
-order: 19
+order: 20
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -21,8 +21,18 @@ It needs no project: it reads no project config file, and --project-dir has no
 effect. Settings come from the user config file, --config, RALPH\_\* environment
 variables and flags.
 
-The database is set by --db or storage.path and has no default. A relative path
-is taken from the working directory. It is created or migrated as needed.
+storage.driver chooses the database: sqlite, the default, or postgres.
+
+With sqlite it is the file at storage.path, set in the user config file, a
+--config file or RALPH_STORAGE\_\_PATH, and has no default. A relative
+path is taken from the working directory. It is created or migrated as needed.
+
+With postgres the connection URL is read from the environment variable that
+storage.postgres.url_env names, RALPH_POSTGRES_URL unless set otherwise. Every
+project in the database is served, and storage.path and storage.postgres.project
+are not used. serve never migrates the database: run "ralph db migrate" with
+the server's settings before the first start, and again after an upgrade that
+asks for it.
 
 Every request but GET /v1/health needs an API key, sent as
 "Authorization: Bearer \<key>".
@@ -47,12 +57,12 @@ finish is queued again.
 Examples:
 
 ```sh
-ralph serve --db /var/lib/ralph/server.db
+ralph serve --config /etc/ralph/server.yaml
+RALPH_STORAGE__PATH=/var/lib/ralph/server.db ralph serve
 ```
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--allow-non-loopback` |  | bool | `false` | allow listening on an address that is not loopback |
-| `--db` |  | string |  | database file (overrides storage.path) |
 | `--listen` |  | string |  | host:port to listen on (overrides server.listen) |
 | `--no-processor` |  | bool | `false` | do no delivery or embedding, leaving the work queued ("ralph process" cannot do it for a database with several projects) |

@@ -13,6 +13,8 @@ import (
 	"github.com/bengearig/ralph/internal/apikey"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
+	"github.com/bengearig/ralph/internal/store/storetest"
 )
 
 var identityTables = []string{"principals", "api_keys", "project_access"}
@@ -24,18 +26,18 @@ func TestMigrationAddsEmptyIdentityTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ms, err := loadMigrations(migrationFS)
+	ms, err := sqlmigrate.Load(migrationFS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const last = 15
-	if len(ms) <= last || ms[last].name != "0016_identity.sql" {
+	if len(ms) <= last || ms[last].Name != "0016_identity.sql" {
 		t.Fatalf("migration %d is not 0016_identity.sql", last+1)
 	}
 	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`}
 	for _, m := range ms[:last] {
-		stmts = append(stmts, m.sql,
-			`INSERT INTO schema_migrations VALUES (`+strconv.Itoa(m.version)+`, '`+m.name+`', '2026-01-01T00:00:00Z')`)
+		stmts = append(stmts, m.SQL,
+			`INSERT INTO schema_migrations VALUES (`+strconv.Itoa(m.Version)+`, '`+m.Name+`', '2026-01-01T00:00:00Z')`)
 	}
 	stmts = append(stmts,
 		`INSERT INTO projects (stable_id, slug, name, created_at, updated_at) VALUES ('s', 'kept', 'Kept', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`)
@@ -201,7 +203,7 @@ func TestIdentityRowsLeaveAProjectRestorable(t *testing.T) {
 	if err := store.CheckRestoreTarget(ctx, s, project.ID); err != nil {
 		t.Fatalf("CheckRestoreTarget: %v", err)
 	}
-	if err := s.RestorePlan(ctx, testSnapshot(t, project.ID)); err != nil {
+	if err := s.RestorePlan(ctx, storetest.Snapshot(t, project.ID)); err != nil {
 		t.Fatalf("RestorePlan: %v", err)
 	}
 	for _, table := range identityTables {

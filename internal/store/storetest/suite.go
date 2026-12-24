@@ -2,7 +2,8 @@
 //
 // An adapter's test calls Run with a Factory that returns a new, empty store
 // each time, and RunIdentity too when its store implements store.IdentityStore.
-// The cases follow the store port contract.
+// RunRestore does the same for store.Restorer. The cases follow the store port
+// contract.
 package storetest
 
 import (
@@ -50,6 +51,7 @@ var registry = []group{
 	{"plan sync base", syncBaseCases},
 	{"origin ids", originIDCases},
 	{"chunks", chunkCases},
+	{"similarity", similarityCases},
 	{"indexinbox", indexInboxCases},
 	{"imports", importCases},
 	{"meta", metaCases},

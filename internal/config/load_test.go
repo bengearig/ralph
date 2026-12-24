@@ -235,7 +235,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    processor: true\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    path: \"\"\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    processor: true\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    driver: sqlite\n    path: \"\"\n    postgres:\n        project: \"\"\n        url_env: RALPH_POSTGRES_URL\n        vector_dimensions:\n            - 768\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -810,6 +810,73 @@ func TestLoadAllowUnsafePath(t *testing.T) {
 	}
 	if !strings.Contains(string(Template()), "#   allow_unsafe_path: false\n") {
 		t.Error("the config template does not list the setting")
+	}
+}
+
+func TestStorageDriverSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ExtraFile = writeFile(t, t.TempDir(), "extra.yaml", file)
+		}
+		return Load(src)
+	}
+	check := func(t *testing.T, l *Loaded, err error, driver string, want PostgresConfig) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := l.Config.Storage; s.Driver != driver || !reflect.DeepEqual(s.Postgres, want) {
+			t.Errorf("storage = %+v, want driver %q and %+v", s, driver, want)
+		}
+	}
+
+	l, err := load(t, "")
+	check(t, l, err, StorageDriverSQLite, PostgresConfig{URLEnv: "RALPH_POSTGRES_URL", VectorDimensions: []int{768}})
+
+	file := "storage:\n  driver: postgres\n  postgres:\n    url_env: DB_URL\n    project: my-app-2\n    vector_dimensions: [1, 2000]\n"
+	l, err = load(t, file)
+	check(t, l, err, StorageDriverPostgres, PostgresConfig{URLEnv: "DB_URL", Project: "my-app-2", VectorDimensions: []int{1, 2000}})
+
+	l, err = load(t, file, "RALPH_STORAGE__DRIVER=sqlite", "RALPH_STORAGE__POSTGRES__URL_ENV=OTHER_URL",
+		"RALPH_STORAGE__POSTGRES__PROJECT=other", "RALPH_STORAGE__POSTGRES__VECTOR_DIMENSIONS=384,1536")
+	check(t, l, err, StorageDriverSQLite, PostgresConfig{URLEnv: "OTHER_URL", Project: "other", VectorDimensions: []int{384, 1536}})
+
+	l, err = load(t, "", "RALPH_STORAGE__DRIVER=postgres", "RALPH_STORAGE__POSTGRES__VECTOR_DIMENSIONS=")
+	check(t, l, err, StorageDriverPostgres, PostgresConfig{URLEnv: "RALPH_POSTGRES_URL", VectorDimensions: []int{}})
+
+	l, err = load(t, "storage:\n  postgres:\n    url_env: \"\"\n")
+	check(t, l, err, StorageDriverSQLite, PostgresConfig{VectorDimensions: []int{768}})
+
+	for name, tc := range map[string]struct {
+		file string
+		want []string
+	}{
+		"unknown driver":     {"storage:\n  driver: mysql\n", []string{"storage.driver", `"mysql"`, "sqlite, postgres"}},
+		"empty driver":       {"storage:\n  driver: \"\"\n", []string{"storage.driver"}},
+		"empty url_env":      {"storage:\n  driver: postgres\n  postgres:\n    url_env: \"\"\n", []string{"storage.postgres.url_env"}},
+		"blank url_env":      {"storage:\n  driver: postgres\n  postgres:\n    url_env: \"  \"\n", []string{"storage.postgres.url_env"}},
+		"project not a slug": {"storage:\n  postgres:\n    project: My App\n", []string{"storage.postgres.project", `"My App"`}},
+		"blank project":      {"storage:\n  postgres:\n    project: \" \"\n", []string{"storage.postgres.project"}},
+		"long project":       {"storage:\n  postgres:\n    project: " + strings.Repeat("a", 61) + "\n", []string{"storage.postgres.project", "at most 60"}},
+		"zero dimension":     {"storage:\n  postgres:\n    vector_dimensions: [0]\n", []string{"storage.postgres.vector_dimensions: 0 ", "from 1 to 2000"}},
+		"large dimension":    {"storage:\n  postgres:\n    vector_dimensions: [2001]\n", []string{"storage.postgres.vector_dimensions: 2001 "}},
+		"duplicate":          {"storage:\n  postgres:\n    vector_dimensions: [768, 768]\n", []string{"storage.postgres.vector_dimensions: 768 is listed more than once"}},
+		"not a number":       {"storage:\n  postgres:\n    vector_dimensions: [many]\n", []string{"storage.postgres.vector_dimensions"}},
+		"unknown key":        {"storage:\n  postgres:\n    url: postgres://localhost\n", []string{`unknown setting "storage.postgres.url"`}},
+	} {
+		_, err := load(t, tc.file)
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want mention of %s", name, err, want)
+			}
+		}
 	}
 }
 

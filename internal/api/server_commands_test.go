@@ -89,13 +89,19 @@ func testRuntime(dir string, out, errOut io.Writer) cli.Runtime {
 	}
 }
 
+// databaseEnv is the environment variable that names the database at path.
+func databaseEnv(path string) string {
+	return config.EnvVar("storage.path") + "=" + path
+}
+
 // serverCommands runs "ralph server" commands on db and returns their output.
 func serverCommands(t *testing.T, dir, db string) func(args ...string) string {
 	return func(args ...string) string {
 		t.Helper()
 		var out, errOut bytes.Buffer
 		rt := testRuntime(dir, &out, &errOut)
-		if err := cli.Execute(t.Context(), rt, append([]string{"server", "--db", db}, args...)); err != nil {
+		rt.Environ = []string{databaseEnv(db)}
+		if err := cli.Execute(t.Context(), rt, append([]string{"server"}, args...)); err != nil {
 			t.Fatalf("server %v: %v\n%s", args, err, &errOut)
 		}
 		return out.String()

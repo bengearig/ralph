@@ -159,6 +159,13 @@ type KeywordHit struct {
 	Score float64
 }
 
+// SimilarHit is an owner's chunk nearest a query vector. Score is their cosine
+// similarity; a higher one is better.
+type SimilarHit struct {
+	Chunk Chunk
+	Score float64
+}
+
 // ProjectContents counts what DeleteProject removed, by resource. Initiatives
 // and Milestones leave out the implicit ones, which only hold a one-off task.
 type ProjectContents struct {
@@ -208,8 +215,8 @@ type Store interface {
 	GetRepository(ctx context.Context, id int64) (domain.Repository, error)
 	// ListRepositories returns a project's repositories in ascending ID order.
 	ListRepositories(ctx context.Context, projectID int64) ([]domain.Repository, error)
-	// UpdateRepository writes the name, remote URL and base branch, and sets
-	// UpdatedAt. It never changes the ID, StableID, CreatedAt or project.
+	// UpdateRepository writes the name, remote URL and base branch. It never
+	// changes the ID, StableID, CreatedAt or project.
 	UpdateRepository(ctx context.Context, r *domain.Repository) error
 	// SetPrimaryRepository makes the repository its project's primary and
 	// clears the previous primary in the same transaction.
@@ -288,6 +295,9 @@ type Store interface {
 	// ListDependents returns the milestones that depend on the milestone, in
 	// ascending order.
 	ListDependents(ctx context.Context, milestoneID int64) ([]int64, error)
+	// ListDependencyRows returns every dependency in the database, of every
+	// project, ordered by milestone then dependency. The result is never nil.
+	ListDependencyRows(ctx context.Context) ([]MilestoneDependency, error)
 
 	// CreateTask stores a task under its milestone.
 	CreateTask(ctx context.Context, t *domain.Task) error
@@ -361,9 +371,18 @@ type Store interface {
 	StaleChunks(ctx context.Context, projectID int64, model string, limit int) ([]Chunk, error)
 	// CountStaleChunks counts the chunks StaleChunks would return without a limit.
 	CountStaleChunks(ctx context.Context, projectID int64, model string) (int, error)
-	// EmbeddedChunks returns the filtered chunks embedded by the model, in
-	// ascending ID order.
-	EmbeddedChunks(ctx context.Context, model string, f ChunkFilter) ([]Chunk, error)
+	// SimilarChunks returns, for each of up to limit owners, the filtered chunk
+	// embedded by the model with the highest cosine similarity to query,
+	// skipping vectors of another length. Hits are ordered by score descending,
+	// then owner kind and ID; of one owner's equal chunks the lowest ID is kept.
+	// A limit of 0 means every owner. A negative one, or a query that is empty or
+	// holds NaN or infinity, wraps domain.ErrInvalid. Embeddings are not loaded.
+	// The result is never nil. An adapter with an approximate index may miss a
+	// hit, but returns as many owners as match, up to the limit.
+	SimilarChunks(ctx context.Context, model string, query []float32, f ChunkFilter, limit int) ([]SimilarHit, error)
+	// HasEmbeddedChunks reports whether any filtered chunk is embedded by the
+	// model, whatever the length of its vector.
+	HasEmbeddedChunks(ctx context.Context, model string, f ChunkFilter) (bool, error)
 	// KeywordSearch matches any of the letter and digit words of the query,
 	// stemmed, against the filtered chunks and returns the best hits first. A
 	// query without words returns no hits. A limit of 0 means no limit. Embeddings
@@ -512,6 +531,10 @@ type Store interface {
 	// initiative, milestone or task of the project, ordered by kind, entity ID
 	// then provider. The result is never nil.
 	ListProjectCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error)
+	// ListAllCards returns every record in the database, those of deleted
+	// resources included, ordered by kind, entity ID then provider. The result
+	// is never nil.
+	ListAllCards(ctx context.Context) ([]taskmanager.Record, error)
 	// DeleteCard removes the record; it succeeds when there is none.
 	DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error
 	// ClaimCard atomically reserves the entity's card for creation. It inserts
@@ -564,6 +587,9 @@ type Store interface {
 	// ListOriginIDsByProject returns the origin IDs of the project's resources
 	// ordered by kind, entity ID and origin store ID. The result is never nil.
 	ListOriginIDsByProject(ctx context.Context, projectID int64) ([]OriginID, error)
+	// ListAllOriginIDs returns every origin ID in the database ordered by kind,
+	// entity ID and origin store ID. The result is never nil.
+	ListAllOriginIDs(ctx context.Context) ([]OriginID, error)
 	// SaveOriginIDs inserts the rows or overwrites the display number of those
 	// whose kind, entity and origin store exist, in one transaction. No rows is
 	// a no-op. It records no event.
@@ -573,9 +599,12 @@ type Store interface {
 	DeleteOriginIDs(ctx context.Context, rows []OriginID) error
 
 	// EnqueueIndex queues the owner for embedding in the project's index inbox,
-	// due at the given time. An owner already queued keeps its attempts, error
-	// and next attempt. A missing project returns ErrNotFound and an owner that
-	// is not an initiative, milestone, task or document an error wrapping
+	// due at the given time. The row of an owner already queued, claimed or not,
+	// is replaced in one transaction by an unclaimed one with a new ID that keeps
+	// its queued time, attempts, error and next attempt. Completing, failing or
+	// releasing the old ID then returns ErrNotFound and the owner stays queued.
+	// A missing project returns ErrNotFound and an owner that is not an
+	// initiative, milestone, task or document an error wrapping
 	// domain.ErrInvalid.
 	EnqueueIndex(ctx context.Context, projectID int64, owner Owner, at time.Time) error
 	// ClaimIndexItems atomically claims inbox rows of the project whose claim is
@@ -609,6 +638,11 @@ type Store interface {
 	// SetMetaIfAbsent keeps the value only when the key has none and returns the
 	// value now kept. It is safe when several processes race on one database.
 	SetMetaIfAbsent(ctx context.Context, key, value string) (string, error)
+	// ListMeta returns every metadata key and value. The result is never nil.
+	ListMeta(ctx context.Context) (map[string]string, error)
+	// HighestIDs maps each table of CounterTables that has issued an ID to the
+	// highest, which a deletion does not lower.
+	HighestIDs(ctx context.Context) (map[string]int64, error)
 
 	// InTx runs fn atomically with a Store bound to the transaction: it commits
 	// when fn returns nil and rolls back when fn returns an error, returning that

@@ -58,6 +58,83 @@ func wantQueue(t *testing.T, st store.Store, projectID int64, want int) {
 	}
 }
 
+func onlyIndexItem(t *testing.T, st store.Store, projectID int64) store.IndexItem {
+	t.Helper()
+	got, err := st.ListIndexItems(t.Context(), projectID, false, 0)
+	noErr(t, "ListIndexItems", err)
+	if len(got) != 1 {
+		t.Fatalf("rows = %+v, want one", got)
+	}
+	return got[0]
+}
+
+// requeueCase queues an owner again after prepare has used its row.
+func requeueCase(state string, prepare func(*testing.T, store.Store, store.ClaimIndexOptions)) Case {
+	return Case{
+		Name:   "enqueue-replaces-a-" + state + "-row-keeping-its-times-and-retry-state",
+		Covers: []string{"EnqueueIndex", "ClaimIndexItems", "FailIndexItem", "CompleteIndexItem", "ReleaseIndexItem", "ListIndexItems"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owner := w.owners()["task"]
+			enqueue(t, st, w.project.ID, owner, inboxTime)
+			o := claimIndexOptions(w.project.ID)
+			prepare(t, st, o)
+			before := onlyIndexItem(t, st, w.project.ID)
+
+			enqueue(t, st, w.project.ID, owner, inboxTime.Add(3*time.Hour))
+			check := func(label string) int64 {
+				t.Helper()
+				it := onlyIndexItem(t, st, w.project.ID)
+				if it.ID <= before.ID || it.Owner != owner || it.ProjectID != w.project.ID || !it.ClaimedUntil.IsZero() ||
+					it.Attempts != before.Attempts || it.LastError != before.LastError {
+					t.Fatalf("%s: row = %+v, want an unclaimed row with a new ID and the retry state of %+v", label, it, before)
+				}
+				sameTime(t, label+": queued at", it.QueuedAt, before.QueuedAt)
+				sameTime(t, label+": next attempt", it.NextAttemptAt, before.NextAttemptAt)
+				return it.ID
+			}
+			id := check("after enqueueing")
+			wantErr(t, "CompleteIndexItem of the replaced row", st.CompleteIndexItem(t.Context(), before.ID), store.ErrNotFound)
+			wantErr(t, "FailIndexItem of the replaced row", st.FailIndexItem(t.Context(), before.ID, "late", o.Now), store.ErrNotFound)
+			wantErr(t, "ReleaseIndexItem of the replaced row", st.ReleaseIndexItem(t.Context(), before.ID), store.ErrNotFound)
+			if got := check("after using the old ID"); got != id {
+				t.Fatalf("row ID = %d, want %d", got, id)
+			}
+			o.IgnoreWait = true
+			if got := claimIndex(t, st, o); len(got) != 1 || got[0].ID != id {
+				t.Fatalf("claim of the new row = %+v, want ID %d", got, id)
+			}
+		},
+	}
+}
+
+// lateCompletionCase has a first holder complete its item after its lease ran
+// out, a second holder gave the row up and the owner was queued again.
+func lateCompletionCase(name string, giveUp func(t *testing.T, st store.Store, id int64, now time.Time)) Case {
+	return Case{
+		Name:   "a-late-completion-leaves-the-owner-queued-after-the-second-holder-" + name + "-it",
+		Covers: []string{"EnqueueIndex", "ClaimIndexItems", "FailIndexItem", "ReleaseIndexItem", "CompleteIndexItem", "CountIndexQueue"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owner := w.owners()["task"]
+			enqueue(t, st, w.project.ID, owner, inboxTime)
+			o := claimIndexOptions(w.project.ID)
+			first := claimIndex(t, st, o)
+			o.Now = o.Now.Add(2 * o.Lease)
+			second := claimIndex(t, st, o)
+			if len(first) != 1 || len(second) != 1 || first[0].ID != second[0].ID {
+				t.Fatalf("claims = %+v and %+v, want the same row twice", first, second)
+			}
+			giveUp(t, st, second[0].ID, o.Now)
+			enqueue(t, st, w.project.ID, owner, o.Now)
+
+			wantErr(t, "CompleteIndexItem by the first holder", st.CompleteIndexItem(t.Context(), first[0].ID), store.ErrNotFound)
+			wantQueue(t, st, w.project.ID, 1)
+			wantOwners(t, "claim after the late completion", indexOwners(claimIndex(t, st, o)), []store.Owner{owner})
+		},
+	}
+}
+
 var indexInboxCases = []Case{
 	{
 		Name:   "enqueue-is-idempotent-and-keeps-the-retry-state",
@@ -86,6 +163,48 @@ var indexInboxCases = []Case{
 			}
 			sameTime(t, "next attempt", it.NextAttemptAt, later)
 			sameTime(t, "queued at", it.QueuedAt, inboxTime)
+		},
+	},
+	requeueCase("never-claimed", func(*testing.T, store.Store, store.ClaimIndexOptions) {}),
+	requeueCase("claimed", func(t *testing.T, st store.Store, o store.ClaimIndexOptions) {
+		claimIndex(t, st, o)
+	}),
+	requeueCase("released", func(t *testing.T, st store.Store, o store.ClaimIndexOptions) {
+		noErr(t, "ReleaseIndexItem", st.ReleaseIndexItem(t.Context(), claimIndex(t, st, o)[0].ID))
+	}),
+	requeueCase("failed", func(t *testing.T, st store.Store, o store.ClaimIndexOptions) {
+		noErr(t, "FailIndexItem", st.FailIndexItem(t.Context(), claimIndex(t, st, o)[0].ID, "boom", o.Now.Add(time.Hour)))
+	}),
+	requeueCase("claimed-again-after-a-failure", func(t *testing.T, st store.Store, o store.ClaimIndexOptions) {
+		noErr(t, "FailIndexItem", st.FailIndexItem(t.Context(), claimIndex(t, st, o)[0].ID, "boom", o.Now.Add(time.Hour)))
+		o.IgnoreWait = true
+		claimIndex(t, st, o)
+	}),
+	lateCompletionCase("failed", func(t *testing.T, st store.Store, id int64, now time.Time) {
+		noErr(t, "FailIndexItem", st.FailIndexItem(t.Context(), id, "boom", now))
+	}),
+	lateCompletionCase("released", func(t *testing.T, st store.Store, id int64, _ time.Time) {
+		noErr(t, "ReleaseIndexItem", st.ReleaseIndexItem(t.Context(), id))
+	}),
+	{
+		Name:   "enqueue-in-a-missing-project-leaves-the-queued-row",
+		Covers: []string{"EnqueueIndex", "ClaimIndexItems", "CompleteIndexItem", "ListIndexItems"},
+		Run: func(t *testing.T, st store.Store) {
+			w := newChunkWorld(t, st)
+			owner := w.owners()["task"]
+			enqueue(t, st, w.project.ID, owner, inboxTime)
+			id := onlyIndexItem(t, st, w.project.ID).ID
+			fail := func() {
+				t.Helper()
+				wantErr(t, "EnqueueIndex in a missing project", st.EnqueueIndex(t.Context(), 999999, owner, inboxTime), store.ErrNotFound)
+				if got := onlyIndexItem(t, st, w.project.ID).ID; got != id {
+					t.Fatalf("row ID = %d, want %d", got, id)
+				}
+			}
+			fail()
+			claimIndex(t, st, claimIndexOptions(w.project.ID))
+			fail()
+			noErr(t, "CompleteIndexItem", st.CompleteIndexItem(t.Context(), id))
 		},
 	},
 	{

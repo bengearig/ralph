@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/similarity"
 )
 
 // The modes a search runs in.
@@ -74,26 +74,33 @@ func (ix *Index) Search(ctx context.Context, st store.Store, projectID int64, q 
 		if err != nil {
 			return Result{}, fmt.Errorf("keyword search: %w", err)
 		}
-		scored := make([]scoredChunk, len(hits))
+		scored := make([]store.SimilarHit, len(hits))
 		for i, h := range hits {
-			scored[i] = scoredChunk{h.Chunk, h.Score}
+			scored[i] = store.SimilarHit(h)
 		}
-		return Result{Mode: ModeKeyword, Hits: bestPerOwner(scored, q.Limit)}, nil
+		return Result{Mode: ModeKeyword, Hits: toHits(similarity.BestPerOwner(scored, q.Limit))}, nil
 	}
 	return ix.vectorSearch(ctx, st, projectID, q, filter)
 }
 
 func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int64, q Query, filter store.ChunkFilter) (Result, error) {
 	model := ix.Embedder.Model()
-	candidates, err := st.EmbeddedChunks(ctx, model, filter)
+	embedded, err := st.HasEmbeddedChunks(ctx, model, filter)
 	if err != nil {
-		return Result{}, fmt.Errorf("load embedded chunks: %w", err)
+		return Result{}, fmt.Errorf("look for embedded chunks: %w", err)
 	}
-	pending, err := st.CountStaleChunks(ctx, projectID, model)
-	if err != nil {
-		return Result{}, fmt.Errorf("count unembedded chunks: %w", err)
+	countPending := func() (int, error) {
+		n, err := st.CountStaleChunks(ctx, projectID, model)
+		if err != nil {
+			return 0, fmt.Errorf("count unembedded chunks: %w", err)
+		}
+		return n, nil
 	}
-	if len(candidates) == 0 {
+	if !embedded {
+		pending, err := countPending()
+		if err != nil {
+			return Result{}, err
+		}
 		if pending > 0 {
 			return Result{}, fmt.Errorf("%w %q; run \"%s index\"", ErrNotIndexed, model, names.Binary)
 		}
@@ -117,15 +124,15 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 		}
 		return Result{}, fmt.Errorf("embedding the query: %w", err)
 	}
-	qv := vecs[0]
-	scored := make([]scoredChunk, 0, len(candidates))
-	for _, c := range candidates {
-		if len(c.Embedding) != len(qv) {
-			continue
-		}
-		scored = append(scored, scoredChunk{c, Cosine(qv, c.Embedding)})
+	best, err := st.SimilarChunks(ctx, model, vecs[0], filter, q.Limit)
+	if err != nil {
+		return Result{}, fmt.Errorf("similarity search: %w", err)
 	}
-	res := Result{Mode: ModeVector, Hits: bestPerOwner(scored, q.Limit), Pending: pending}
+	pending, err := countPending()
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Mode: ModeVector, Hits: toHits(best), Pending: pending}
 	if pending > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf(
 			"%d chunk(s) are not embedded yet and were not searched; run \"%s index\"", pending, names.Binary))
@@ -133,41 +140,15 @@ func (ix *Index) vectorSearch(ctx context.Context, st store.Store, projectID int
 	return res, nil
 }
 
-type scoredChunk struct {
-	chunk store.Chunk
-	score float64
-}
-
-// bestPerOwner keeps each owner's best chunk, ordered by score descending,
-// then kind, then ID, and cuts the list at limit.
-func bestPerOwner(scored []scoredChunk, limit int) []Hit {
-	best := map[store.Owner]scoredChunk{}
-	for _, s := range scored {
-		if cur, ok := best[s.chunk.Owner]; !ok || s.score > cur.score {
-			best[s.chunk.Owner] = s
+func toHits(best []store.SimilarHit) []Hit {
+	hits := make([]Hit, len(best))
+	for i, s := range best {
+		hits[i] = Hit{
+			Owner:        s.Chunk.Owner,
+			InitiativeID: s.Chunk.InitiativeID,
+			Score:        s.Score,
+			Snippet:      snippet(s.Chunk.Text),
 		}
-	}
-	hits := make([]Hit, 0, len(best))
-	for _, s := range best {
-		hits = append(hits, Hit{
-			Owner:        s.chunk.Owner,
-			InitiativeID: s.chunk.InitiativeID,
-			Score:        s.score,
-			Snippet:      snippet(s.chunk.Text),
-		})
-	}
-	sort.Slice(hits, func(i, j int) bool {
-		a, b := hits[i], hits[j]
-		if a.Score != b.Score {
-			return a.Score > b.Score
-		}
-		if a.Owner.Kind != b.Owner.Kind {
-			return a.Owner.Kind < b.Owner.Kind
-		}
-		return a.Owner.ID < b.Owner.ID
-	})
-	if len(hits) > limit {
-		hits = hits[:limit]
 	}
 	return hits
 }
@@ -178,20 +159,4 @@ func snippet(s string) string {
 		return s
 	}
 	return string(r[:snippetRunes-1]) + "…"
-}
-
-// Cosine returns the cosine similarity of a and b over their common length, or
-// 0 when either has zero magnitude.
-func Cosine(a, b []float32) float64 {
-	var dot, na, nb float64
-	for i := 0; i < len(a) && i < len(b); i++ {
-		x, y := float64(a[i]), float64(b[i])
-		dot += x * y
-		na += x * x
-		nb += y * y
-	}
-	if na == 0 || nb == 0 {
-		return 0
-	}
-	return dot / (math.Sqrt(na) * math.Sqrt(nb))
 }

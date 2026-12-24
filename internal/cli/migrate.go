@@ -67,6 +67,9 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 	if err := store.CheckRestoreTarget(ctx, a.st, a.project.Project.ID); err != nil {
 		return err
 	}
+	if err := store.CheckSnapshotMeta(ctx, a.st, mapping.Snapshot); err != nil {
+		return err
+	}
 	report := migrate.NewReport(src, mapping, a.project.Project.Name, dryRun)
 	// Returned only after the report: the migration is committed by then.
 	var recordErr error

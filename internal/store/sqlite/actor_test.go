@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
 )
 
 func TestMigrationLeavesExistingEventsWithoutAnActor(t *testing.T) {
@@ -16,18 +17,18 @@ func TestMigrationLeavesExistingEventsWithoutAnActor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ms, err := loadMigrations(migrationFS)
+	ms, err := sqlmigrate.Load(migrationFS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const last = 16
-	if len(ms) <= last || ms[last].name != "0017_event_actor.sql" {
+	if len(ms) <= last || ms[last].Name != "0017_event_actor.sql" {
 		t.Fatalf("migration %d is not 0017_event_actor.sql", last+1)
 	}
 	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`}
 	for _, m := range ms[:last] {
-		stmts = append(stmts, m.sql,
-			`INSERT INTO schema_migrations VALUES (`+strconv.Itoa(m.version)+`, '`+m.name+`', '2026-01-01T00:00:00Z')`)
+		stmts = append(stmts, m.SQL,
+			`INSERT INTO schema_migrations VALUES (`+strconv.Itoa(m.Version)+`, '`+m.Name+`', '2026-01-01T00:00:00Z')`)
 	}
 	stmts = append(stmts,
 		`INSERT INTO projects (id, stable_id, slug, name, created_at, updated_at) VALUES (1, 's', 'kept', 'Kept', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,

@@ -90,7 +90,8 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		d.LastError = ""
 		d.UpdatedAt = now
 		if res.Err != nil {
-			d.LastError = res.Err.Error()
+			// The text can quote a binary or cut-off response body.
+			d.LastError = domain.CleanText(res.Err.Error())
 			failed = append(failed, fmt.Sprintf("%s (%s)", sub.Name, shortReason(res, sub)))
 		} else {
 			d.DeliveredAt = now

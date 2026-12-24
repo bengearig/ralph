@@ -113,7 +113,7 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		if err != nil {
 			return report, err
 		}
-		orphans, err := restorer.ListOrphanCards(ctx)
+		orphans, err := restorer.ListOrphanCards(ctx, projectID)
 		if err != nil {
 			return report, err
 		}
@@ -137,7 +137,7 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		if _, err := store.EnsureFreeStoreID(ctx, tx, opts.GenerateStoreID, idFileKeys(files)); err != nil {
 			return err
 		}
-		if orphans, err = restorer.ListOrphanCards(ctx); err != nil {
+		if orphans, err = restorer.ListOrphanCards(ctx, projectID); err != nil {
 			return err
 		}
 		if err := restorer.RestorePlan(ctx, snap); err != nil {

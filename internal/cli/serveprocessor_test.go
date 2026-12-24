@@ -127,7 +127,11 @@ func (h *hosted) start(mod func(*builder), environ ...string) {
 	h.t.Helper()
 	rt, _, _ := testRuntime(h.t)
 	rt.Environ = slices.Concat(h.rt.Environ, []string{"HOOK_SECRET=s3cret", "RALPH_PROCESSOR__INTERVAL=10ms"}, environ)
-	h.serve = startServe(h.t, rt, mod, "--db", h.db)
+	rt.PostgresOptions, rt.DetectFileSystem = h.rt.PostgresOptions, h.rt.DetectFileSystem
+	if h.db != "" {
+		rt = withDatabase(rt, h.db)
+	}
+	h.serve = startServe(h.t, rt, mod)
 	// Nothing else reads the log's signals, and a full channel would block serve.
 	go func(s *runningServe) {
 		for {

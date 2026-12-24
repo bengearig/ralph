@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
 )
 
 var backupClock = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
@@ -23,7 +25,7 @@ func migrationsUpTo(n int) fstest.MapFS {
 		"CREATE TABLE extra (id INTEGER);",
 	}
 	for i := range n {
-		fsys[migrationDir+"/"+names[i]] = &fstest.MapFile{Data: []byte(bodies[i])}
+		fsys[sqlmigrate.Dir+"/"+names[i]] = &fstest.MapFile{Data: []byte(bodies[i])}
 	}
 	return fsys
 }

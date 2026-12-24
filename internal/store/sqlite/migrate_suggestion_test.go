@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/store/sqlmigrate"
 )
 
 const suggestionMigration = "0020_suggestion_notes.sql"
@@ -16,20 +17,20 @@ const suggestionMigration = "0020_suggestion_notes.sql"
 // migrationsBefore holds the real migrations that come before the named one.
 func migrationsBefore(t *testing.T, name string) fstest.MapFS {
 	t.Helper()
-	ms, err := loadMigrations(migrationFS)
+	ms, err := sqlmigrate.Load(migrationFS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fsys := fstest.MapFS{}
 	for _, m := range ms {
-		if m.name == name {
+		if m.Name == name {
 			return fsys
 		}
-		body, err := fs.ReadFile(migrationFS, migrationDir+"/"+m.name)
+		body, err := fs.ReadFile(migrationFS, sqlmigrate.Dir+"/"+m.Name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fsys[migrationDir+"/"+m.name] = &fstest.MapFile{Data: body}
+		fsys[sqlmigrate.Dir+"/"+m.Name] = &fstest.MapFile{Data: body}
 	}
 	t.Fatalf("no migration %s", name)
 	return nil
