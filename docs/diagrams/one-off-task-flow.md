@@ -8,7 +8,7 @@ sequenceDiagram
     participant H as Agent harness
     participant I as CLI or stdio MCP
     participant A as Application services
-    participant S as SQLite store
+    participant S as Store
     participant G as Git
     participant R as Pull request host
     participant T as Issue tracker

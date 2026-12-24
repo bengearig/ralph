@@ -13,7 +13,7 @@ What your project is called, and where its database and plan files are.
 |---|---|---|
 | `project.name` | `""` | Any text. Empty means the name of the project directory. |
 
-The name is recorded when the database is first created, and changing the setting later does not rename what is
+The name is recorded when the project is first created, and changing the setting later does not rename what is
 recorded. The loop's prompt uses the current setting.
 
 ## Storage
@@ -21,8 +21,8 @@ recorded. The loop's prompt uses the current setting.
 | Key | Default | Meaning |
 |---|---|---|
 | `storage.driver` | `sqlite` | `sqlite` or `postgres`: where the plan is kept. See [Postgres](../operating/postgres.md). |
-| `storage.path` | `""` | The database file. Empty means `ralph.db` in the project's `.ralph` directory. A relative path is taken from the project directory. [`ralph serve`](../reference/cli/serve.md) and [`ralph server`](../reference/cli/server.md) have no default and take a relative path from the working directory. |
-| `storage.allow_unsafe_path` | `false` | `true` or `false`. `true` opens a database on a network or virtual file system, which is refused otherwise. |
+| `storage.path` | `""` | The SQLite database file. Empty means `ralph.db` in the project's `.ralph` directory. A relative path is taken from the project directory. [`ralph serve`](../reference/cli/serve.md) and [`ralph server`](../reference/cli/server.md) have no default and take a relative path from the working directory. |
+| `storage.allow_unsafe_path` | `false` | `true` or `false`. `true` opens a SQLite database on a network or virtual file system, which is refused otherwise. |
 | `storage.postgres.url_env` | `RALPH_POSTGRES_URL` | The name of the environment variable holding the Postgres connection URL. Must not be blank when `storage.driver` is `postgres`. |
 | `storage.postgres.project` | `""` | The slug of the checkout's project in the Postgres database: lowercase letters and digits separated by single dashes, at most 60 characters. |
 | `storage.postgres.vector_dimensions` | `[768]` | The embedding lengths to index in Postgres, each from 1 to 2000, without duplicates. |

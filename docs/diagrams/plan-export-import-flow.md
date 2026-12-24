@@ -7,7 +7,7 @@ sequenceDiagram
     actor P as Person
     participant C as CLI
     participant A as Application services
-    participant S as SQLite store
+    participant S as Store
     participant F as Plan files (.ralph/plan/ in the working tree)
     participant G as Git
     participant N as Notifiers (webhooks, cards, issue write-back, search index)

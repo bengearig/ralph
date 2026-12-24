@@ -9,13 +9,13 @@ flowchart TD
     end
 
     g6 --> eff["Effective configuration, strictly decoded and validated"]
-    secrets["Environment variables named by configuration: tokens, API keys<br/>and the Postgres connection URL (planned)"] --> comp
+    secrets["Environment variables named by configuration: tokens, API keys<br/>and the Postgres connection URL"] --> comp
     eff --> comp["Composition root builds the application from the adapters it names"]
 
     subgraph select["Each feature selects its adapter by name"]
         st{"Store: storage.driver"}
         st -- "sqlite (default)" --> s1["SQLite file at storage.path"]
-        st -. "postgres (planned)" .-> s2["PostgreSQL 16+ with pgvector 0.8+, several projects per database<br/>storage.postgres.url_env: variable holding the URL (default RALPH_POSTGRES_URL), which is never printed<br/>storage.postgres.project: slug of the checkout's project (no default)<br/>storage.postgres.vector_dimensions: embedding lengths to index (default 768)"]
+        st -- postgres --> s2["PostgreSQL 16+ with pgvector 0.8+, several projects per database<br/>storage.postgres.url_env: variable holding the URL (default RALPH_POSTGRES_URL), which is never printed<br/>storage.postgres.project: slug of the checkout's project (no default)<br/>storage.postgres.vector_dimensions: embedding lengths to index (default 768)"]
         em{"Embedder"}
         em -- ollama --> a3["Local embedding model"]
         em -. "planned" .-> a4["GCP embeddings"]
@@ -38,22 +38,28 @@ flowchart TD
     check -- yes --> run["The operation runs"]
     check -- no --> fail["Fail fast with a clear error and no silent fallback"]
 
-    s2 -.-> open{"Postgres (planned): a command opens the store.<br/>Is it usable?"}
+    s2 --> open{"Postgres: a command opens the store.<br/>Is it usable?"}
     open -- yes --> run
-    open -- "URL variable unset, server unreachable,<br/>or server or pgvector too old" --> fail
+    open -- "URL variable unset, server unreachable,<br/>server or pgvector too old,<br/>or database encoding not UTF8" --> fail
     open -- "schema behind" --> behind["Fail naming ralph db migrate"]
     open -- "schema ahead" --> ahead["Fail asking to upgrade ralph"]
-    open -- "checkout's project setting empty,<br/>or no such project (except ralph init,<br/>which creates a missing one)" --> noproject["Fail naming storage.postgres.project"]
+    open -- "a command that works in a project, with the<br/>project setting empty or naming no project<br/>(ralph init creates a missing one)" --> noproject["Fail naming storage.postgres.project"]
 ```
 
 ## Storage and plan settings
 
-- `storage.path`: the database file. Empty means `ralph.db` in the project's `.ralph` directory; a relative path is taken
-  from the project directory. `ralph serve` and `ralph server` have no default and take a relative path from the
-  working directory.
-- `storage.allow_unsafe_path`: opens a database on a network or virtual file system, where SQLite's locks are not
-  reliable. Off by default.
+- `storage.driver`: `sqlite`, the default, or `postgres`.
+- `storage.path`: the SQLite database file. Empty means `ralph.db` in the project's `.ralph` directory; a relative path
+  is taken from the project directory. `ralph serve` and `ralph server` have no default and take a relative path from
+  the working directory. `ralph db copy` reads this file whatever the driver.
+- `storage.allow_unsafe_path`: opens a SQLite database on a network or virtual file system, where SQLite's locks are
+  not reliable. Off by default.
+- `storage.postgres.url_env`: the name of the environment variable that holds the connection URL.
+- `storage.postgres.project`: the slug of the checkout's project. A server does not use it.
+- `storage.postgres.vector_dimensions`: the embedding lengths that `ralph db migrate` indexes.
 - `plan.dir`: the directory of the tracked plan files, relative to the project directory. `.ralph/plan` by default.
+
+The [guide to Postgres](../guide/operating/postgres.md) covers setting it up.
 
 ## Server settings
 

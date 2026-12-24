@@ -8,7 +8,7 @@ sequenceDiagram
     participant Y as ralph sync
     participant G as Git (remote and local repository)
     participant A as Application services
-    participant S as SQLite store
+    participant S as Store
     participant P as Processor
     participant H as Pull request host
     participant T as Issue tracker (GitHub Issues)

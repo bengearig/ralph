@@ -8,7 +8,7 @@ sequenceDiagram
     participant C as CLI
     participant A as Application services
     participant T as Issue tracker (GitHub Issues)
-    participant S as SQLite store
+    participant S as Store
     participant H as Agent harness
 
     P->>C: ralph receive --issue <ref>

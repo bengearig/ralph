@@ -45,7 +45,7 @@ flowchart TB
         direction TB
         subgraph storeport["Store"]
             sqlite["SQLite"]
-            postgres["Postgres with pgvector (planned)"]
+            postgres["Postgres with pgvector"]
         end
         subgraph embedport["Embedder"]
             ollama["Local model"]
@@ -148,13 +148,14 @@ The loop marks each agent session's environment with the store and the milestone
 limits what such a session may create in that store, so the MCP server and the CLI behave alike. See the
 [loop flow](diagrams/loop-flow.md#what-a-session-may-create) diagram.
 
-`ralph serve` serves the HTTP API, in `internal/api`, from a database of its own that holds any number of projects. The
-store is the same SQLite store that local use has, with the principals, API keys and grants in it too. Routes are under
-`/v1`: a project's plan is under `/v1/projects/{slug}/...`, and administration covers `/v1/principals`, `/v1/keys`,
-`/v1/grants` and the projects and their repository records. Every request but `GET /v1/health` and
-`GET /v1/openapi.yaml` carries an API key, which names a principal; a grant gives that principal read or write access to
-a project, and each event records who made the change. The [OpenAPI description](../internal/api/openapi.yaml) lists the
-routes, the [hosted request flow](diagrams/hosted-request-flow.md) shows how a request is checked, and the
+`ralph serve` serves the HTTP API, in `internal/api`, from a database that holds any number of projects. It uses the
+[store](#storage) that the server's settings select, the same as local use, with the principals, API keys and grants in
+it too. Routes are under `/v1`: a project's plan is under `/v1/projects/{slug}/...`, and administration covers
+`/v1/principals`, `/v1/keys`, `/v1/grants` and the projects and their repository records. Every request but
+`GET /v1/health` and `GET /v1/openapi.yaml` carries an API key, which names a principal; a grant gives that principal
+read or write access to a project, and each event records who made the change. The
+[OpenAPI description](../internal/api/openapi.yaml) lists the routes, the
+[hosted request flow](diagrams/hosted-request-flow.md) shows how a request is checked, and the
 [guide to running a server](guide/operating/hosted-server.md) covers operating it. The CLI cannot connect to a server
 yet, and the server does nothing that needs a checkout.
 
@@ -172,19 +173,42 @@ Administering a server's principals, API keys, grants and projects lives in `int
 over the database directly, and the API's administration routes run the same operations for the calling principal. Only
 the API applies the last-admin rule.
 
+## Storage
+
+The store port is in `internal/store`, with a SQLite adapter in `internal/store/sqlite` and a PostgreSQL adapter, using
+pgvector, in `internal/store/postgres`. `internal/storeopen` opens the one that `storage.driver` names, SQLite unless
+set otherwise, and there is no fallback from one to the other. Both pass the conformance suite in
+`internal/store/storetest`, the identity methods a server needs included.
+
+Keyword search and similarity search are part of the port, so the application never loads vectors to rank them itself.
+The adapters score alike, through `internal/store/similarity` and `internal/store/keyword`. SQLite scans the filtered
+chunks. Postgres reads the nearest through an HNSW index for each length in `storage.postgres.vector_dimensions`, which
+makes those results approximate, and scans the other lengths exactly.
+
+A Postgres database can hold several projects, and each checkout names its own with `storage.postgres.project`.
+`ralph db migrate` creates and upgrades its schema, which no other command changes, while a SQLite database is upgraded
+when it is opened. A new SQLite migration therefore needs a matching Postgres one, and a
+[parity test](testing.md#postgresql-tests) compares the two schemas. `ralph db copy` moves a SQLite database into an
+empty Postgres one.
+
+The [configuration guide](guide/configuration/project-and-storage.md#storage) lists the storage settings, and the
+[guide to Postgres](guide/operating/postgres.md) covers running on it. See the
+[configuration](diagrams/configuration.md), [search and indexing](diagrams/search-indexing.md) and
+[data model](diagrams/data-model.md) diagrams.
+
 ## Deployment profiles
 
 ```mermaid
 flowchart LR
     subgraph local["Local"]
         l1["CLI and stdio MCP"]
-        l2["SQLite in the repository"]
+        l2["SQLite in the repository,<br/>or Postgres"]
         l3["Local embeddings model"]
         l4["Loop in a local process"]
     end
     subgraph hosted["Hosted"]
         h1["API server<br/>(HTTP MCP planned)"]
-        h2["SQLite on the server's disk"]
+        h2["SQLite on the server's disk,<br/>or Postgres"]
         h3["Local embeddings model or none<br/>(GCP embeddings planned)"]
         h4["Loop in a hosted worker<br/>(future)"]
     end
@@ -192,14 +216,14 @@ flowchart LR
         m1["Any adapter from either side,<br/>chosen in configuration"]
     end
     local --- mixed --- hosted
-    pg[("Postgres with pgvector (planned)<br/>one database, several projects")]
-    l1 -. "direct (planned): one machine,<br/>or people who coordinate" .-> pg
-    h1 -. "server (planned)" .-> pg
+    pg[("Postgres with pgvector<br/>one database, several projects")]
+    l1 -- "direct: one machine,<br/>or people who coordinate" --> pg
+    h1 -- "server" --> pg
     migrate["ralph db migrate<br/>creates the extension and schema, applies migrations,<br/>builds vector indexes; never run on open"] -.-> pg
-    l2 -.-> copy["ralph db copy (planned)<br/>copies a whole SQLite database into a<br/>migrated Postgres database with no project"]
+    l2 -.-> copy["ralph db copy<br/>copies a whole SQLite database into a<br/>migrated Postgres database with no project"]
     h2 -.-> copy
     copy -.-> pg
 ```
 
 Every feature on either side is optional. Both sides run the same application services, with adapters chosen in
-configuration; a hosted deployment is `ralph serve` over its own database.
+configuration; a hosted deployment is `ralph serve` over the database its settings choose.

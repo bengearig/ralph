@@ -1,6 +1,6 @@
 # Search and indexing
 
-How a written resource is chunked and queued, how the processor embeds queued chunks, and how a search runs.
+How a written resource is chunked and queued, how the processor embeds queued chunks, and how a search runs. Both stores score similarity and keywords with the same code, so their results differ only where noted in the [guide to Postgres](../guide/operating/postgres.md#how-it-differs-from-sqlite).
 
 ```mermaid
 flowchart TD
@@ -28,20 +28,23 @@ flowchart TD
         q0 -- yes --> k1["Keyword search over the chunk text"]
         k1 --> k2{"Which store matches the words?"}
         k2 -- SQLite --> k3["FTS5"]
-        k2 -. "Postgres (planned)" .-> k4["Full-text index: runs of letters and digits, stemmed, no stop words dropped"]
-        k3 --> k5["Score with BM25 over the searching project's chunks (code shared by both stores once Postgres exists)"]
-        k4 -.-> k5
-        q0 -- no --> q2["Embed the query with the configured model, adding the query prefix"]
+        k2 -- Postgres --> k4["Full-text index: runs of letters and digits, stemmed, no stop words dropped"]
+        k3 --> k5["Score with BM25 over the searching project's chunks (code shared by both stores)"]
+        k4 --> k5
+        q0 -- no --> h1{"Is any chunk that passes the filters embedded with the configured model?"}
+        h1 -- "no, and some are waiting" --> h2["Fail, saying to run ralph index"]
+        h1 -- "no, and none are waiting" --> q8
+        h1 -- yes --> q2["Embed the query with the configured model, adding the query prefix"]
         q2 --> q3{"Embedder reachable?"}
         q3 -- no --> q4["Fail with a clear error"]
-        q3 -- yes --> q5["Similarity search over chunks embedded with the configured model, in this project, leaving out archived items"]
-        q5 --> q6{"Which store? (similarity search in the store port is planned; today the chunks are loaded and scored outside it)"}
+        q3 -- yes --> q5["Similarity search over chunks embedded with the configured model, in this project, leaving out archived items unless asked for them"]
+        q5 --> q6{"Which store? (the store port's similarity search, over vectors of the query's length)"}
         q6 -- SQLite --> v1["Scan and score each chunk"]
-        q6 -. "Postgres (planned)" .-> v2{"Vector length in storage.postgres.vector_dimensions?"}
-        v2 -- yes --> v3["pgvector HNSW cosine index with iterative scans: approximate"]
-        v2 -- no --> v4["Exact pgvector scan"]
-        v1 --> q7["Keep each resource's best chunk and annotate it with titles"]
-        v3 --> q7
+        q6 -- Postgres --> v2["Read the nearest chunks by cosine distance: through the HNSW index, with iterative scans, when the length is in storage.postgres.vector_dimensions (approximate), else by an exact scan"]
+        v2 --> v3{"Could a chunk beyond these change the result?"}
+        v3 -- yes --> v4["Scan and score every filtered chunk of that length"]
+        v3 -- no --> q7["Keep each resource's best chunk and annotate it with titles"]
+        v1 --> q7
         v4 --> q7
         k5 --> q7
         q7 --> q8["Return the hits and the number of items still queued"]
