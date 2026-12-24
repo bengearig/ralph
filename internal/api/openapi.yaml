@@ -48,7 +48,15 @@ info:
     **Concurrent edits.** A read of a single resource sends an `ETag`. An operation that accepts
     `If-Match` is refused with `version_mismatch` when the resource no longer has that tag; without the
     header the last write wins. An operation that does not accept `If-Match` answers `invalid` when
-    one is sent.
+    one is sent. This refusal is a 412.
+
+    **Client version.** Every response to an authenticated request has a `Ralph-Version` header that
+    names the server's build: its release tag, or for an unreleased build its version and, when known,
+    its commit, separated by a space. A client may send the same header for its own build. Any
+    operation that needs a key then refuses it with a 409 `version_mismatch`, whether or not the
+    operation lists a 409, unless both builds are the same release or are unreleased builds of the
+    same commit. A build that names neither a release nor a commit matches none. The message names the
+    server's version. A request without the header is accepted.
 
     **Errors.** Every error has the `Error` body, except the health check's 503. Every response has an
     `X-Request-Id` header. A path that is not a route is `not_found`, and a known path with another
@@ -3813,6 +3821,9 @@ components:
     RequestID:
       schema: {type: string}
       description: The ID the server gave the request, also in its log.
+    RalphVersion:
+      schema: {type: string}
+      description: The server's build, on a response to an authenticated request.
 
   responses:
     BadRequest:
@@ -3835,6 +3846,7 @@ components:
       description: "Codes: `forbidden`. The caller lacks the access the operation needs."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -3842,6 +3854,7 @@ components:
       description: "Codes: `not_found`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -3849,15 +3862,17 @@ components:
       description: "Codes: `method_not_allowed`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
         Allow:
           schema: {type: string}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Conflict:
-      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `claimed`, `conflict`."
+      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `claimed`, `conflict`, `version_mismatch`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -3865,6 +3880,7 @@ components:
       description: "Codes: `version_mismatch`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -3872,6 +3888,7 @@ components:
       description: "Codes: `too_large`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}

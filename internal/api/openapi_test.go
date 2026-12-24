@@ -29,6 +29,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/version"
 )
 
 func loadDescription(t *testing.T) *openapi3.T {
@@ -641,6 +642,7 @@ func TestEveryErrorCodeMatchesItsSchema(t *testing.T) {
 	want(codeClaimed, root, http.MethodPut, claim, `{"holder":"b","host":"desktop"}`)
 	c.ok(http.StatusOK, http.MethodDelete, claim+"?force=true", "")
 	want(codeVersionMismatch, root, http.MethodPatch, initiatives+"/"+in.ID, `{}`, ifMatchHeader, `"stale"`)
+	want(codeVersionMismatch, root, http.MethodPatch, initiatives+"/"+in.ID, `{}`, version.Header, "v0.0.0")
 	want(codeTooLarge, root, http.MethodPost, initiatives,
 		`{"title":"`+strings.Repeat("x", int(f.server.maxBodyBytes))+`"}`)
 	for code, err := range map[string]error{

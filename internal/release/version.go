@@ -4,12 +4,11 @@ package release
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
-)
 
-var tagPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?$`)
+	"github.com/bengearig/ralph/internal/version"
+)
 
 // Version is a parsed release tag.
 type Version struct {
@@ -20,7 +19,7 @@ type Version struct {
 
 // ParseVersion accepts vMAJOR.MINOR.PATCH with an optional -suffix.
 func ParseVersion(tag string) (Version, error) {
-	m := tagPattern.FindStringSubmatch(tag)
+	m := version.SplitTag(tag)
 	if m == nil {
 		return Version{}, fmt.Errorf("%q is not a release tag (want vMAJOR.MINOR.PATCH with an optional -suffix)", tag)
 	}

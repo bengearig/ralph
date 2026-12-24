@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"time"
 
 	"github.com/bengearig/ralph/internal/apikey"
+	product "github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/version"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -105,8 +108,12 @@ func (s *server) withRecovery(next http.Handler) http.Handler {
 				// Aborting keeps a partial response from looking complete.
 				panic(http.ErrAbortHandler)
 			}
+			stated := rec.Header().Get(version.Header)
 			clear(rec.Header())
 			rec.Header().Set(requestIDHeader, id)
+			if stated != "" {
+				rec.Header().Set(version.Header, stated)
+			}
 			writeError(rec, r, http.StatusInternalServerError, codeInternal, messageInternal)
 		}()
 		next.ServeHTTP(rec, r)
@@ -122,4 +129,32 @@ func (s *server) withBodyLimit(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withClientVersion names the server's version on authenticated requests and
+// refuses a client that names one that does not go with it. It must be wrapped by
+// withAuthentication.
+func (s *server) withClientVersion(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := principal(r.Context()); ok {
+			w.Header().Set(version.Header, s.version.HeaderValue())
+			sent := r.Header.Values(version.Header)
+			if len(sent) > 1 || len(sent) == 1 && !version.Compatible(version.ParseHeader(sent[0]), s.version) {
+				writeError(w, r, http.StatusConflict, codeVersionMismatch, versionMismatchMessage(s.version))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func versionMismatchMessage(build version.Info) string {
+	runs := fmt.Sprintf("version mismatch: the server runs %s %s", product.Binary, build.Version)
+	switch {
+	case build.Release():
+		return fmt.Sprintf("%s; run `%s update --version %s`", runs, product.Binary, build.Version)
+	case build.Commit != "":
+		return fmt.Sprintf("%s, built from commit %s; use a client built from that commit", runs, build.Commit)
+	}
+	return runs + ", a build with neither a release version nor a commit, which no client matches"
 }
