@@ -295,6 +295,9 @@ type Store interface {
 	// ListDependents returns the milestones that depend on the milestone, in
 	// ascending order.
 	ListDependents(ctx context.Context, milestoneID int64) ([]int64, error)
+	// ListDependencyRows returns every dependency in the database, of every
+	// project, ordered by milestone then dependency. The result is never nil.
+	ListDependencyRows(ctx context.Context) ([]MilestoneDependency, error)
 
 	// CreateTask stores a task under its milestone.
 	CreateTask(ctx context.Context, t *domain.Task) error
@@ -528,6 +531,10 @@ type Store interface {
 	// initiative, milestone or task of the project, ordered by kind, entity ID
 	// then provider. The result is never nil.
 	ListProjectCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error)
+	// ListAllCards returns every record in the database, those of deleted
+	// resources included, ordered by kind, entity ID then provider. The result
+	// is never nil.
+	ListAllCards(ctx context.Context) ([]taskmanager.Record, error)
 	// DeleteCard removes the record; it succeeds when there is none.
 	DeleteCard(ctx context.Context, kind domain.Kind, entityID int64, provider string) error
 	// ClaimCard atomically reserves the entity's card for creation. It inserts
@@ -580,6 +587,9 @@ type Store interface {
 	// ListOriginIDsByProject returns the origin IDs of the project's resources
 	// ordered by kind, entity ID and origin store ID. The result is never nil.
 	ListOriginIDsByProject(ctx context.Context, projectID int64) ([]OriginID, error)
+	// ListAllOriginIDs returns every origin ID in the database ordered by kind,
+	// entity ID and origin store ID. The result is never nil.
+	ListAllOriginIDs(ctx context.Context) ([]OriginID, error)
 	// SaveOriginIDs inserts the rows or overwrites the display number of those
 	// whose kind, entity and origin store exist, in one transaction. No rows is
 	// a no-op. It records no event.
@@ -628,6 +638,11 @@ type Store interface {
 	// SetMetaIfAbsent keeps the value only when the key has none and returns the
 	// value now kept. It is safe when several processes race on one database.
 	SetMetaIfAbsent(ctx context.Context, key, value string) (string, error)
+	// ListMeta returns every metadata key and value. The result is never nil.
+	ListMeta(ctx context.Context) (map[string]string, error)
+	// HighestIDs maps each table of CounterTables that has issued an ID to the
+	// highest, which a deletion does not lower.
+	HighestIDs(ctx context.Context) (map[string]int64, error)
 
 	// InTx runs fn atomically with a Store bound to the transaction: it commits
 	// when fn returns nil and rolls back when fn returns an error, returning that

@@ -72,6 +72,12 @@ var restoreCases = []struct {
 	{"refuses-a-taken-id", restoreRefusesATakenID},
 	{"keeps-other-projects-leftover-cards", restoreKeepsOtherProjectsLeftoverCards},
 	{"keeps-shared-meta", restoreKeepsSharedMeta},
+	{"database-round-trip", restoreDatabaseRoundTrip},
+	{"database-continues-ids", restoreDatabaseContinuesIDs},
+	{"database-leaves-tables-empty", restoreDatabaseLeavesTablesEmpty},
+	{"database-replaces-meta", restoreDatabaseReplacesMeta},
+	{"database-requires-empty-store", restoreDatabaseRequiresEmptyStore},
+	{"database-atomic", restoreDatabaseAtomic},
 }
 
 // RunRestore checks store.Restorer against new targets from f.

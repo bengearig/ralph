@@ -50,6 +50,31 @@ func wantClaim(t *testing.T, label string, got, want bool) {
 
 var cardCases = []Case{
 	{
+		Name:   "list-all-includes-records-of-no-resource",
+		Covers: []string{"ListAllCards", "SaveCard"},
+		Run: func(t *testing.T, st store.Store) {
+			got, err := st.ListAllCards(t.Context())
+			noErr(t, "ListAllCards", err)
+			if got == nil || len(got) != 0 {
+				t.Fatalf("records of a new store = %#v, want an empty slice", got)
+			}
+			p := newProject(t, st)
+			i := newInitiative(t, st, p.ID)
+			owned := cardValue(i.ID)
+			owned.Kind = domain.KindInitiative
+			gone, other := cardValue(missingID), cardValue(missingID)
+			other.Provider = "linear"
+			for _, r := range []taskmanager.Record{other, gone, owned} {
+				noErr(t, "SaveCard", st.SaveCard(t.Context(), r))
+			}
+			got, err = st.ListAllCards(t.Context())
+			noErr(t, "ListAllCards", err)
+			if want := []taskmanager.Record{owned, gone, other}; !slices.Equal(got, want) {
+				t.Fatalf("ListAllCards = %+v, want %+v", got, want)
+			}
+		},
+	},
+	{
 		Name:   "save-then-get-returns-every-field",
 		Covers: []string{"SaveCard", "GetCard"},
 		Run: func(t *testing.T, st store.Store) {

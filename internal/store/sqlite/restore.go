@@ -55,17 +55,10 @@ func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 		if err := tx.deleteLeftoverCards(ctx, p); err != nil {
 			return fmt.Errorf("restoring plan: deleting leftover card records: %w", err)
 		}
-		if err := tx.insertSnapshotRows(ctx, p); err != nil {
+		if err := tx.insertSnapshotRows(ctx, p.AsStored()); err != nil {
 			return err
 		}
-		for key, value := range p.Meta {
-			if _, err := tx.q.ExecContext(ctx,
-				`INSERT INTO store_meta (key, value) VALUES (?, ?)
-				 ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value); err != nil {
-				return mapError(err, fmt.Sprintf("restoring metadata %q", key), false)
-			}
-		}
-		if err := tx.restoreSequences(ctx, p.Sequences); err != nil {
+		if err := tx.restoreSequences(ctx, restoredTables, p.Sequences); err != nil {
 			return err
 		}
 		return tx.checkForeignKeys(ctx)
@@ -119,7 +112,7 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 			`INSERT INTO initiatives (id, stable_id, project_id, slug, title, brief, parent_card, sprint, implicit, branch, base_commit,
 				archived_at, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			i.ID, i.StableID, p.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit),
+			i.ID, i.StableID, i.ProjectID, i.Slug, i.Title, i.Brief, i.ParentCard, i.Sprint, implicitColumn(i.Implicit),
 			i.Git.Branch, i.Git.BaseCommit, nullableTime(i.ArchivedAt),
 			formatTime(i.CreatedAt), formatTime(i.UpdatedAt)); err != nil {
 			return err
@@ -166,7 +159,7 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 			`INSERT INTO documents (id, stable_id, project_id, initiative_id, origin_initiative_id, kind, slug, title, body,
 				archived_at, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			d.ID, d.StableID, p.ProjectID, nullableID(d.InitiativeID), nullableID(d.OriginInitiativeID), string(d.Kind),
+			d.ID, d.StableID, d.ProjectID, nullableID(d.InitiativeID), nullableID(d.OriginInitiativeID), string(d.Kind),
 			d.Slug, d.Title, d.Body, nullableTime(d.ArchivedAt), formatTime(d.CreatedAt), formatTime(d.UpdatedAt)); err != nil {
 			return err
 		}
@@ -176,7 +169,7 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 			`INSERT INTO imports (id, project_id, path, status, content, content_hash, size, last_done_hash, note,
 				queued_at, processed_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			im.ID, p.ProjectID, im.Path, string(im.Status), im.Content, im.ContentHash, im.Size, im.LastDoneHash, im.Note,
+			im.ID, im.ProjectID, im.Path, string(im.Status), im.Content, im.ContentHash, im.Size, im.LastDoneHash, im.Note,
 			formatTime(im.QueuedAt), formatOptionalTime(im.ProcessedAt)); err != nil {
 			return err
 		}
@@ -201,20 +194,28 @@ func (s *Store) insertSnapshotRows(ctx context.Context, p store.PlanSnapshot) er
 	}
 	for _, c := range p.Cards {
 		if err := insert(fmt.Sprintf("%s card of %s %d", c.Provider, c.Kind, c.EntityID),
-			`INSERT INTO cards (kind, entity_id, provider, card_key, url, parent_key) VALUES (?, ?, ?, ?, ?, ?)`,
-			string(c.Kind), c.EntityID, c.Provider, c.Key, c.URL, c.ParentKey); err != nil {
+			`INSERT INTO cards (`+cardColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			string(c.Kind), c.EntityID, c.Provider, c.Key, c.URL, c.ParentKey, c.ContentHash, c.LastError,
+			formatOptionalTime(c.AttemptedAt), formatOptionalTime(c.SyncedAt)); err != nil {
+			return err
+		}
+	}
+	for key, value := range p.Meta {
+		if err := insert(fmt.Sprintf("metadata %q", key),
+			`INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+			key, value); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// restoreSequences raises each restored table's counter to the snapshot's value
+// restoreSequences raises each table's counter to the snapshot's value
 // or the table's largest ID, and never lowers it: a lower one would reissue IDs.
-func (s *Store) restoreSequences(ctx context.Context, sequences map[string]int64) error {
-	for _, table := range restoredTables {
+func (s *Store) restoreSequences(ctx context.Context, tables []string, sequences map[string]int64) error {
+	for _, table := range tables {
 		var largest int64
-		// The table name comes from restoredTables, never from the snapshot.
+		// The table names are constants, never from the snapshot.
 		if err := s.q.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM `+table).Scan(&largest); err != nil {
 			return fmt.Errorf("restoring %s counter: %w", table, err)
 		}

@@ -507,6 +507,10 @@ func (s retitlingStore) ListOrphanCards(ctx context.Context, projectID int64) ([
 	return s.Store.(store.Restorer).ListOrphanCards(ctx, projectID)
 }
 
+func (s retitlingStore) RestoreDatabase(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).RestoreDatabase(ctx, d)
+}
+
 func (s retitlingStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	if err := s.Store.(store.Restorer).RestorePlan(ctx, p); err != nil {
 		return err

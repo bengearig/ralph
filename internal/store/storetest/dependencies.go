@@ -1,7 +1,9 @@
 package storetest
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
@@ -38,6 +40,34 @@ func threeMilestones(t *testing.T, st store.Store) (project domain.Project, ms [
 }
 
 var dependencyCases = []Case{
+	{
+		Name:   "rows-carry-every-projects-edges-with-their-times",
+		Covers: []string{"ListDependencyRows", "SetMilestoneDependencies"},
+		Run: func(t *testing.T, st store.Store) {
+			rows, err := st.ListDependencyRows(t.Context())
+			noErr(t, "ListDependencyRows", err)
+			if rows == nil || len(rows) != 0 {
+				t.Fatalf("rows of a new store = %#v, want an empty slice", rows)
+			}
+			_, first := threeMilestones(t, st)
+			_, second := threeMilestones(t, st)
+			start := time.Now()
+			setDependencies(t, st, second[1].ID, second[0].ID)
+			setDependencies(t, st, first[2].ID, first[1].ID, first[0].ID)
+
+			rows, err = st.ListDependencyRows(t.Context())
+			noErr(t, "ListDependencyRows", err)
+			var got [][2]int64
+			for _, r := range rows {
+				got = append(got, [2]int64{r.MilestoneID, r.DependsOnID})
+				notBefore(t, "CreatedAt", r.CreatedAt, start)
+			}
+			want := [][2]int64{{first[2].ID, first[0].ID}, {first[2].ID, first[1].ID}, {second[1].ID, second[0].ID}}
+			if !slices.Equal(got, want) {
+				t.Fatalf("rows = %v, want %v", got, want)
+			}
+		},
+	},
 	{
 		Name:   "set-lists-dependencies-ascending",
 		Covers: []string{"SetMilestoneDependencies", "ListMilestoneDependencies"},

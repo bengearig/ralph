@@ -633,6 +633,29 @@ func lockCases(f lockFixture) map[string]lockCase {
 			_, err := s.ListOrphanCards(ctx, p)
 			return err
 		}),
+		"RestoreDatabase": locked(func(ctx context.Context, s *Store) error {
+			return s.RestoreDatabase(ctx, store.DatabaseSnapshot{})
+		}),
+		"ListDependencyRows": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListDependencyRows(ctx)
+			return err
+		}),
+		"ListAllCards": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListAllCards(ctx)
+			return err
+		}),
+		"ListAllOriginIDs": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListAllOriginIDs(ctx)
+			return err
+		}),
+		"ListMeta": read(func(ctx context.Context, s *Store) error {
+			_, err := s.ListMeta(ctx)
+			return err
+		}),
+		"HighestIDs": read(func(ctx context.Context, s *Store) error {
+			_, err := s.HighestIDs(ctx)
+			return err
+		}),
 	}
 }
 

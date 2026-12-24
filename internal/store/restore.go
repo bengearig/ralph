@@ -49,8 +49,9 @@ type ImportLinkRow struct {
 }
 
 // Restorer is implemented by a store that can load a snapshot into an empty
-// project. RestorePlan keeps the snapshot's IDs and times, emits no events and
-// creates no chunks. It is optional: the Store interface does not include it.
+// project, or a whole database into an empty store. RestorePlan keeps the
+// snapshot's IDs and times, emits no events and creates no chunks. It is
+// optional: the Store interface does not include it.
 //
 // ListOrphanCards returns the card records whose initiative, milestone or task
 // is in no project, ordered by kind, entity ID and provider, leaving out those
@@ -58,9 +59,41 @@ type ImportLinkRow struct {
 // them, so that none attaches to a resource that reuses the number. It also
 // deletes, without their being listed, any others in no project whose number the
 // snapshot restores.
+//
+// RestoreDatabase loads a whole database, as ReadDatabase reads it, in one
+// transaction and on the same terms, but keeping each row's project and the
+// cards' delivery state. It replaces the metadata and raises the counters of
+// CounterTables, never lowering one, so one can end above the snapshot's. It
+// returns CopyTargetError when the store holds any row of CopiedTables other
+// than metadata.
 type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
 	ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error)
+	RestoreDatabase(ctx context.Context, d DatabaseSnapshot) error
+}
+
+// AsStored returns the plan's rows as RestorePlan stores them: in the plan's
+// project, and with cards that have no delivery state.
+func (p PlanSnapshot) AsStored() PlanSnapshot {
+	p.Initiatives = slices.Clone(p.Initiatives)
+	for i := range p.Initiatives {
+		p.Initiatives[i].ProjectID = p.ProjectID
+	}
+	p.Documents = slices.Clone(p.Documents)
+	for i := range p.Documents {
+		p.Documents[i].ProjectID = p.ProjectID
+	}
+	p.Imports = slices.Clone(p.Imports)
+	for i := range p.Imports {
+		p.Imports[i].ProjectID = p.ProjectID
+	}
+	p.Cards = slices.Clone(p.Cards)
+	for i, c := range p.Cards {
+		p.Cards[i] = taskmanager.Record{
+			Kind: c.Kind, EntityID: c.EntityID, Provider: c.Provider, Key: c.Key, URL: c.URL, ParentKey: c.ParentKey,
+		}
+	}
+	return p
 }
 
 // CheckRestoreTarget fails the way RestorePlan does when the project already

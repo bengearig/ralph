@@ -60,6 +60,7 @@ func TestStoreMethodSet(t *testing.T) {
 		"CreateCardJob", "GetCardJob", "ListCardJobs", "ClaimCardJob", "RenewCardJob", "ReleaseCardJob", "FinishCardJob",
 		"ReplaceMilestoneMerged", "SetCreatedAt", "SetInitiativeImplicit", "SetInitiativeSourceCreatedAt",
 		"SetMilestoneInitiative", "SetTaskMilestone", "UpdateTaskNote",
+		"HighestIDs", "ListAllCards", "ListAllOriginIDs", "ListDependencyRows", "ListMeta",
 		"ListSyncBase", "SaveSyncBase", "DeleteSyncBase", "ListOriginIDs", "ListOriginIDsByProject", "SaveOriginIDs", "DeleteOriginIDs", "GetInitiativeSource", "CreateInitiativeSource", "UpdateInitiativeSource", "ListInitiativeSources", "ListInitiativeSourcesByIssue",
 	}
 	sort.Strings(want)
@@ -112,6 +113,8 @@ func TestRestorerIsSeparateFromStore(t *testing.T) {
 type restorerStub struct{}
 
 func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return nil }
+
+func (restorerStub) RestoreDatabase(context.Context, DatabaseSnapshot) error { return nil }
 
 func (restorerStub) ListOrphanCards(context.Context, int64) ([]taskmanager.Record, error) {
 	return nil, nil

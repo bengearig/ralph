@@ -86,6 +86,20 @@ func deleteCase(name, method string, del func(store.Store, *testing.T, originTre
 
 var originIDCases = []Case{
 	{
+		Name:   "list-all-includes-every-project",
+		Covers: []string{"ListAllOriginIDs", "SaveOriginIDs"},
+		Run: func(t *testing.T, st store.Store) {
+			got, err := st.ListAllOriginIDs(t.Context())
+			wantOriginIDs(t, "ListAllOriginIDs of a new store", got, err)
+			first := originID(domain.KindTask, 1, "aaa", 5)
+			second := originID(domain.KindTask, 1, "bbb", 6)
+			third := originID(domain.KindDocument, missingID, "aaa", 7)
+			noErr(t, "SaveOriginIDs", st.SaveOriginIDs(t.Context(), []store.OriginID{second, first, third}))
+			got, err = st.ListAllOriginIDs(t.Context())
+			wantOriginIDs(t, "ListAllOriginIDs", got, err, third, first, second)
+		},
+	},
+	{
 		Name:   "list-of-a-resource-is-ordered-by-origin-store",
 		Covers: []string{"SaveOriginIDs", "ListOriginIDs"},
 		Run: func(t *testing.T, st store.Store) {

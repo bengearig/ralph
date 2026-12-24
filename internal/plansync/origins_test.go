@@ -221,6 +221,10 @@ func (s failingOrigins) ListOrphanCards(ctx context.Context, projectID int64) ([
 	return s.Store.(store.Restorer).ListOrphanCards(ctx, projectID)
 }
 
+func (s failingOrigins) RestoreDatabase(ctx context.Context, d store.DatabaseSnapshot) error {
+	return s.Store.(store.Restorer).RestoreDatabase(ctx, d)
+}
+
 func (s failingOrigins) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 	return s.Store.(store.Restorer).RestorePlan(ctx, p)
 }
