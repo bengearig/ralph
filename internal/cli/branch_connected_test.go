@@ -378,8 +378,8 @@ func TestLocalModeFetchesNoMilestoneBranch(t *testing.T) {
 	if out, err := e.loop("--milestone", "M-1"); err != nil {
 		t.Fatalf("loop: %v\n%s", err, out)
 	}
-	// Pushed by path, so that no remote-tracking ref appears unless one is fetched.
-	e.git("push", "-q", e.remote, branch)
+	// Fetched by the remote, as some git versions add a remote-tracking ref on a push to origin's path.
+	gitIn(t, e.remote, "fetch", "-q", e.rt.WorkDir, branch+":"+branch)
 	e.addTask("M-1", "more")
 	if out, err := e.loop("--milestone", "M-1"); err != nil {
 		t.Fatalf("second loop: %v\n%s", err, out)
