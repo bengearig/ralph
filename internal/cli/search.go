@@ -58,7 +58,7 @@ func (b *builder) searchCommand() *cobra.Command {
 					if connected(a.cfg) {
 						return err
 					}
-					return withSearchHint(err)
+					return withSearchHint(err, a.cfg.Embeddings.Provider)
 				}
 				return a.writeSearch(view)
 			})
@@ -73,11 +73,20 @@ func (b *builder) searchCommand() *cobra.Command {
 }
 
 // withSearchHint adds the way out of an embedding failure to err.
-func withSearchHint(err error) error {
-	if errors.Is(err, embed.ErrUnavailable) {
-		return fmt.Errorf("%w; start Ollama, or set %s to none for keyword-only search", err, embeddingsProviderSetting)
+func withSearchHint(err error, provider string) error {
+	if !errors.Is(err, embed.ErrUnavailable) {
+		return err
 	}
-	return err
+	var fix string
+	switch provider {
+	case "ollama":
+		fix = "start Ollama"
+	case "vertex":
+		fix = "check the Google credentials and the embeddings.vertex settings"
+	default:
+		return err
+	}
+	return fmt.Errorf("%w; %s, or set %s to none for keyword-only search", err, fix, embeddingsProviderSetting)
 }
 
 func (a *app) writeSearch(v service.SearchView) error {
@@ -151,9 +160,9 @@ func (b *builder) indexCommand() *cobra.Command {
 				}()
 				if err != nil {
 					if werr := a.writeIndexReport(report); werr != nil {
-						return errors.Join(withSearchHint(err), werr)
+						return errors.Join(withSearchHint(err, a.cfg.Embeddings.Provider), werr)
 					}
-					return withSearchHint(err)
+					return withSearchHint(err, a.cfg.Embeddings.Provider)
 				}
 				return a.writeIndexReport(report)
 			})

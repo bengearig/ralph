@@ -297,7 +297,7 @@ func TestSearchTool(t *testing.T) {
 
 func TestSearchToolFailures(t *testing.T) {
 	t.Parallel()
-	guidance := "tell the user; they can start the embedding provider or run the " + names.Binary + " index command"
+	guidance := "tell the user; they can check the embedding provider or run the " + names.Binary + " index command"
 
 	t.Run("unavailable", func(t *testing.T) {
 		t.Parallel()
