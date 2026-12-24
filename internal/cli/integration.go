@@ -27,7 +27,7 @@ func skipsFreshness(cmd *cobra.Command) bool {
 			continue
 		}
 		switch c.Name() {
-		case "init", "version", "config", "help", "mcp", "serve", "server", "update", "completion",
+		case "init", "version", "config", "help", "mcp", "serve", "server", "db", "update", "completion",
 			cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 			return true
 		}

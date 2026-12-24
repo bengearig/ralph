@@ -31,6 +31,8 @@ const (
 
 const migrateCommand = names.Binary + " db migrate"
 
+var errVectorMissing = errors.New("the vector extension is not installed; ask the database administrator to run CREATE EXTENSION vector in this database")
+
 // Migrate applies the pending migrations, creating the schema and the vector
 // extension when missing, and returns the names of those it applied. It may run
 // concurrently. A lock held too long gives store.ErrBusy; running it again is
@@ -49,19 +51,35 @@ func migrateWith(ctx context.Context, url string, migrations fs.FS, opts ...Opti
 		return nil, err
 	}
 	defer s.pool.Close()
-	if err := s.checkServer(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.checkVectorAvailable(ctx); err != nil {
-		return nil, err
-	}
-	have, err := s.schemaVersion(ctx)
+	have, err := s.checkMigratable(ctx, len(ms))
 	if err != nil {
 		return nil, err
 	}
-	if have > len(ms) {
-		return nil, newerSchemaError(have, len(ms))
+	return s.applyPending(ctx, ms, have)
+}
+
+// checkMigratable refuses a server ralph cannot use and a schema newer than
+// known, and returns the schema's version. It writes nothing.
+func (s *Store) checkMigratable(ctx context.Context, known int) (int, error) {
+	if err := s.checkServer(ctx); err != nil {
+		return 0, err
 	}
+	if err := s.checkVectorAvailable(ctx); err != nil {
+		return 0, err
+	}
+	have, err := s.schemaVersion(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if have > known {
+		return 0, newerSchemaError(have, known)
+	}
+	return have, nil
+}
+
+// applyPending applies the migrations after version have and returns the names
+// of those this call ran.
+func (s *Store) applyPending(ctx context.Context, ms []sqlmigrate.Migration, have int) ([]string, error) {
 	var applied []string
 	for _, m := range ms[have:] {
 		ran, err := s.apply(ctx, m, len(ms))
@@ -75,13 +93,22 @@ func migrateWith(ctx context.Context, url string, migrations fs.FS, opts ...Opti
 	return applied, nil
 }
 
+// lockForSchemaChange keeps out other migrations and writers until the
+// transaction ends.
+func (s *Store) lockForSchemaChange(ctx context.Context) error {
+	for _, key := range []string{migrateLockKey, writeLockKey(s.schema)} {
+		if err := s.lock(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // apply runs one migration unless another process has recorded it.
 func (s *Store) apply(ctx context.Context, m sqlmigrate.Migration, known int) (ran bool, err error) {
 	err = s.transaction(ctx, func(tx *Store) error {
-		for _, key := range []string{migrateLockKey, writeLockKey(s.schema)} {
-			if err := tx.lock(ctx, key); err != nil {
-				return err
-			}
+		if err := tx.lockForSchemaChange(ctx); err != nil {
+			return err
 		}
 		if err := tx.createVersionTable(ctx); err != nil {
 			return err
@@ -190,7 +217,7 @@ func (s *Store) checkSchema(ctx context.Context, migrations fs.FS) error {
 		return fmt.Errorf("database schema version %d is behind this build (%d); run '%s'", have, len(ms), migrateCommand)
 	case installed == "":
 		// Migrating would not restore it: its migration is already recorded.
-		return errors.New("the vector extension is not installed; ask the database administrator to run CREATE EXTENSION vector in this database")
+		return errVectorMissing
 	}
 	return nil
 }

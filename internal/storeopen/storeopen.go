@@ -48,7 +48,7 @@ func Check(o Options) error {
 	case config.StorageDriverSQLite:
 		return fscheck.CheckWith(config.StoragePath(o.BaseDir, o.Config), o.Config.Storage.AllowUnsafePath, o.DetectFileSystem)
 	case config.StorageDriverPostgres:
-		if _, err := postgresURL(o); err != nil {
+		if _, err := PostgresURL(o); err != nil {
 			return err
 		}
 		return ErrPostgresUnavailable
@@ -67,7 +67,9 @@ func Location(o Options) string {
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func postgresURL(o Options) (string, error) {
+// PostgresURL reads the connection URL from the variable that
+// storage.postgres.url_env names.
+func PostgresURL(o Options) (string, error) {
 	name := o.Config.Storage.Postgres.URLEnv
 	// The value is not echoed: it may be the URL itself, password and all.
 	if !envName.MatchString(name) {

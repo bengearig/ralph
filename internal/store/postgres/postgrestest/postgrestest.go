@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"os"
 	"sync"
 	"testing"
@@ -72,6 +73,23 @@ func Schema(t testing.TB) (url, schema string) {
 	return url, schema
 }
 
+// Database returns the URL of a new database of the test's own, without the
+// vector extension, which is dropped when the test ends. It skips the test when
+// no server is set.
+func Database(t testing.TB) string {
+	t.Helper()
+	server := URL(t)
+	u, err := url.Parse(server)
+	if err != nil || u.Scheme == "" {
+		t.Fatalf("%s must be a postgres:// URL", URLVar)
+	}
+	name := Name("ralph_test_db_")
+	Exec(t, server, `CREATE DATABASE `+name)
+	t.Cleanup(func() { Exec(t, server, `DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`) })
+	u.Path = "/" + name
+	return u.String()
+}
+
 // Name returns prefix followed by random hex digits.
 func Name(prefix string) string {
 	b := make([]byte, 8)
@@ -82,6 +100,31 @@ func Name(prefix string) string {
 // Exec runs one statement on the server at url on its own connection, also
 // during a test's cleanup.
 func Exec(t testing.TB, url, sql string) {
+	t.Helper()
+	onConnection(t, url, func(ctx context.Context, conn *pgx.Conn) {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Errorf("running %q%s", sql, serverMessage(err))
+		}
+	})
+}
+
+// Strings returns the values of a query of one text column, as Exec runs.
+func Strings(t testing.TB, url, sql string) []string {
+	t.Helper()
+	var values []string
+	onConnection(t, url, func(ctx context.Context, conn *pgx.Conn) {
+		rows, err := conn.Query(ctx, sql)
+		if err == nil {
+			values, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		}
+		if err != nil {
+			t.Errorf("querying %q%s", sql, serverMessage(err))
+		}
+	})
+	return values
+}
+
+func onConnection(t testing.TB, url string, fn func(context.Context, *pgx.Conn)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), dropTimeout)
 	defer cancel()
@@ -96,9 +139,7 @@ func Exec(t testing.TB, url, sql string) {
 		return
 	}
 	defer func() { _ = conn.Close(ctx) }()
-	if _, err := conn.Exec(ctx, sql); err != nil {
-		t.Errorf("running %q%s", sql, serverMessage(err))
-	}
+	fn(ctx, conn)
 }
 
 // serverMessage leaves out the driver's text, which names the address.

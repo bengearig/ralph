@@ -3,7 +3,6 @@ package postgres
 import (
 	"fmt"
 	"io/fs"
-	"net/url"
 	"testing"
 	"testing/fstest"
 
@@ -72,21 +71,6 @@ func migratedStore(t *testing.T, more ...Option) (s *Store, url, schema string) 
 	url, schema = postgrestest.Schema(t)
 	migrate(t, url, schema)
 	return openStore(t, url, schema, more...), url, schema
-}
-
-// freshDatabase is a new database on the server, without the vector extension.
-func freshDatabase(t *testing.T) string {
-	t.Helper()
-	server := postgrestest.URL(t)
-	u, err := url.Parse(server)
-	if err != nil || u.Scheme == "" {
-		t.Fatalf("%s must be a postgres:// URL", postgrestest.URLVar)
-	}
-	name := postgrestest.Name("ralph_test_db_")
-	postgrestest.Exec(t, server, `CREATE DATABASE `+name)
-	t.Cleanup(func() { postgrestest.Exec(t, server, `DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`) })
-	u.Path = "/" + name
-	return u.String()
 }
 
 func count(t *testing.T, s *Store, query string, args ...any) int {

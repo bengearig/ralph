@@ -140,7 +140,7 @@ func TestConcurrentMigrations(t *testing.T) {
 
 func TestConcurrentMigrationsInstallTheExtension(t *testing.T) {
 	t.Parallel()
-	url := freshDatabase(t)
+	url := postgrestest.Database(t)
 	_, err := Open(t.Context(), url, testOptions("ralph")...)
 	if err == nil || !strings.Contains(err.Error(), "run 'ralph db migrate'") {
 		t.Fatalf("Open before the extension is installed: %v", err)
@@ -158,6 +158,12 @@ func TestConcurrentMigrationsInstallTheExtension(t *testing.T) {
 	_, err = Open(t.Context(), url, testOptions("ralph")...)
 	if err == nil || !strings.Contains(err.Error(), "CREATE EXTENSION vector") {
 		t.Errorf("Open without the extension: %v", err)
+	}
+	for _, dryRun := range []bool{true, false} {
+		_, err = Upgrade(t.Context(), url, []int{3}, dryRun, migrateOptions("ralph")...)
+		if !errors.Is(err, errVectorMissing) {
+			t.Errorf("Upgrade without the extension, dry run %v: %v", dryRun, err)
+		}
 	}
 }
 

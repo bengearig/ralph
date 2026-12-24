@@ -195,7 +195,7 @@ flowchart LR
     pg[("Postgres with pgvector (planned)<br/>one database, several projects")]
     l1 -. "direct (planned): one machine,<br/>or people who coordinate" .-> pg
     h1 -. "server (planned)" .-> pg
-    migrate["ralph db migrate (planned)<br/>creates the extension and schema, applies migrations,<br/>builds vector indexes; never run on open"] -.-> pg
+    migrate["ralph db migrate<br/>creates the extension and schema, applies migrations,<br/>builds vector indexes; never run on open"] -.-> pg
     l2 -.-> copy["ralph db copy (planned)<br/>copies a whole SQLite database into a<br/>migrated Postgres database with no project"]
     h2 -.-> copy
     copy -.-> pg
