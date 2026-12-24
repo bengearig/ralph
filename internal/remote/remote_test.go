@@ -103,6 +103,7 @@ func TestNewRefusesUnusableOptions(t *testing.T) {
 		"no URL":                 func(o *Options) { o.URL = "" },
 		"relative URL":           func(o *Options) { o.URL = "ralph.example/api" },
 		"other scheme":           func(o *Options) { o.URL = "ftp://ralph.example" },
+		"plain http":             func(o *Options) { o.URL = "http://ralph.example" },
 		"credentials":            func(o *Options) { o.URL = "https://user:hunter2@ralph.example" },
 		"query":                  func(o *Options) { o.URL = "https://ralph.example?token=hunter2" },
 		"fragment":               func(o *Options) { o.URL = "https://ralph.example#hunter2" },

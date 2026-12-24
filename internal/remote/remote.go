@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/bengearig/ralph/internal/application"
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/version"
@@ -32,8 +33,8 @@ var (
 
 // Options configures a Client.
 type Options struct {
-	// URL is the server's address: http or https, with no credentials, query or
-	// fragment. A path is kept as the prefix of every route.
+	// URL is the server's address, as config.CheckRemoteURL accepts it. A path
+	// is kept as the prefix of every route.
 	URL string
 	// Project is the slug of the project on the server.
 	Project string
@@ -75,13 +76,9 @@ type Client struct {
 // domain.ErrInvalid for options it cannot make requests with; no error repeats
 // the key or the URL.
 func New(o Options) (*Client, error) {
-	u, err := url.Parse(o.URL)
-	// The parser's error is dropped, as it quotes the URL.
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("%w: the server URL must be an absolute http or https URL", domain.ErrInvalid)
-	}
-	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, fmt.Errorf("%w: the server URL must not carry credentials, a query or a fragment", domain.ErrInvalid)
+	base, err := baseURL(o.URL)
+	if err != nil {
+		return nil, err
 	}
 	if !isSegment(o.Project) {
 		return nil, fmt.Errorf("%w: a project slug is needed", domain.ErrInvalid)
@@ -94,7 +91,7 @@ func New(o Options) (*Client, error) {
 		return nil, fmt.Errorf("%w: the timeout and the poll interval must not be negative", domain.ErrInvalid)
 	}
 	c := &Client{
-		base:      strings.TrimRight(u.String(), "/"),
+		base:      base,
 		project:   o.Project,
 		authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+key) },
 		redact:    func(s string) string { return strings.ReplaceAll(s, key, "[redacted]") },
@@ -120,6 +117,19 @@ func New(o Options) (*Client, error) {
 	hc.Jar = nil
 	c.http = &hc
 	return c, nil
+}
+
+// baseURL is the address requests are made under and approvals are kept for.
+func baseURL(raw string) (string, error) {
+	if err := config.CheckRemoteURL(raw); err != nil {
+		return "", fmt.Errorf("%w: the server URL %w", domain.ErrInvalid, err)
+	}
+	u, err := url.Parse(raw)
+	// The parser's error is dropped, as it quotes the URL.
+	if err != nil {
+		return "", fmt.Errorf("%w: the server URL cannot be parsed", domain.ErrInvalid)
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 // WithImplicit returns a client that, as Service.WithImplicit, sees the hidden

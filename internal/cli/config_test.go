@@ -279,3 +279,40 @@ func TestConfigHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigShowsRemoteSettingsWithoutTheKey(t *testing.T) {
+	t.Parallel()
+	const key = "ralph_abcdefgh_secretsecretsecretsecretsecret"
+	e := newConfigEnv(t, "RALPH_API_KEY="+key)
+	e.writeProject(t, "remote:\n  url: https://ralph.example\n  project: alpha\n")
+
+	for _, args := range [][]string{{"config", "show"}, {"config", "show", "--json"}, {"config", "validate"}} {
+		if err := e.run(args...); err != nil {
+			t.Fatal(err)
+		}
+		if out := e.out.String() + e.errOut.String(); strings.Contains(out, key) {
+			t.Errorf("%v shows the key:\n%s", args, out)
+		}
+	}
+	if err := e.run("config", "show", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var shown config.Config
+	if err := json.Unmarshal(e.out.Bytes(), &shown); err != nil {
+		t.Fatal(err)
+	}
+	if r := shown.Remote; r.URL != "https://ralph.example" || r.Project != "alpha" || r.KeyEnv != "RALPH_API_KEY" || !r.PushAfterTask {
+		t.Errorf("remote = %+v", r)
+	}
+
+	e.writeProject(t, "remote:\n  url: https://user:hunter2@ralph.example\n  project: alpha\n")
+	for _, args := range [][]string{{"config", "show"}, {"config", "validate"}} {
+		err := e.run(args...)
+		if err == nil || !strings.Contains(err.Error(), "remote.url") {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+		if out := err.Error() + e.out.String() + e.errOut.String(); strings.Contains(out, "hunter2") {
+			t.Errorf("%v repeats the URL's secret:\n%s", args, out)
+		}
+	}
+}

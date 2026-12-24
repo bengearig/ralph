@@ -35,6 +35,10 @@ const (
 	fileName            = "config.yaml"
 )
 
+// notGlobal are the settings the global file may not hold, as they would apply
+// to every project on the machine.
+var notGlobal = []string{"remote.url"}
+
 // FlagKeys maps flag names to the setting keys they override.
 var FlagKeys = map[string]string{
 	"log-level": "log.level",
@@ -107,16 +111,17 @@ func Load(src Sources) (*Loaded, error) {
 	files := []struct {
 		name, path string
 		required   bool
+		refused    []string
 	}{
-		{"global", src.GlobalFile, false},
-		{"project", src.ProjectFile, false},
-		{"extra", src.ExtraFile, true},
+		{"global", src.GlobalFile, false, notGlobal},
+		{"project", src.ProjectFile, false, nil},
+		{"extra", src.ExtraFile, true, nil},
 	}
 	for _, f := range files {
 		if f.path == "" {
 			continue
 		}
-		present, err := loadFile(k, f.path, f.required, known)
+		present, err := loadFile(k, f.path, f.required, known, f.refused)
 		if err != nil {
 			return nil, fmt.Errorf("%s config: %w", f.name, err)
 		}
@@ -176,7 +181,7 @@ func Load(src Sources) (*Loaded, error) {
 	return l, nil
 }
 
-func loadFile(k *koanf.Koanf, path string, required bool, known map[string]bool) (bool, error) {
+func loadFile(k *koanf.Koanf, path string, required bool, known map[string]bool, refused []string) (bool, error) {
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && !required:
@@ -192,13 +197,18 @@ func loadFile(k *koanf.Koanf, path string, required bool, known map[string]bool)
 	}
 	keys := one.Keys()
 	slices.Sort(keys)
-	var unknown []error
+	var bad []error
 	for _, key := range keys {
 		if !known[key] && !strings.HasPrefix(key, statusMapKey+delim) {
-			unknown = append(unknown, fmt.Errorf("%s: unknown setting %q", path, key))
+			bad = append(bad, fmt.Errorf("%s: unknown setting %q", path, key))
 		}
 	}
-	if err := errors.Join(unknown...); err != nil {
+	for _, key := range refused {
+		if one.Exists(key) {
+			bad = append(bad, fmt.Errorf("%s: %s cannot be set in this file; set it in the project's config", path, key))
+		}
+	}
+	if err := errors.Join(bad...); err != nil {
 		return false, err
 	}
 	if err := k.Merge(one); err != nil {

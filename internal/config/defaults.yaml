@@ -285,3 +285,20 @@ ui:
   # auto | never. auto shows progress of long commands on standard error (live
   # on a terminal, plain lines otherwise); never turns it off.
   progress: auto
+# The hosted ralph this clone is connected to; it is connected when url is set.
+remote:
+  # The server's address: https, or http to a loopback address only, with no
+  # credentials, query or fragment. Not allowed in the global config file.
+  url: ""
+  # Slug of the project on the server; required when url is set.
+  project: ""
+  # Name of the environment variable holding the API key; the key itself never
+  # goes in settings. It is read only after this machine has approved it
+  # together with url.
+  key_env: RALPH_API_KEY
+  # This clone's repository name in the server's project.
+  repository: ""
+  # Push the milestone's branch after each task.
+  push_after_task: true
+  # Per request.
+  timeout: 30s

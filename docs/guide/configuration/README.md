@@ -13,7 +13,7 @@ commands here in a shell.
 
 ## Pages
 
-- [Project and storage](project-and-storage.md): `project`, `storage` and `plan`.
+- [Project and storage](project-and-storage.md): `project`, `storage`, `plan` and `remote`.
 - [Loop and agent](loop-and-agent.md): `loop`, `harness` and `steps`.
 - [Git and pull requests](git-and-pull-requests.md): `git` and `pr`.
 - [Task manager](task-manager.md): `task_manager`.
@@ -104,6 +104,7 @@ variable when it needs it.
 | `RALPH_JIRA_EMAIL` | `task_manager.jira.email_env` | The email of your Jira account. |
 | `RALPH_JIRA_TOKEN` | `task_manager.jira.token_env` | A Jira API token. |
 | `RALPH_POSTGRES_URL` | `storage.postgres.url_env` | A [Postgres](../operating/postgres.md) connection URL. |
+| `RALPH_API_KEY` | `remote.key_env` | An API key of a [hosted ralph](../operating/hosted-server.md). |
 
 Set them in the environment ralph runs in, including the shell you start Claude Code from. To read a secret from another
 variable, change the setting to its name. A webhook names its secret variable when you add it, not in these settings.
