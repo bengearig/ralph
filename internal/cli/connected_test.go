@@ -208,8 +208,6 @@ func TestConnectedCloneRefusals(t *testing.T) {
 	before := e.files()
 	requests := e.requests.Load()
 	commands := [][]string{
-		{"loop", "--milestone", "M-1"},
-		{"loop", "--milestone", "M-1", "--dry-run"},
 		{"pr", "create", "--milestone", "M-1"},
 		{"pr", "unlink", "--milestone", "M-1"},
 		{"milestone", "merge", "M-1"},

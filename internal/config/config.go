@@ -677,13 +677,14 @@ func StoreIdentity(projectDir string, c *Config) string {
 	return resolveFile(StoragePath(projectDir, c))
 }
 
-// LoopLockPath returns the loop's lock file. With the postgres driver it is
-// loop.lock in the project's state directory. Otherwise it follows the database
-// file with symlinks resolved, not the spelling of storage.path, so that the
-// checkouts sharing a database share one loop: loop.lock beside a ralph.db in a
-// state directory, else <database file>.loop.lock.
+// LoopLockPath returns the loop's lock file. In a connected clone and with the
+// postgres driver it is loop.lock in the project's state directory. Otherwise it
+// follows the database file with symlinks resolved, not the spelling of
+// storage.path, so that the checkouts sharing a database share one loop:
+// loop.lock beside a ralph.db in a state directory, else
+// <database file>.loop.lock.
 func LoopLockPath(projectDir string, c *Config) string {
-	if c.Storage.Driver == StorageDriverPostgres {
+	if c.Remote.URL != "" || c.Storage.Driver == StorageDriverPostgres {
 		return filepath.Join(resolveFile(filepath.Join(projectDir, names.ProjectDir)), "loop.lock")
 	}
 	db := StoreIdentity(projectDir, c)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/remote"
@@ -70,6 +71,9 @@ func (a *app) useRemote() error {
 		a.unready = err
 		return nil
 	}
-	a.backend = backend{application: client, implicit: client.WithImplicit(), cards: client, planFiles: client}
+	claims := application.NewCloneClaims(a.projectDir, a.cfg, func(holder, host string) application.Claims {
+		return client.Claims(holder, host)
+	})
+	a.backend = backend{application: client, implicit: client.WithImplicit(), cards: client, planFiles: client, claims: claims}
 	return nil
 }

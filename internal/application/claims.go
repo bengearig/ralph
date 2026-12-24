@@ -32,7 +32,7 @@ type LockFile struct {
 // directory when storage.path lets other checkouts share the lock.
 func NewLockFile(projectDir string, cfg *config.Config) LockFile {
 	l := LockFile{path: config.LoopLockPath(projectDir, cfg)}
-	if cfg.Storage.Path != "" {
+	if cfg.Storage.Path != "" && cfg.Remote.URL == "" {
 		l.checkout = projectDir
 	}
 	return l

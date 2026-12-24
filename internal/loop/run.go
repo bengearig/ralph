@@ -94,6 +94,9 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 
 	release, err := r.Claims.ClaimWork(ctx, service.Work{MilestoneID: milestoneID, DisplayID: plan.Milestone.ID, OneOff: plan.OneOff})
 	if err != nil {
+		if errors.Is(err, errs.ErrNeedsHuman) {
+			out.StopReason = StopNeedsHuman
+		}
 		return out, err
 	}
 	defer func() {
@@ -198,6 +201,10 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 		switch {
 		case errors.Is(err, harness.ErrToolsUnavailable):
 			recordHead(ctx, br)
+			// An unreachable server keeps the session's tools from starting.
+			if _, perr := r.Service.GetProject(ctx); perr != nil {
+				err = fmt.Errorf("%w; %w", err, perr)
+			}
 			f.printf("■ %s left IN_PROGRESS: %v\n", task.ID, err)
 			return out, err
 		case ctx.Err() != nil:

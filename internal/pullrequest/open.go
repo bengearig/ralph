@@ -196,6 +196,11 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		rm := m
 		rm.ID = ref
 		reasons, err := Readiness(ctx, in.Repo, config.LoopLockPath(d.ProjectDir, cfg), cfg, rm, tasks, branch)
+		if err == nil {
+			var claimed []string
+			claimed, err = claimReasons(ctx, d, milestoneID)
+			reasons = append(claimed, reasons...)
+		}
 		switch {
 		case err != nil && !opts.DryRun:
 			return res, err

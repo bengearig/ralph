@@ -127,6 +127,7 @@ func primaryBase(ctx context.Context, svc application.Application) (string, erro
 // milestones it brought in and of the initiatives it retired, with git's safe
 // delete. It clears the record of each initiative branch that is retirable,
 // first recording as merged the commit-less milestones Retirable hands back.
+// What another clone has claimed is neither recorded nor retired.
 func Sync(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
 	remote := cfg.Git.Remote
 	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}, RetiredBranches: []RetiredBranch{}}
@@ -280,6 +281,15 @@ func (r *SyncResult) retireBranch(ctx context.Context, svc application.Applicati
 	if err != nil || !ok {
 		return err
 	}
+	claim, err := initiativeClaim(ctx, svc, cfg, projectDir, id)
+	if err != nil {
+		return err
+	}
+	if claim != nil {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("kept initiative branch %s of %s: %s",
+			record.Branch, initiative, application.ClaimReason(*claim)))
+		return nil
+	}
 	retired := RetiredBranch{Initiative: initiative, Branch: record.Branch}
 	if !opts.DryRun {
 		recordMerged, now := opts.recorder(svc)
@@ -302,6 +312,29 @@ func (r *SyncResult) retireBranch(ctx context.Context, svc application.Applicati
 	}
 	r.RetiredBranches = append(r.RetiredBranches, retired)
 	return nil
+}
+
+// initiativeClaim returns the first claim another clone holds on a milestone of
+// the initiative, or nil.
+func initiativeClaim(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, initiativeID int64) (*service.ClaimView, error) {
+	claims, err := application.ForeignClaims(ctx, svc, cfg, projectDir)
+	if err != nil || len(claims) == 0 {
+		return nil, err
+	}
+	ms, err := svc.ListMilestones(ctx, initiativeID, service.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range ms {
+		id, err := domain.ParseID(domain.KindMilestone, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		if c, ok := claims[id]; ok {
+			return &c, nil
+		}
+	}
+	return nil, nil
 }
 
 // NewlyMerged lists the DONE milestones, in initiatives that are not archived,
@@ -389,6 +422,10 @@ func recordMerges(ctx context.Context, svc application.Application, record recor
 		cands = append(cands, candidate{n, m.ID})
 	}
 	slices.SortFunc(cands, func(a, b candidate) int { return cmp.Compare(a.n, b.n) })
+	claims, err := application.ForeignClaims(ctx, svc, cfg, projectDir)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, c := range cands {
 		display := c.id
 		w, err := svc.WorkOf(ctx, c.n)
@@ -410,6 +447,10 @@ func recordMerges(ctx context.Context, svc application.Application, record recor
 		}
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("could not check %s: %v", display, err))
+			continue
+		}
+		if claim, ok := claims[c.n]; ok {
+			warnings = append(warnings, fmt.Sprintf("did not record %s as merged: %s", display, application.ClaimReason(claim)))
 			continue
 		}
 		done, err := record(ctx, c.n, now)

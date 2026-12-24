@@ -34,6 +34,14 @@ The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
 
+One run works at a time in a project. In a connected clone the run also claims
+its milestone or one-off task on the server, and releases the claim when it
+ends; --initiative claims each milestone while it runs it. The loop refuses
+(exit code 3) work another clone has claimed, naming the principal, host and
+start time. A claim never lapses: a rerun in the same checkout takes its own
+back, and ralph loop release ends one left elsewhere. A dry run claims nothing
+and reports another clone's claim.
+
 The loop works only on milestones and one-off tasks of the project's primary
 repository and refuses one of another repository. --initiative stops at such a
 milestone (exit code 3) unless it is recorded as merged.
@@ -88,3 +96,36 @@ ralph loop --initiative I-1 --merge
 | `--milestone` |  | string |  | milestone to run, e.g. M-1 |
 | `--show-prompt` |  | bool | `false` | with --dry-run, include the first iteration's prompt |
 | `--task` |  | string |  | one-off task to run, e.g. T-12 |
+
+Subcommands:
+
+- [ralph loop release](#ralph-loop-release): Release the claim on a milestone or one-off task
+
+## ralph loop release
+
+Release the claim on a milestone or one-off task
+
+```text
+ralph loop release <M-n|T-n> [flags]
+```
+
+Ends the claim on a milestone (M-n) or one-off task (T-n) of a connected clone's
+project, whoever holds it, after naming the holder. It asks for confirmation
+unless --yes is passed. A task that belongs to a milestone is refused with the
+milestone to use instead.
+
+Release a claim only when no run of it is left: a claim keeps a second run off
+the work, and a clone that lost its claim is not stopped. A rerun of
+ralph loop in the checkout that made a claim takes it back without this.
+
+A local project has no claims: its loop holds a lock only while it runs.
+
+Examples:
+
+```sh
+ralph loop release M-1
+```
+
+| Flag | Shorthand | Type | Default | Description |
+|---|---|---|---|---|
+| `--yes` |  | bool | `false` | release without asking for confirmation |

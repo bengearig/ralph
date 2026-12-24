@@ -26,7 +26,9 @@ rewrites history, never deletes anything unless --delete-branches says so, and
 never switches branches. A local base branch that is ahead of the remote is
 left alone with a warning. If the branches have diverged, or the base branch is
 checked out with uncommitted changes, sync says why and changes nothing. It
-takes no action while a loop is running.
+takes no action while a loop is running. In a connected clone, a milestone
+another clone has claimed is not recorded as merged, nor is its initiative's
+branch retired, and a warning names the claim.
 
 --dry-run makes every check, the fetch included (which updates only the
 remote-tracking branch), and prints what would happen without moving the base

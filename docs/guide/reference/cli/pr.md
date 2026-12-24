@@ -58,8 +58,9 @@ both checks, and --dry-run reports them as warnings.
 It also refuses (exit code 3) while the milestone is not ready: a loop is
 running in the project, the milestone's branch is checked out with uncommitted
 changes, a DONE task has no recorded commit (when loop.commit_per_task is on),
-or the milestone is not DONE. Every reason is listed. Wait for the loop to
-finish and rerun, or pass --force; --dry-run reports the reasons as warnings.
+the milestone is not DONE, or, in a connected clone, another clone has claimed
+it. Every reason is listed. Wait for the loop to finish and rerun, or pass
+--force; --dry-run reports the reasons as warnings.
 A milestone that already records a pull request is not checked.
 
 With --task T-n the pull request is for a one-off task (one created without a
@@ -76,11 +77,12 @@ long. The branch is pushed without force, never fetched.
 
 It refuses (exit code 3), listing every reason, unless the initiative has a
 branch, it contains at least one milestone, every milestone that is not
-cancelled is merged into one of the two branches, no loop is running, the
-initiative branch is not checked out with uncommitted changes, the contained
-milestones' dependencies on other initiatives are merged, and the base branch
-is not stale. --force skips all of these except the need for a branch and a
-contained milestone, and opens a draft when a milestone is unfinished.
+cancelled is merged into one of the two branches, no loop is running, no other
+clone has claimed one of its milestones, the initiative branch is not checked
+out with uncommitted changes, the contained milestones' dependencies on other
+initiatives are merged, and the base branch is not stale. --force skips all of
+these except the need for a branch and a contained milestone, and opens a draft
+when a milestone is unfinished.
 
 Rerun it after more milestones are merged: it pushes the branch and records the
 pull request on them, and prints "updated", or "exists" when there was nothing

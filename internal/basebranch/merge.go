@@ -87,6 +87,13 @@ func Merge(ctx context.Context, svc application.Application, cfg *config.Config,
 	if err := checkLoopLock(cfg, projectDir, "merging moves branches"); err != nil {
 		return res, err
 	}
+	claims, err := application.ForeignClaims(ctx, svc, cfg, projectDir)
+	if err != nil {
+		return res, err
+	}
+	if c, ok := claims[milestoneID]; ok {
+		return res, fmt.Errorf("%w: cannot merge %s: %s", errs.ErrNeedsHuman, work.DisplayID, application.ClaimReason(c))
+	}
 
 	in, err := drift.NewInput(ctx, svc, cfg, projectDir, milestoneID)
 	if err != nil {

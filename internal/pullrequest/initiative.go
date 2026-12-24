@@ -144,6 +144,11 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 	if !opts.Force {
 		reasons = append(reasons, ms.reasons...)
 		local, err := localReasons(ctx, repo, config.LoopLockPath(d.ProjectDir, cfg), i.Branch)
+		if err == nil {
+			var claimed []string
+			claimed, err = initiativeClaimReasons(ctx, d, initiativeID)
+			local = append(claimed, local...)
+		}
 		switch {
 		case err != nil && !opts.DryRun:
 			return res, err
@@ -366,6 +371,21 @@ func localReasons(ctx context.Context, repo git.Repo, lockPath, branch string) (
 		}
 	}
 	return out, nil
+}
+
+// initiativeClaimReasons is claimReasons of the initiative's milestones.
+func initiativeClaimReasons(ctx context.Context, d Deps, initiativeID int64) ([]string, error) {
+	ms, err := d.Service.ListMilestones(ctx, initiativeID, service.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(ms))
+	for i, m := range ms {
+		if ids[i], err = domain.ParseID(domain.KindMilestone, m.ID); err != nil {
+			return nil, err
+		}
+	}
+	return claimReasons(ctx, d, ids...)
 }
 
 // externalDependencies returns the messages for the unsatisfied dependencies

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
@@ -50,6 +51,21 @@ func Readiness(ctx context.Context, repo git.Repo, lockPath string, cfg *config.
 		reasons = append(reasons, fmt.Sprintf("%s is %s, not DONE", m.ID, m.Status))
 	}
 	return reasons, nil
+}
+
+// claimReasons has a reason for each of the milestones another clone has claimed.
+func claimReasons(ctx context.Context, d Deps, milestoneIDs ...int64) ([]string, error) {
+	claims, err := application.ForeignClaims(ctx, d.Service, d.Config, d.ProjectDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range milestoneIDs {
+		if c, ok := claims[id]; ok {
+			out = append(out, application.ClaimReason(c))
+		}
+	}
+	return out, nil
 }
 
 // lockReason is empty when no loop holds the lock.

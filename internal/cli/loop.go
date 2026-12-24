@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -33,9 +34,8 @@ func (b *builder) loopCommand() *cobra.Command {
 	var milestone, initiative, task string
 	var dryRun, showPrompt, force, merge bool
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "loop (--milestone M-n | --initiative I-n [--merge] | --task T-n)",
-		Short:       "Run the RALPH loop over a milestone's tasks or a one-off task",
+		Use:   "loop (--milestone M-n | --initiative I-n [--merge] | --task T-n)",
+		Short: "Run the RALPH loop over a milestone's tasks or a one-off task",
 		Long: fmt.Sprintf(`Runs one fresh, headless harness session per task on the milestone's branch,
 committing each task that reaches DONE. BLOCKED and PROPOSED tasks are skipped.
 The loop stops when nothing loopable remains or loop.max_iterations is reached.
@@ -54,6 +54,14 @@ suggestions field. Nothing is created from them.
 The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
+
+One run works at a time in a project. In a connected clone the run also claims
+its milestone or one-off task on the server, and releases the claim when it
+ends; --initiative claims each milestone while it runs it. The loop refuses
+(exit code 3) work another clone has claimed, naming the principal, host and
+start time. A claim never lapses: a rerun in the same checkout takes its own
+back, and %[2]s loop release ends one left elsewhere. A dry run claims nothing
+and reports another clone's claim.
 
 The loop works only on milestones and one-off tasks of the project's primary
 repository and refuses one of another repository. --initiative stops at such a
@@ -139,6 +147,7 @@ milestone is refused with the milestone to run instead.`, names.ProjectDir, name
 	f.BoolVar(&merge, "merge", false, "with --initiative, run and merge milestones into the initiative branch until it is complete")
 	cmd.MarkFlagsOneRequired("milestone", "initiative", "task")
 	cmd.MarkFlagsMutuallyExclusive("milestone", "initiative", "task")
+	cmd.AddCommand(b.loopReleaseCommand())
 	return cmd
 }
 
@@ -180,6 +189,11 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 	}
 	plan.Warnings = append(baseWarnings, plan.Warnings...)
 	if opts.dryRun {
+		claimed, err := a.claimWarnings(ctx, id)
+		if err != nil {
+			return loop.Outcome{}, err
+		}
+		plan.Warnings = append(plan.Warnings, claimed...)
 		if a.json {
 			return loop.Outcome{}, writeJSON(a.rt.Out, plan)
 		}
@@ -341,6 +355,17 @@ func (a *app) printChain(ctx context.Context, id int64, opts loopOptions, entrie
 		}
 		warnings = append(warnings, more...)
 	}
+	if step.Entry != nil {
+		mID, err := parseID(domain.KindMilestone, step.Entry.Milestone)
+		if err != nil {
+			return err
+		}
+		claimed, err := a.claimWarnings(ctx, mID)
+		if err != nil {
+			return err
+		}
+		warnings = append(warnings, claimed...)
+	}
 	for _, w := range warnings {
 		a.warn(w)
 	}
@@ -403,6 +428,18 @@ func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainSte
 		return nil, err
 	}
 	return []string{plan.CatchUp}, nil
+}
+
+// claimWarnings reports another clone's claim on the milestone, for a dry run.
+func (a *app) claimWarnings(ctx context.Context, milestoneID int64) ([]string, error) {
+	claims, err := application.ForeignClaims(ctx, a.application, a.cfg, a.projectDir)
+	if err != nil {
+		return nil, err
+	}
+	if c, ok := claims[milestoneID]; ok {
+		return []string{"would refuse: " + application.ClaimReason(c)}, nil
+	}
+	return nil, nil
 }
 
 // guardBase fetches the milestone's base branch and refuses, or in a dry run

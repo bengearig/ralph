@@ -101,7 +101,8 @@ The milestone or task must be DONE with no drift (see ralph milestone reconcile)
 the working tree must be clean. Merging never creates a merge commit and never
 pushes. If a fast-forward is not possible, merge says why; rebase the milestone's
 branch onto the branch it merges into first. It takes no action while a loop is
-running.
+running, and in a connected clone it refuses (exit code 3) work another clone has
+claimed.
 
 A repository base branch is switched to and left checked out. An initiative
 branch moves without switching: your checkout is left as it is, a checked-out

@@ -162,6 +162,24 @@ func TestLoopLockPath(t *testing.T) {
 	}
 }
 
+func TestLoopLockPathConnected(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(root, names.ProjectDir)
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := &Config{}
+	c.Remote.URL, c.Storage.Path = "https://ralph.example.test", filepath.Join(t.TempDir(), "shared.db")
+
+	if got, want := LoopLockPath(root, c), filepath.Join(state, "loop.lock"); got != want {
+		t.Errorf("LoopLockPath = %q, want %q", got, want)
+	}
+}
+
 func TestLoopLockPathPostgres(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())

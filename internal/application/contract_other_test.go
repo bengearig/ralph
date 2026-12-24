@@ -442,6 +442,15 @@ func testClaims(s scenario) {
 	s.ok(err)
 
 	// The messages name the lock file here and the claim on a server.
+	claims, err := app.ListClaims(ctx)
+	s.ok(err)
+	s.check(len(claims) == 0, "claims = %v", claims)
+	released, err := app.ForceReleaseClaim(ctx, work.MilestoneID)
+	s.ok(err)
+	s.check(released == nil, "released %v", released)
+	_, err = app.ForceReleaseClaim(ctx, 99)
+	s.is(err, store.ErrNotFound)
+
 	s.w.rec.differing(func() {
 		release, err := s.a.claims.ClaimWork(ctx, oneOff)
 		s.ok(err)

@@ -27,6 +27,7 @@ type Application interface {
 	Project
 	Search
 	Cards
+	ClaimRecords
 }
 
 var _ Application = (*service.Service)(nil)
@@ -149,6 +150,12 @@ type Project interface {
 	SetPrimaryRepository(ctx context.Context, id int64) (service.RepositoryView, error)
 	RemoveRepository(ctx context.Context, id int64) error
 	CheckProjectWritable(ctx context.Context) error
+}
+
+// ClaimRecords is the claims recorded on the project's milestones.
+type ClaimRecords interface {
+	ListClaims(ctx context.Context) ([]service.ClaimView, error)
+	ForceReleaseClaim(ctx context.Context, milestoneID int64) (*service.ClaimView, error)
 }
 
 // Search finds work and documents.

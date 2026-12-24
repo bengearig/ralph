@@ -603,3 +603,15 @@ func (w recordedPlan) PlanFiles(ctx context.Context, taken map[string]bool) (r0 
 	w.rec.add("PlanFiles", err, r0)
 	return r0, err
 }
+
+func (w recordedApplication) ListClaims(ctx context.Context) (r0 []service.ClaimView, err error) {
+	r0, err = w.Application.ListClaims(ctx)
+	w.rec.add("ListClaims", err, r0)
+	return r0, err
+}
+
+func (w recordedApplication) ForceReleaseClaim(ctx context.Context, milestoneID int64) (r0 *service.ClaimView, err error) {
+	r0, err = w.Application.ForceReleaseClaim(ctx, milestoneID)
+	w.rec.add("ForceReleaseClaim", err, r0)
+	return r0, err
+}

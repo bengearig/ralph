@@ -44,17 +44,9 @@ func ClaimGuard(ctx context.Context, st store.Store, action, target string, mile
 		if err != nil {
 			return err
 		}
-		return &claimedError{fmt.Sprintf("cannot %s %s: %s; release the claim first", action, target, claimedBy(c))}
+		return &claimedError{fmt.Sprintf("cannot %s %s: %s; release the claim first", action, target, claimView(c).Describe())}
 	}
 	return nil
-}
-
-func claimedBy(c domain.MilestoneClaim) string {
-	by := ""
-	if c.Principal != "" {
-		by = " by " + c.Principal
-	}
-	return fmt.Sprintf("%s is claimed%s on host %s since %s", c.Work, by, c.Host, c.StartedAt.Format(time.RFC3339))
 }
 
 // ClaimView is a claim on a milestone. Work is the ID of what is run: the
@@ -66,6 +58,15 @@ type ClaimView struct {
 	Host        string    `json:"host"`
 	Principal   string    `json:"principal,omitempty"`
 	StartedAt   time.Time `json:"started_at"`
+}
+
+// Describe names what is claimed, the holder and the start.
+func (v ClaimView) Describe() string {
+	by := ""
+	if v.Principal != "" {
+		by = " by " + v.Principal
+	}
+	return fmt.Sprintf("%s is claimed%s on host %s since %s", v.Work, by, v.Host, v.StartedAt.Format(time.RFC3339))
 }
 
 func claimView(c domain.MilestoneClaim) ClaimView {
@@ -103,7 +104,7 @@ func (s *Service) ClaimMilestone(ctx context.Context, milestoneID int64, in Clai
 			return err
 		}
 		if kept.Holder != in.Holder {
-			return &claimedError{claimedBy(kept)}
+			return &claimedError{claimView(kept).Describe()}
 		}
 		out = claimView(kept)
 		return nil
@@ -123,7 +124,7 @@ func (s *Service) ReleaseClaim(ctx context.Context, milestoneID int64, holder st
 	}
 	return s.releaseClaim(ctx, milestoneID, func(c domain.MilestoneClaim) error {
 		if c.Holder != holder {
-			return &claimedError{claimedBy(c)}
+			return &claimedError{claimView(c).Describe()}
 		}
 		return nil
 	})
