@@ -184,6 +184,8 @@ func Export(ctx context.Context, st store.Store, projectID int64, dir string, op
 // files and not imported is never lost without Force. This clone's ID file is
 // always written; other ID files are left alone. produce is given the
 // identifiers that name an ID file in dir, and opts.GenerateStoreID is not used.
+// A nil base is for a plan that is never imported from the files: they are
+// replaced and removed without that check, and nothing is recorded.
 func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bool) (planfile.Plan, error),
 	base SyncBase, dir string, opts ExportOptions,
 ) (ExportReport, error) {
@@ -196,9 +198,11 @@ func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bo
 	if err != nil {
 		return report, err
 	}
-	baseRows, err := base.Rows(ctx)
-	if err != nil {
-		return report, err
+	var baseRows []store.SyncBaseRow
+	if base != nil {
+		if baseRows, err = base.Rows(ctx); err != nil {
+			return report, err
+		}
 	}
 
 	var own *planfile.File
@@ -227,6 +231,7 @@ func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bo
 			report.Unchanged.add(id.kind, id.key)
 			final = append(final, f)
 			continue
+		case base == nil:
 		case hasF && !hasB:
 			reason = ReasonNew
 		case hasF && !fEqB:
@@ -283,6 +288,9 @@ func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bo
 
 	if _, err := planfile.WriteDir(dir, final); err != nil {
 		return report, err
+	}
+	if base == nil {
+		return report, nil
 	}
 	now := time.Now().UTC()
 	var rows []store.SyncBaseRow

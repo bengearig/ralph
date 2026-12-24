@@ -211,6 +211,9 @@ If you mean to discard the changes in those files, replace them with your clone'
 ralph plan export --force
 ```
 
+A clone connected to a [hosted ralph](../operating/hosted-server.md) does not import, so its export never refuses on
+these grounds. It writes the server's plan, replacing or removing whatever differs in the files.
+
 ## Check the state
 
 ```sh

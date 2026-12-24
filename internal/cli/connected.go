@@ -48,7 +48,7 @@ func (b *builder) refuseInConnectedClone(cmd *cobra.Command) error {
 		return fmt.Errorf("%w: %s is not run in a connected clone: the server does this, and an administrator can run \"%s server reindex %s\"",
 			domain.ErrInvalid, cmd.CommandPath(), names.Binary, loaded.Config.Remote.Project)
 	}
-	return fmt.Errorf("%w: %s is not yet available in a connected clone", domain.ErrInvalid, cmd.CommandPath())
+	return fmt.Errorf("%w: %s is local only, so it is not run in a connected clone", domain.ErrInvalid, cmd.CommandPath())
 }
 
 // useRemote makes the configured server's project the app's backend. It makes

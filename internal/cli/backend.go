@@ -24,8 +24,9 @@ type backend struct {
 	// cardQueue is nil where card work runs in the command itself.
 	cardQueue cardQueue
 	planFiles application.PlanExport
-	planBase  plansync.SyncBase
-	claims    application.Claims
+	// planBase is nil in a connected clone, which does not import plan files.
+	planBase plansync.SyncBase
+	claims   application.Claims
 	// local is nil without a database here; read it through localOnly.
 	local *localBackend
 }

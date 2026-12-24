@@ -221,7 +221,6 @@ func TestConnectedCloneRefusals(t *testing.T) {
 	before := e.files()
 	requests := e.requests.Load()
 	commands := [][]string{
-		{"plan", "export"},
 		{"plan", "import"},
 		{"plan", "status"},
 		{"plan", "rebuild"},
@@ -230,7 +229,7 @@ func TestConnectedCloneRefusals(t *testing.T) {
 	}
 	for _, args := range commands {
 		_, err := e.command(args...)
-		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "not yet available in a connected clone") {
+		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "is local only") {
 			t.Errorf("%v: %v", args, err)
 		}
 	}

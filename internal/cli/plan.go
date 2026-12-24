@@ -34,12 +34,13 @@ func (b *builder) planCommand() *cobra.Command {
 func (b *builder) planExportCommand() *cobra.Command {
 	var opts plansync.ExportOptions
 	cmd := &cobra.Command{
-		Annotations: map[string]string{annotationNotConnected: "true"},
-		Use:         "export",
-		Short:       "Write the plan into the plan files",
+		Use:   "export",
+		Short: "Write the plan into the plan files",
 		Long: "Write the plan into the plan directory, one file per resource, and record what was written as the\n" +
 			"base for later imports. A file that holds a change the database has not imported is not replaced:\n" +
-			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.",
+			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.\n\n" +
+			"A connected clone writes the server's plan and records no base, as it does not import: files that\n" +
+			"differ are replaced or removed, with or without --force.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
