@@ -350,6 +350,31 @@ func TestReopenTask(t *testing.T) {
 	}
 }
 
+func TestReopenTaskRepeated(t *testing.T) {
+	t.Parallel()
+	e := newGitEnv(t)
+	ctx := t.Context()
+	e.finish(t, e.task)
+	first, err := e.svc.ReopenTask(ctx, e.task, "lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := len(eventsOf(t, e.st, e.svc.projectID))
+	again, err := e.svc.ReopenTask(ctx, e.task, " lost ")
+	if err != nil || !reflect.DeepEqual(again, first) {
+		t.Errorf("repeat = %+v, %v; want %+v", again, err, first)
+	}
+	if got := len(eventsOf(t, e.st, e.svc.projectID)); got != events {
+		t.Errorf("repeat recorded %d events", got-events)
+	}
+
+	mustSet(t, e.svc, e.task, domain.StatusInProgress, "")
+	mustSet(t, e.svc, e.task, domain.StatusTodo, "")
+	if _, err := e.svc.ReopenTask(ctx, e.task, "lost"); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("after a failed iteration: err = %v, want ErrInvalid", err)
+	}
+}
+
 func mustGetTask(t *testing.T, svc *Service, id int64) TaskView {
 	t.Helper()
 	v, err := svc.GetTask(t.Context(), id)
@@ -529,8 +554,8 @@ func TestApplyDriftResolutionIsAtomic(t *testing.T) {
 	e.refused(t, "bad record", e.milestone, r, domain.ErrInvalid, "need a branch")
 
 	r = e.full()
-	r.Reopen = []int64{e.task, e.task}
-	e.refused(t, "second reopen", e.milestone, r, domain.ErrInvalid, "only a DONE task")
+	r.Reopen = append(r.Reopen, readyTask(t, e.svc, e.milestone, "Unfinished"))
+	e.refused(t, "unfinished reopened", e.milestone, r, domain.ErrInvalid, "only a DONE task")
 
 	r = e.full()
 	r.Reason = " "

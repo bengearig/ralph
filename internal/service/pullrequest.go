@@ -14,18 +14,22 @@ import (
 
 // RecordMilestonePullRequest replaces a milestone's recorded pull request. Like
 // RecordMilestoneGit it neither reindexes nor changes updated_at; only the
-// pull request commands call it.
+// pull request commands call it. Recording the same one again does nothing.
 func (s *Service) RecordMilestonePullRequest(ctx context.Context, milestoneID int64, rec domain.PullRequestRecord) error {
 	rec, err := cleanPullRequest(rec)
 	if err != nil {
 		return err
 	}
 	return s.InTx(ctx, func(tx *Service) error {
-		if _, _, err := tx.ownMilestone(ctx, milestoneID); err != nil {
+		m, _, err := tx.ownMilestone(ctx, milestoneID)
+		if err != nil {
 			return err
 		}
 		if err := tx.requireWritable(ctx, domain.KindMilestone, milestoneID); err != nil {
 			return err
+		}
+		if m.PullRequest == rec {
+			return nil
 		}
 		if err := tx.store.SetMilestonePullRequest(ctx, milestoneID, rec); err != nil {
 			return err

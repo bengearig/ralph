@@ -501,6 +501,26 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 	}
 	c.ok(empty, get, hidden+"/writable", "")
 	c.ok(ok, get, alpha+"/work/tasks?origin_ids=true&statuses=TODO&milestone_id="+work.MilestoneID, "")
+	commit := strings.Repeat("c", 40)
+	record := `{"branch":"fix","base_commit":"` + commit + `","head_commit":""}`
+	c.ok(ok, http.MethodPut, hidden+"/git", record)
+	c.ok(ok, http.MethodPut, hidden+"/head", `{"head_commit":"`+commit+`"}`)
+	c.ok(ok, http.MethodPut, alpha+"/tasks/"+oneOff.ID+"/commit", `{"commit":"`+commit+`"}`)
+	c.ok(ok, http.MethodPut, hidden+"/pull-request",
+		`{"provider":"github","namespace":"o","repository":"r","number":2}`)
+	c.ok(ok, del, hidden+"/pull-request", "")
+	c.ok(ok, del, hidden+"/pull-request", "")
+	c.ok(ok, post, hidden+"/drift-resolution",
+		`{"expected":{"branch":"fix","base_commit":"`+commit+`","head_commit":"`+commit+`"},"record":`+record+
+			`,"reopen":[],"commits":[{"task_id":"`+oneOff.ID+`","commit":"","note":"Lost."}]}`)
+	c.ok(ok, http.MethodPut, hidden+"/merged", `{"merged_at":"2026-01-02T03:04:05Z"}`)
+	_, fixNumber := parseDisplayID(t, oneOff.ID)
+	for _, to := range []domain.Status{domain.StatusInProgress, domain.StatusDone} {
+		if _, err := f.svc(f.alpha).SetTaskStatus(t.Context(), fixNumber, to, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ok(ok, post, alpha+"/tasks/"+oneOff.ID+"/reopen", `{"reason":"Lost."}`)
 	c.ok(ok, post, alpha+"/tasks/"+oneOff.ID+"/convert", "")
 
 	received := decodeAs[service.InitiativeView](c, c.ok(created, post, alpha+"/initiatives/from-issue", `{"issue":"o/r#1"}`))
@@ -838,9 +858,15 @@ func checkAccepted(
 		}
 	}
 	for _, missing := range schema.Required {
-		body := map[string]string{}
+		body := map[string]any{}
 		for _, name := range schema.Required {
-			if name != missing {
+			switch property := schema.Properties[name].Value; {
+			case name == missing:
+			case property.Type.Is("integer"):
+				body[name] = 1
+			case property.AllOf != nil:
+				body[name] = map[string]any{}
+			default:
 				body[name] = "x"
 			}
 		}
@@ -880,6 +906,7 @@ func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 		"CardKey": cardKeyView{}, "CardRequest": cardRequestView{}, "CardParent": cardParentView{},
 		"StoreID": storeIDView{}, "SourceTarget": sourceTargetView{}, "SourceTargetPage": page[sourceTargetView]{},
 		"PlanFile": planFileView{}, "PlanFiles": planFilesView{},
+		"PullRequestRemoval": pullRequestRemovalView{}, "MilestoneMerge": milestoneMergeView{},
 	}
 	schemas := loadDescription(t).Components.Schemas
 	for name, ref := range schemas {

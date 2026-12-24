@@ -2004,6 +2004,257 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /v1/projects/{slug}/work/milestones/{id}/git:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestoneGit
+      summary: Record a milestone's branch, base and head
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        What is sent replaces the record. Recorded commits need a branch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordMilestoneGit"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/head:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestoneHead
+      summary: Record the head of a milestone's branch
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        An empty head clears it; any other needs a recorded branch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordMilestoneHead"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/pull-request:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestonePullRequest
+      summary: Record a milestone's pull request
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        Recording the same pull request again changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordPullRequest"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [work]
+      operationId: clearMilestonePullRequest
+      summary: Remove a milestone's recorded pull request
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+      responses:
+        "200":
+          description: The milestone and the record removed, left out when there was none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PullRequestRemoval"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/merged:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestoneMerged
+      summary: Record that a milestone has merged
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        The first recorded time stands.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordMilestoneMerged"}
+      responses:
+        "200":
+          description: The milestone, and whether this request recorded the merge.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MilestoneMerge"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/drift-resolution:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    post:
+      tags: [work]
+      operationId: applyDriftResolution
+      summary: Apply a resolution of a milestone's drift
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        Everything is applied or nothing is. A recorded branch, base or head that is no longer
+        the `expected` one is `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApplyDriftResolution"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/commit:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    put:
+      tags: [tasks]
+      operationId: recordTaskCommit
+      summary: Record the commit made for a task
+      description: |-
+        Access: write.
+
+        An empty commit clears it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordTaskCommit"}
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/reopen:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [tasks]
+      operationId: reopenTask
+      summary: Send a DONE task whose work was lost back to TODO
+      description: |-
+        Access: write.
+
+        Clears the task's commit and notes the reason. Repeating the reopen changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReopenTask"}
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
   /v1/projects/{slug}/work/tasks:
     parameters:
       - {$ref: "#/components/parameters/Slug"}
@@ -3891,6 +4142,86 @@ components:
       properties:
         branch: {type: string, minLength: 1}
         base_commit: {type: string, minLength: 1}
+    RecordMilestoneGit:
+      type: object
+      additionalProperties: false
+      required: [branch, base_commit, head_commit]
+      properties:
+        branch: {type: string}
+        base_commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+        head_commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+    RecordMilestoneHead:
+      type: object
+      additionalProperties: false
+      required: [head_commit]
+      properties:
+        head_commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+    RecordTaskCommit:
+      type: object
+      additionalProperties: false
+      required: [commit]
+      properties:
+        commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+    RecordPullRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, namespace, repository, number]
+      properties:
+        provider: {type: string, minLength: 1}
+        namespace: {type: string, minLength: 1}
+        repository: {type: string, minLength: 1}
+        number: {type: integer, minimum: 1}
+    PullRequestRemoval:
+      type: object
+      required: [milestone]
+      properties:
+        removed: {$ref: "#/components/schemas/PullRequest"}
+        milestone: {$ref: "#/components/schemas/Milestone"}
+    RecordMilestoneMerged:
+      type: object
+      additionalProperties: false
+      required: [merged_at]
+      properties:
+        merged_at: {type: string, format: date-time}
+    MilestoneMerge:
+      type: object
+      required: [recorded, milestone]
+      properties:
+        recorded: {type: boolean}
+        milestone: {$ref: "#/components/schemas/Milestone"}
+    ReopenTask:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1}
+    ApplyDriftResolution:
+      type: object
+      additionalProperties: false
+      required: [expected]
+      properties:
+        expected:
+          allOf: [{$ref: "#/components/schemas/RecordMilestoneGit"}]
+          description: The record the resolution was computed against.
+        record:
+          allOf: [{$ref: "#/components/schemas/RecordMilestoneGit"}]
+          description: Replaces the milestone's record; left out, the record is kept.
+        reopen:
+          type: array
+          items: {type: string}
+          description: DONE tasks of the milestone to send back to TODO.
+        reason: {type: string, description: "Why they are reopened; needed with `reopen`."}
+        commits:
+          type: array
+          items: {$ref: "#/components/schemas/DriftCommit"}
+    DriftCommit:
+      type: object
+      additionalProperties: false
+      required: [task_id, commit]
+      properties:
+        task_id: {type: string}
+        commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+        note: {type: string, description: "Added to the task when not empty."}
     PullRequestLink:
       type: object
       required: [id, title, url]

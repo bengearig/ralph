@@ -123,12 +123,14 @@ func (s *Service) RecordTaskCommit(ctx context.Context, taskID int64, hash strin
 }
 
 // ReopenTask sends a DONE task whose work was lost back to TODO. Only
-// reconcile calls it; the transition table keeps DONE terminal.
+// reconcile calls it; the transition table keeps DONE terminal. Repeating the
+// reopen that left the task as it is changes nothing.
 func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (TaskView, error) {
 	if err := domain.RequireText("reason", reason); err != nil {
 		return TaskView{}, err
 	}
 	reason = strings.TrimSpace(reason)
+	body := "Reopened by reconcile: " + reason
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
 		t, _, _, err := tx.ownTask(ctx, id)
@@ -139,6 +141,14 @@ func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (Task
 			return err
 		}
 		if t.Status != domain.StatusDone {
+			repeat, err := tx.reopenedWith(ctx, t, body)
+			if err != nil {
+				return err
+			}
+			if repeat {
+				view, err = tx.GetTask(ctx, id)
+				return err
+			}
 			return fmt.Errorf("%w: only a DONE task can be reopened; %s is %s",
 				domain.ErrInvalid, domain.FormatID(domain.KindTask, id), t.Status)
 		}
@@ -155,7 +165,7 @@ func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (Task
 		if err := tx.store.SetTaskCommit(ctx, id, ""); err != nil {
 			return err
 		}
-		note := domain.TaskNote{TaskID: id, Kind: domain.NoteGeneral, Body: "Reopened by reconcile: " + reason}
+		note := domain.TaskNote{TaskID: id, Kind: domain.NoteGeneral, Body: body}
 		if err := tx.store.AddTaskNote(ctx, &note); err != nil {
 			return err
 		}
@@ -169,6 +179,18 @@ func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (Task
 		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
 	})
 	return view, err
+}
+
+// reopenedWith reports whether t is still as a reopen that noted body left it.
+func (s *Service) reopenedWith(ctx context.Context, t domain.Task, body string) (bool, error) {
+	if t.Status != domain.StatusTodo || t.FailureCount != 0 || t.Commit != "" {
+		return false, nil
+	}
+	notes, err := s.store.ListTaskNotes(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	return len(notes) > 0 && notes[len(notes)-1].Body == body, nil
 }
 
 // DriftResolution is what a reconcile writes to a milestone and its tasks.

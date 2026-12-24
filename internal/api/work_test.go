@@ -138,6 +138,12 @@ func TestCloneRoutes(t *testing.T) {
 		work, workM, workI  = "/work/", "/work/milestones/", "/work/initiatives/"
 	)
 	gitBody := `{"branch":"b","base_commit":"` + strings.Repeat("a", 40) + `"}`
+	const (
+		milestoneGit = `{"branch":"b","base_commit":"","head_commit":""}`
+		prBody       = `{"provider":"github","namespace":"o","repository":"r","number":1}`
+		mergedBody   = `{"merged_at":"2026-01-02T03:04:05Z"}`
+		resolution   = `{"expected":{"branch":"","base_commit":"","head_commit":""}}`
+	)
 	routes := []cloneRoute{
 		{name: "resolve milestone", method: get, path: at(work, milestone), status: ok},
 		{name: "resolve one-off", method: get, path: at(work, oneOff), status: ok},
@@ -174,6 +180,13 @@ func TestCloneRoutes(t *testing.T) {
 		{name: "source initiatives", method: get, path: fixed("/sources/initiatives"), status: ok, noID: true},
 		{name: "source one-offs", method: get, path: fixed("/sources/one-off-tasks"), status: ok, noID: true},
 		{name: "plan files", method: get, path: fixed("/plan/files"), status: ok, noID: true},
+		{name: "record milestone git", method: put, path: at(workM, milestone, "/git"), body: milestoneGit, status: ok},
+		{name: "record milestone head", method: put, path: at(workM, milestone, "/head"), body: `{"head_commit":""}`, status: ok},
+		{name: "record pull request", method: put, path: at(workM, milestone, "/pull-request"), body: prBody, status: ok},
+		{name: "clear pull request", method: del, path: at(workM, milestone, "/pull-request"), status: ok},
+		{name: "record merged", method: put, path: at(workM, milestone, "/merged"), body: mergedBody, status: ok},
+		{name: "apply drift resolution", method: post, path: at(workM, milestone, "/drift-resolution"), body: resolution, status: ok},
+		{name: "record task commit", method: put, path: at("/tasks/", task, "/commit"), body: `{"commit":""}`, status: ok},
 	}
 	cfg := jiraConfig(t)
 	for _, route := range routes {

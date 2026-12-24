@@ -119,16 +119,29 @@ func (res resource[T]) create(s *server, w http.ResponseWriter, r *http.Request,
 func (res resource[T]) update(s *server, w http.ResponseWriter, r *http.Request, svc *service.Service,
 	write func(tx *service.Service, id int64) error,
 ) {
-	id, err := pathID(r, res.kind)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var out T
-	err = svc.InTx(r.Context(), func(tx *service.Service) error {
+	out, ok := res.apply(s, w, r, svc, func(tx *service.Service, id int64) error {
 		if err := res.checkCurrent(r, tx, id); err != nil {
 			return err
 		}
+		return write(tx, id)
+	})
+	if ok {
+		s.writeTagged(w, r, http.StatusOK, out)
+	}
+}
+
+// apply runs write and reads the resource of the path, in one transaction. When
+// it returns false it has already written the error response.
+func (res resource[T]) apply(s *server, w http.ResponseWriter, r *http.Request, svc *service.Service,
+	write func(tx *service.Service, id int64) error,
+) (T, bool) {
+	var out T
+	id, err := pathID(r, res.kind)
+	if err != nil {
+		s.fail(w, r, err)
+		return out, false
+	}
+	err = svc.InTx(r.Context(), func(tx *service.Service) error {
 		if err := write(tx, id); err != nil {
 			return err
 		}
@@ -138,9 +151,9 @@ func (res resource[T]) update(s *server, w http.ResponseWriter, r *http.Request,
 	})
 	if err != nil {
 		s.fail(w, r, err)
-		return
+		return out, false
 	}
-	s.writeTagged(w, r, http.StatusOK, out)
+	return out, true
 }
 
 // remove handles a DELETE, with ?dry_run and, on a route that accepts it,
