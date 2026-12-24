@@ -177,10 +177,16 @@ func APIKey(c config.RemoteConfig, approvals Approvals, lookupEnv func(string) (
 	if err := approvals.Check(c.URL, c.KeyEnv); err != nil {
 		return "", err
 	}
-	key, ok := lookupEnv(c.KeyEnv)
+	return ReadKey(c.KeyEnv, lookupEnv)
+}
+
+// ReadKey returns the API key in the variable. It checks no approval, so it is
+// only for a caller the person has just given one to.
+func ReadKey(keyEnv string, lookupEnv func(string) (string, bool)) (string, error) {
+	key, ok := lookupEnv(keyEnv)
 	if !ok || key == "" {
 		return "", fmt.Errorf("%w: the environment variable %s, which remote.key_env names, is unset or empty; set it to an API key of the server",
-			domain.ErrInvalid, c.KeyEnv)
+			domain.ErrInvalid, keyEnv)
 	}
 	return key, nil
 }

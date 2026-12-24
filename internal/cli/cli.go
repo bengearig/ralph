@@ -19,6 +19,7 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/version"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 )
@@ -50,6 +51,8 @@ type builder struct {
 	chainOverview chainOverviewFunc
 	// wrapHandler wraps the handler serve runs; nil leaves it as it is.
 	wrapHandler func(http.Handler) http.Handler
+	// buildVersion is the build a server must match; zero means version.Get.
+	buildVersion version.Info
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
@@ -79,7 +82,7 @@ func newBuilder(rt Runtime) *builder {
 	f.Bool("json", false, "write results as JSON")
 
 	root.AddCommand(
-		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
+		a.versionCommand(), a.configCommand(), a.initCommand(), a.connectCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
 		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(), a.dbCommand(),
 	)
 	a.root = root

@@ -47,6 +47,7 @@ Use the same value in every clone.
 ## Remote
 
 The [hosted ralph](../operating/hosted-server.md) a clone is connected to. A clone is connected when `remote.url` is set.
+[`ralph connect`](../reference/cli/connect.md) sets these and records the approval below.
 
 | Key | Default | Meaning |
 |---|---|---|

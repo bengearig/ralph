@@ -71,6 +71,45 @@ func (r Repo) FetchBranch(ctx context.Context, remote, branch string) error {
 	return err
 }
 
+// ErrNoRemote is returned by RemoteURL for a remote that is unknown or has no URL.
+var ErrNoRemote = errors.New("no such remote")
+
+// RemoteURL returns the URL git fetches the remote from, with url.*.insteadOf
+// settings applied.
+func (r Repo) RemoteURL(ctx context.Context, remote string) (string, error) {
+	out, err := r.runInputEnv(ctx, nil, []string{"LC_ALL=C"}, "remote", "get-url", "--", remote)
+	if err != nil {
+		var ge *Error
+		if errors.As(err, &ge) && (exitCode(err) == 2 || strings.Contains(ge.Msg, "No such remote")) {
+			return "", fmt.Errorf("%w: %s", ErrNoRemote, remote)
+		}
+		return "", err
+	}
+	// A remote without a URL is answered with its own name.
+	if url := strings.TrimSpace(out); url != remote {
+		return url, nil
+	}
+	return "", fmt.Errorf("%w: %s", ErrNoRemote, remote)
+}
+
+// RemoteHead returns the branch the remote's HEAD pointed at when git last
+// recorded it, or "" when it has not. It asks the remote nothing.
+func (r Repo) RemoteHead(ctx context.Context, remote string) (string, error) {
+	prefix := "refs/remotes/" + remote + "/"
+	out, err := r.run(ctx, "symbolic-ref", "--quiet", prefix+"HEAD")
+	if err != nil {
+		if exitCode(err) == 1 {
+			return "", nil
+		}
+		return "", err
+	}
+	branch, ok := strings.CutPrefix(out, prefix)
+	if !ok {
+		return "", nil
+	}
+	return branch, nil
+}
+
 // BaseState is how a local branch relates to its remote-tracking branch.
 type BaseState string
 

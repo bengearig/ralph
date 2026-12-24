@@ -540,6 +540,9 @@ func CheckRemoteURL(raw string) error {
 	return nil
 }
 
+// Validate reports every setting of r that cannot be used.
+func (r RemoteConfig) Validate() error { return errors.Join(r.validate()...) }
+
 func (r RemoteConfig) validate() []error {
 	var errs []error
 	if r.Timeout <= 0 {

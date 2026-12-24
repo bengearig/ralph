@@ -583,3 +583,40 @@ func TestFastForwardBranchMissingRefs(t *testing.T) {
 		t.Error("want an error when the local branch is missing")
 	}
 }
+
+func TestRemoteURL(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	const url = "https://git.example.test/acme/widget.git"
+	mustRun(t, r, "remote", "add", "origin", url)
+	mustRun(t, r, "config", "url.https://mirror.example.test/.insteadOf", "mirror:")
+	mustRun(t, r, "remote", "add", "short", "mirror:acme/widget.git")
+	mustRun(t, r, "config", "remote.nourl.fetch", "+refs/heads/*:refs/remotes/nourl/*")
+
+	for remote, want := range map[string]string{"origin": url, "short": "https://mirror.example.test/acme/widget.git"} {
+		if got, err := r.RemoteURL(ctx, remote); err != nil || got != want {
+			t.Errorf("RemoteURL(%s) = %q, %v; want %q", remote, got, err, want)
+		}
+	}
+	for _, remote := range []string{"missing", "nourl"} {
+		if got, err := r.RemoteURL(ctx, remote); !errors.Is(err, ErrNoRemote) {
+			t.Errorf("RemoteURL(%s) = %q, %v; want ErrNoRemote", remote, got, err)
+		}
+	}
+}
+
+func TestRemoteHead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	newRemote(t, r)
+
+	if got, err := r.RemoteHead(ctx, "origin"); err != nil || got != "" {
+		t.Errorf("RemoteHead before it is known = %q, %v; want none", got, err)
+	}
+	mustRun(t, r, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/2")
+	if got, err := r.RemoteHead(ctx, "origin"); err != nil || got != "release/2" {
+		t.Errorf("RemoteHead = %q, %v; want release/2", got, err)
+	}
+}

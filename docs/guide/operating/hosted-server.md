@@ -9,8 +9,8 @@ order: 4
 keys. You run it yourself, and you set it up in a shell: `ralph server` administers its database, and `curl` or your
 own client calls the API.
 
-**The CLI cannot yet connect to a server.** The planning commands, the loop, pull requests and Claude Code work on a
-local database only.
+**The CLI cannot yet work from a server.** [`ralph connect`](../reference/cli/connect.md) connects a clone to a project
+on one, but the planning commands, the loop, pull requests and Claude Code still work on a local database only.
 
 ## What it is, and its limits
 

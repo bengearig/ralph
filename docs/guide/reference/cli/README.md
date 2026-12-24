@@ -13,6 +13,7 @@ Every `ralph` command, with its usage and flags. Each command also prints this w
 
 - [ralph cards](cards.md): Work with the cards that mirror the plan in the task manager
 - [ralph config](config.md): Inspect how configuration is resolved
+- [ralph connect](connect.md): Connect this clone to a project on a hosted ralph
 - [ralph db](db.md): Administer a Postgres database
 - [ralph doc](doc.md): Manage documents
 - [ralph import](import.md): Queue files and directories for import as documents

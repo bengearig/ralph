@@ -1,6 +1,6 @@
 ---
 title: ralph mcp
-order: 10
+order: 11
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->

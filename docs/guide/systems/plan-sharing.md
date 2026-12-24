@@ -14,7 +14,7 @@ There is no slash command for sharing. Run the commands in a shell, or ask the a
 
 | Way | What is shared | What it needs | When it fits |
 |---|---|---|---|
-| [Hosted ralph](../operating/hosted-server.md) (connecting clones is planned) | One plan on a server that clones connect to. | A server and API keys. | A team that wants everyone on the same live plan. The server and its API exist; clones cannot connect to it yet. |
+| [Hosted ralph](../operating/hosted-server.md) (working from it in a clone is planned) | One plan on a server that clones connect to. | A server and API keys. | A team that wants everyone on the same live plan. The server and its API exist, and a clone can be connected to it; its commands do not use the server yet. |
 | [Committed export](#share-through-git) | Text files of the plan, committed to git. Each clone keeps its own database. | The git remote you already have. | Several people or machines, working offline, or reviewing plan changes in pull requests. |
 | [Shared database path](#share-a-database-path) | One database file. | Checkouts on one machine and a local disk. | Your own git worktrees or clones, side by side. |
 

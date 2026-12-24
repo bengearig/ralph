@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -82,19 +83,7 @@ func (b *builder) initCommand() *cobra.Command {
 			if asJSON {
 				return writeJSON(b.rt.Out, rows)
 			}
-			headers := []string{"PATH", "ACTION"}
-			withNote := slices.ContainsFunc(rows, func(r initRow) bool { return r.Note != "" })
-			if withNote {
-				headers = append(headers, "NOTE")
-			}
-			table := make([][]string, len(rows))
-			for i, r := range rows {
-				table[i] = []string{r.Path, r.Action}
-				if withNote {
-					table[i] = append(table[i], r.Note)
-				}
-			}
-			return writeTable(b.rt.Out, headers, table)
+			return writeInitRows(b.rt.Out, rows)
 		},
 	}
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "show what would change without writing anything")
@@ -103,6 +92,22 @@ func (b *builder) initCommand() *cobra.Command {
 	cmd.Flags().StringVar(&opts.ralphCommand, "ralph-command", names.Binary,
 		"command the harness runs to start the MCP server; use an absolute path if it is not on PATH")
 	return cmd
+}
+
+func writeInitRows(w io.Writer, rows []initRow) error {
+	headers := []string{"PATH", "ACTION"}
+	withNote := slices.ContainsFunc(rows, func(r initRow) bool { return r.Note != "" })
+	if withNote {
+		headers = append(headers, "NOTE")
+	}
+	table := make([][]string, len(rows))
+	for i, r := range rows {
+		table[i] = []string{r.Path, r.Action}
+		if withNote {
+			table[i] = append(table[i], r.Note)
+		}
+	}
+	return writeTable(w, headers, table)
 }
 
 func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o initOptions) ([]initRow, error) {
@@ -172,7 +177,7 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	if ignored(giRow.Path) {
 		giRow.Action, giRow.Note = label(actionUnchanged), ignoredNote
 	} else {
-		if action, err = initGitignore(ignorePath, dryRun); err != nil {
+		if action, err = initGitignore(ignorePath, dryRun, ignoreLine); err != nil {
 			return nil, err
 		}
 		giRow.Action = label(action)
@@ -287,7 +292,8 @@ func initDatabase(ctx context.Context, o storeopen.Options, project string, dryR
 	return action, nil
 }
 
-func initGitignore(path string, dryRun bool) (string, error) {
+// initGitignore appends the lines the file at path does not have yet.
+func initGitignore(path string, dryRun bool, lines ...string) (string, error) {
 	have, err := os.ReadFile(path)
 	action := actionUpdated
 	switch {
@@ -296,13 +302,20 @@ func initGitignore(path string, dryRun bool) (string, error) {
 	case err != nil:
 		return "", err
 	}
+	present := map[string]bool{}
 	for _, line := range strings.Split(string(have), "\n") {
-		if strings.TrimSpace(line) == ignoreLine {
-			return actionUnchanged, nil
+		present[strings.TrimSpace(line)] = true
+	}
+	var add string
+	for _, line := range lines {
+		if !present[line] {
+			add += line + "\n"
 		}
 	}
+	if add == "" {
+		return actionUnchanged, nil
+	}
 	if !dryRun {
-		add := ignoreLine + "\n"
 		if len(have) > 0 && !bytes.HasSuffix(have, []byte("\n")) {
 			add = "\n" + add
 		}

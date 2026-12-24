@@ -156,8 +156,8 @@ it too. Routes are under `/v1`: a project's plan is under `/v1/projects/{slug}/.
 read or write access to a project, and each event records who made the change. The
 [OpenAPI description](../internal/api/openapi.yaml) lists the routes, the
 [hosted request flow](diagrams/hosted-request-flow.md) shows how a request is checked, and the
-[guide to running a server](guide/operating/hosted-server.md) covers operating it. The CLI cannot connect to a server
-yet, and the server does nothing that needs a checkout.
+[guide to running a server](guide/operating/hosted-server.md) covers operating it. The server does nothing that needs a
+checkout.
 
 Local commands and the API server build the application services in `internal/appservice`, so both take the same settings
 from configuration. The server builds one for the project of each request, over one store and search index.
@@ -166,8 +166,9 @@ The CLI and the stdio MCP server ask for those use cases through the interface i
 services satisfy. Card sync and reconcile, and the files of a plan export, have interfaces of their own there, which the
 CLI satisfies over its database. What only works with that database, such as processing, indexing and plan import, the
 CLI reaches through one local backend, a single place to refuse it.
-`internal/remote` implements the same interfaces over the API, matching the errors the services return; no command uses
-it yet.
+`internal/remote` implements the same interfaces over the API, matching the errors the services return, and keeps the
+record of the servers this machine has approved. `ralph connect` uses it to bind a clone's repository and write the
+`remote.*` settings; the other commands and the MCP server do not use the server yet.
 
 `ralph serve` also runs a processor for each project in its database, with the same notifiers as a local project's. Each
 project has at most one pass running, a bounded number of passes run at once, and a pass takes one batch before the next

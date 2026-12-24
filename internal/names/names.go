@@ -10,6 +10,10 @@ const (
 	StoreIDFile = "ralph.db.store_id"
 	// ApprovalsFile is in GlobalDir under the user config directory.
 	ApprovalsFile = "approvals.json"
+	// CloneIDFile and UnreportedFile are in ProjectDir and belong to one clone,
+	// so git ignores them.
+	CloneIDFile    = "clone_id"
+	UnreportedFile = "unreported.json"
 	// LoopSessionEnv marks a loop's harness session and everything it starts.
 	// It has no double underscore, so it cannot override a nested setting.
 	LoopSessionEnv = "RALPH_LOOP_SESSION"
