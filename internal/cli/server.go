@@ -80,10 +80,14 @@ func (b *builder) withAdmin(cmd *cobra.Command, fn func(ctx context.Context, a a
 
 // write writes v as JSON, or else as text writes it.
 func (a adminRun) write(v any, text func(w io.Writer) error) error {
-	if a.json {
-		return writeJSON(a.rt.Out, v)
+	return writeResult(a.rt.Out, a.json, v, text)
+}
+
+func writeResult(w io.Writer, asJSON bool, v any, text func(w io.Writer) error) error {
+	if asJSON {
+		return writeJSON(w, v)
 	}
-	return text(a.rt.Out)
+	return text(w)
 }
 
 func (b *builder) serverCommand() *cobra.Command {
@@ -148,13 +152,7 @@ func (b *builder) serverPrincipalCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return a.write(views, func(w io.Writer) error {
-					rows := make([][]string, len(views))
-					for i, v := range views {
-						rows[i] = []string{v.Name, yesNo(v.Admin), v.CreatedAt, orDash(v.DisabledAt)}
-					}
-					return writeTable(w, []string{"NAME", "ADMIN", "CREATED", "DISABLED"}, rows)
-				})
+				return a.write(views, func(w io.Writer) error { return writePrincipalTable(w, views) })
 			})
 		},
 	}
@@ -201,10 +199,20 @@ func (b *builder) serverPrincipalDisableCommand(use, short string, disabled bool
 }
 
 func (a adminRun) writePrincipal(v identity.Principal) error {
-	return a.write(v, func(w io.Writer) error {
-		return writeKeyValues(w, []keyValue{
-			{"Name", v.Name}, {"Admin", yesNo(v.Admin)}, {"Created", v.CreatedAt}, {"Disabled", orDash(v.DisabledAt)},
-		})
+	return a.write(v, func(w io.Writer) error { return writePrincipalFields(w, v) })
+}
+
+func writePrincipalTable(w io.Writer, views []identity.Principal) error {
+	rows := make([][]string, len(views))
+	for i, v := range views {
+		rows[i] = []string{v.Name, yesNo(v.Admin), v.CreatedAt, orDash(v.DisabledAt)}
+	}
+	return writeTable(w, []string{"NAME", "ADMIN", "CREATED", "DISABLED"}, rows)
+}
+
+func writePrincipalFields(w io.Writer, v identity.Principal) error {
+	return writeKeyValues(w, []keyValue{
+		{"Name", v.Name}, {"Admin", yesNo(v.Admin)}, {"Created", v.CreatedAt}, {"Disabled", orDash(v.DisabledAt)},
 	})
 }
 
@@ -226,14 +234,7 @@ func (b *builder) serverKeyCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := a.write(v, func(w io.Writer) error {
-					_, err := fmt.Fprintln(w, v.Secret)
-					return err
-				}); err != nil {
-					return err
-				}
-				_, err = fmt.Fprintf(a.rt.Err, "Store this key now: it cannot be shown again. Its prefix is %s.\n", v.Prefix)
-				return err
+				return writeNewKey(a.rt, a.json, v)
 			})
 		},
 	}
@@ -289,6 +290,19 @@ func (b *builder) serverKeyCommand() *cobra.Command {
 
 	cmd.AddCommand(create, list, revoke)
 	return cmd
+}
+
+// writeNewKey prints a new key on standard output, the only time it is shown,
+// with a warning on standard error.
+func writeNewKey(rt Runtime, asJSON bool, v identity.NewKey) error {
+	if err := writeResult(rt.Out, asJSON, v, func(w io.Writer) error {
+		_, err := fmt.Fprintln(w, v.Secret)
+		return err
+	}); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(rt.Err, "Store this key now: it cannot be shown again. Its prefix is %s.\n", v.Prefix)
+	return err
 }
 
 func writeKeyTable(w io.Writer, views []identity.Key) error {
@@ -403,9 +417,7 @@ func (b *builder) serverProjectCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return a.write(v, func(w io.Writer) error {
-					return writeKeyValues(w, []keyValue{{"ID", v.ID}, {"Slug", v.Slug}, {"Name", v.Name}})
-				})
+				return a.write(v, func(w io.Writer) error { return writeNewProject(w, v) })
 			})
 		},
 	}
@@ -453,11 +465,7 @@ func (b *builder) serverProjectArchiveCommand(use, short, long string,
 				if err != nil {
 					return err
 				}
-				return a.write(v, func(w io.Writer) error {
-					return writeKeyValues(w, []keyValue{
-						{"ID", v.ID}, {"Slug", v.Slug}, {"Name", v.Name}, {"Archived", orDash(v.ArchivedAt)},
-					})
-				})
+				return a.write(v, func(w io.Writer) error { return writeProjectFields(w, v) })
 			})
 		},
 	}
@@ -492,6 +500,16 @@ func (b *builder) serverProjectDeleteCommand() *cobra.Command {
 	f.StringVar(&confirmSlug, "confirm", "", "the project's slug again, to confirm (required)")
 	f.BoolVar(&dryRun, "dry-run", false, "show what would be deleted without deleting")
 	return cmd
+}
+
+func writeNewProject(w io.Writer, v service.ProjectView) error {
+	return writeKeyValues(w, []keyValue{{"ID", v.ID}, {"Slug", v.Slug}, {"Name", v.Name}})
+}
+
+func writeProjectFields(w io.Writer, v service.ProjectView) error {
+	return writeKeyValues(w, []keyValue{
+		{"ID", v.ID}, {"Slug", v.Slug}, {"Name", v.Name}, {"Archived", orDash(v.ArchivedAt)},
+	})
 }
 
 func writeProjectTable(w io.Writer, views []service.ProjectView) error {

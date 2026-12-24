@@ -22,7 +22,7 @@ const (
 	pageLimit = 500
 )
 
-// request is one call of a route. path is below the project's and escaped.
+// request is one call of a route. path is below the client's root and escaped.
 type request struct {
 	method string
 	path   string
@@ -43,7 +43,7 @@ func (c *Client) do(ctx context.Context, r request, out any) (int, error) {
 		}
 		body = bytes.NewReader(data)
 	}
-	target := c.base + "/v1/projects/" + url.PathEscape(c.project) + r.path
+	target := c.base + c.root + r.path
 	if len(r.query) > 0 {
 		target += "?" + r.query.Encode()
 	}
@@ -63,16 +63,17 @@ func (c *Client) do(ctx context.Context, r request, out any) (int, error) {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
+	changes := r.method != http.MethodGet && r.query.Get("dry_run") != "true"
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, c.transportError(ctx, bounded, r.method, err)
+		return 0, c.transportError(ctx, bounded, changes, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 		if err != nil {
-			return 0, c.transportError(ctx, bounded, r.method, err)
+			return 0, c.transportError(ctx, bounded, changes, err)
 		}
 		return 0, c.responseError(r.kind, resp.StatusCode, []byte(c.redact(string(data))))
 	}
@@ -84,7 +85,7 @@ func (c *Client) do(ctx context.Context, r request, out any) (int, error) {
 	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, c.transportError(ctx, bounded, r.method, err)
+		return 0, c.transportError(ctx, bounded, changes, err)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return 0, errors.New(c.redact(fmt.Sprintf("reading the answer of %s: %v", c.base, err)))
@@ -112,8 +113,8 @@ func (c *Client) checkVersion(header string) error {
 }
 
 // transportError words a failure to exchange a request. The cause is not
-// wrapped, as it could hold the key.
-func (c *Client) transportError(ctx, bounded context.Context, method string, cause error) error {
+// wrapped, as it could hold the key. changes says the request could have made one.
+func (c *Client) transportError(ctx, bounded context.Context, changes bool, cause error) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("request to %s: %w", c.base, err)
 	}
@@ -125,10 +126,10 @@ func (c *Client) transportError(ctx, bounded context.Context, method string, cau
 		if failed, ok := errors.AsType[*url.Error](cause); ok {
 			cause = failed.Err
 		}
-		msg = fmt.Sprintf("cannot reach the %s server at %s: %s; check remote.url and that the server is running",
-			names.Binary, c.base, c.redact(cause.Error()))
+		msg = fmt.Sprintf("cannot reach the %s server at %s: %s; check %s and that the server is running",
+			names.Binary, c.base, c.redact(cause.Error()), c.words.url)
 	}
-	if method != http.MethodGet {
+	if changes {
 		msg += "; the change may or may not have been made"
 	}
 	return newError(msg, ErrUnreachable)

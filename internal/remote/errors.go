@@ -86,14 +86,14 @@ func (c *Client) responseError(kind routeKind, status int, data []byte) error {
 	msg := d.Message
 	switch d.Code {
 	case "unauthenticated":
-		return newError(fmt.Sprintf("the server refused the API key: %s; check that the variable named by remote.key_env holds a current key", msg),
+		return newError(fmt.Sprintf("the server refused the API key: %s; check that %s holds a current key", msg, c.words.key),
 			ErrUnauthenticated)
 	case "forbidden":
 		sentinels := []error{ErrForbidden}
 		if kind == bindRoute {
 			sentinels = append(sentinels, service.ErrBindingNeedsWrite)
 		}
-		return newError(msg+"; ask a server administrator for the access the key's principal lacks", sentinels...)
+		return newError(msg+"; "+c.words.forbidden, sentinels...)
 	case "not_found":
 		return c.notFoundError(kind, msg)
 	case "invalid":
@@ -155,18 +155,18 @@ func (c *Client) notFoundError(kind routeKind, msg string) error {
 func (c *Client) foreignError(status int) error {
 	switch {
 	case status == http.StatusUnauthorized:
-		return newError(fmt.Sprintf("%s refused the API key (HTTP %d); check that the variable named by remote.key_env holds a current key",
-			c.base, status), ErrUnauthenticated)
+		return newError(fmt.Sprintf("%s refused the API key (HTTP %d); check that %s holds a current key",
+			c.base, status, c.words.key), ErrUnauthenticated)
 	case status == http.StatusForbidden:
 		return newError(fmt.Sprintf("%s forbade the request (HTTP %d); check the access of the key and of any proxy in between",
 			c.base, status), ErrForbidden)
 	case status >= 300 && status < 400:
-		return newError(fmt.Sprintf("%s answered with a redirect (HTTP %d), which is not followed; set remote.url to the server's own address",
-			c.base, status))
+		return newError(fmt.Sprintf("%s answered with a redirect (HTTP %d), which is not followed; set %s to the server's own address",
+			c.base, status, c.words.url))
 	case status == http.StatusBadGateway, status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
 		return newError(fmt.Sprintf("the %s server at %s is not serving (HTTP %d); check that it is running",
 			names.Binary, c.base, status), ErrUnreachable)
 	}
-	return newError(fmt.Sprintf("%s gave an unexpected response (HTTP %d); check that remote.url is a %s server",
-		c.base, status, names.Binary))
+	return newError(fmt.Sprintf("%s gave an unexpected response (HTTP %d); check that %s is a %s server",
+		c.base, status, c.words.url, names.Binary))
 }

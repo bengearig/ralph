@@ -86,8 +86,8 @@ flowchart TB
     cli --> svc
     cli --> planshare
     mcpstdio --> svc
-    cli -. "remote mode (planned)" .-> api
-    mcpstdio -. "remote mode (planned)" .-> api
+    cli -- "connected clone, ralph remote" --> api
+    mcpstdio -- "connected clone" --> api
     mcphttp --> auth
     api --> auth
     auth --> svc
@@ -168,7 +168,8 @@ CLI satisfies over its database. What only works with that database, such as pro
 CLI reaches through one local backend, a single place to refuse it.
 `internal/remote` implements the same interfaces over the API, matching the errors the services return, and keeps the
 record of the servers this machine has approved. `ralph connect` uses it to bind a clone's repository and write the
-`remote.*` settings; the other commands and the MCP server do not use the server yet.
+`remote.*` settings. In a connected clone the CLI and the stdio MCP server then use it in place of the local database,
+and refuse what has no counterpart there yet. `ralph remote` administers a server through it.
 
 `ralph serve` also runs a processor for each project in its database, with the same notifiers as a local project's. Each
 project has at most one pass running, a bounded number of passes run at once, and a pass takes one batch before the next

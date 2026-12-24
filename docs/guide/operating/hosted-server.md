@@ -9,8 +9,9 @@ order: 4
 keys. You run it yourself, and you set it up in a shell: `ralph server` administers its database, and `curl` or your
 own client calls the API.
 
-**The CLI cannot yet work from a server.** [`ralph connect`](../reference/cli/connect.md) connects a clone to a project
-on one, but the planning commands, the loop, pull requests and Claude Code still work on a local database only.
+**A clone can plan on a server, but not yet run its loop.** [`ralph connect`](../reference/cli/connect.md) connects a
+clone to a project on one. Planning, documents, search and Claude Code's tools then work on the server's plan. The loop,
+pull requests and the other commands that still need a local database are refused in a connected clone.
 
 ## What it is, and its limits
 
@@ -158,6 +159,19 @@ ralph server grant remove ci recipes --config "$SERVER_CONFIG"
 
 Both ask for confirmation; `--yes` skips it. A revoked, expired or disabled key, and a removed grant, take effect on
 the next request.
+
+## Administer it from elsewhere
+
+[`ralph remote`](../reference/cli/remote.md) manages projects, principals, keys and grants over the API, so it needs no
+access to the database. It reads an administrator's key from `RALPH_ADMIN_KEY`, or the variable `--key-env` names:
+
+```sh
+export RALPH_ADMIN_KEY="$RALPH_API_KEY"
+ralph remote principal list --url http://127.0.0.1:8080
+```
+
+Without `--url` it uses the server of a [connected clone](../reference/cli/connect.md). A server elsewhere needs
+`https`. Unlike `ralph server`, it refuses a change that would leave no administrator with a usable key.
 
 ## Call the API
 

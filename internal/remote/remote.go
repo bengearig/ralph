@@ -58,8 +58,11 @@ type Options struct {
 // Client is one project on a server.
 type Client struct {
 	// base is the server's address, without a trailing slash.
-	base    string
+	base string
+	// root is the path every request's is below.
+	root    string
 	project string
+	words   wording
 	// authorize and redact hold the key, so that printing a Client cannot show it.
 	authorize func(http.Header)
 	redact    func(string) string
@@ -72,16 +75,43 @@ type Client struct {
 	implicit bool
 }
 
+// wording is how errors name what the person has to check.
+type wording struct {
+	// url is the setting or flag that gave the server's address.
+	url string
+	// key is what holds the API key.
+	key string
+	// forbidden is what to do about a refused request.
+	forbidden string
+}
+
+var projectWording = wording{
+	url:       "remote.url",
+	key:       "the variable named by remote.key_env",
+	forbidden: "ask a server administrator for the access the key's principal lacks",
+}
+
 // New returns the client of a project. It returns an error wrapping
 // domain.ErrInvalid for options it cannot make requests with; no error repeats
 // the key or the URL.
 func New(o Options) (*Client, error) {
-	base, err := baseURL(o.URL)
+	c, err := newTransport(o)
 	if err != nil {
 		return nil, err
 	}
 	if !isSegment(o.Project) {
 		return nil, fmt.Errorf("%w: a project slug is needed", domain.ErrInvalid)
+	}
+	c.project = o.Project
+	c.root = "/v1/projects/" + url.PathEscape(o.Project)
+	return c, nil
+}
+
+// newTransport is New without the project.
+func newTransport(o Options) (*Client, error) {
+	base, err := baseURL(o.URL)
+	if err != nil {
+		return nil, err
 	}
 	key := o.Key
 	if key == "" || strings.IndexFunc(key, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
@@ -92,7 +122,7 @@ func New(o Options) (*Client, error) {
 	}
 	c := &Client{
 		base:      base,
-		project:   o.Project,
+		words:     projectWording,
 		authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+key) },
 		redact:    func(s string) string { return strings.ReplaceAll(s, key, "[redacted]") },
 		version:   o.Version,
