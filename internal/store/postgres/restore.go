@@ -14,10 +14,16 @@ var _ store.Restorer = (*Store)(nil)
 // ones whose sequences it raises.
 var restoredTables = []string{"initiatives", "milestones", "tasks", "task_notes", "documents", "imports"}
 
-// ListOrphanCards returns the records RestorePlan would delete.
-func (s *Store) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
+// leftoverCards is orphanCards without the records of resources that the events
+// of a project other than $1 are about.
+const leftoverCards = `(` + orphanCards + `) AND NOT EXISTS (SELECT 1 FROM events e
+	WHERE e.project_id <> $1 AND e.kind = cards.kind AND e.resource_id = cards.entity_id)`
+
+// ListOrphanCards returns the leftover records a restore into the project lists
+// and deletes.
+func (s *Store) ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error) {
 	return queryAll(ctx, s.q, "listing leftover card records", scanCard,
-		`SELECT `+cardColumns+` FROM cards WHERE `+orphanCards+` ORDER BY kind, entity_id, provider`)
+		`SELECT `+cardColumns+` FROM cards WHERE `+leftoverCards+` ORDER BY kind, entity_id, provider`, projectID)
 }
 
 // RestorePlan loads the snapshot into the empty project with its IDs, stable
@@ -35,8 +41,11 @@ func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 		if err := store.CheckSnapshotRepositories(ctx, tx, p); err != nil {
 			return err
 		}
+		if err := store.CheckSnapshotMeta(ctx, tx, p); err != nil {
+			return err
+		}
 		// Before the inserts, which can give a leftover record a resource again.
-		if _, err := tx.q.Exec(ctx, `DELETE FROM cards WHERE `+orphanCards); err != nil {
+		if err := tx.deleteLeftoverCards(ctx, p); err != nil {
 			return fmt.Errorf("restoring plan: deleting leftover card records: %w", err)
 		}
 		if err := tx.insertSnapshotRows(ctx, p); err != nil {
@@ -50,6 +59,19 @@ func (s *Store) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
 		}
 		return nil
 	})
+}
+
+func (s *Store) deleteLeftoverCards(ctx context.Context, p store.PlanSnapshot) error {
+	if _, err := s.q.Exec(ctx, `DELETE FROM cards WHERE `+leftoverCards, p.ProjectID); err != nil {
+		return err
+	}
+	for _, o := range p.CardOwners() {
+		if _, err := s.q.Exec(ctx, `DELETE FROM cards WHERE kind = $1 AND entity_id = $2 AND (`+orphanCards+`)`,
+			string(o.Kind), o.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) requireEmptyProject(ctx context.Context, projectID int64) error {

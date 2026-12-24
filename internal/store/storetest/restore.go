@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
 )
@@ -41,7 +42,8 @@ type restorable interface {
 
 type restoreWorld struct {
 	restorable
-	target RestoreTarget
+	target    RestoreTarget
+	projectID int64
 }
 
 var restoreCases = []struct {
@@ -68,6 +70,8 @@ var restoreCases = []struct {
 	{"refuses-unbound-repository", restoreRefusesUnboundRepository},
 	{"list-orphan-cards", restoreListOrphanCards},
 	{"refuses-a-taken-id", restoreRefusesATakenID},
+	{"keeps-other-projects-leftover-cards", restoreKeepsOtherProjectsLeftoverCards},
+	{"keeps-shared-meta", restoreKeepsSharedMeta},
 }
 
 // RunRestore checks store.Restorer against new targets from f.
@@ -92,7 +96,7 @@ func newRestoreWorld(t *testing.T, f restoreFactory) (restoreWorld, domain.Proje
 	if err := st.CreateProject(t.Context(), &p); err != nil {
 		t.Fatal(err)
 	}
-	return restoreWorld{st, target}, p
+	return restoreWorld{st, target, p.ID}, p
 }
 
 const counterPrefix = "counter:"
@@ -777,7 +781,7 @@ func saveCards(t *testing.T, s restoreWorld, cards ...taskmanager.Record) {
 
 func orphans(t *testing.T, s restoreWorld) []taskmanager.Record {
 	t.Helper()
-	got, err := s.ListOrphanCards(t.Context())
+	got, err := s.ListOrphanCards(t.Context(), s.projectID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -950,4 +954,77 @@ func restoreRefusesATakenID(t *testing.T, f restoreFactory) {
 		t.Fatalf("error = %v, want %v", err, store.ErrConflict)
 	}
 	assertUnchanged(t, s, before)
+}
+
+// A deleted resource's card record stays until its project's processor has
+// cancelled the card.
+func restoreKeepsOtherProjectsLeftoverCards(t *testing.T, f restoreFactory) {
+	s, p := newRestoreWorld(t, f)
+	ctx := t.Context()
+	other, live := otherPlan(t, s)
+	snap := Snapshot(t, p.ID)
+	restored := snap.Tasks[0].ID
+	gone := []taskmanager.Record{
+		{Kind: domain.KindTask, EntityID: 100, Provider: "jira", Key: "OTH-4"},
+		// Its number is one the snapshot restores.
+		{Kind: domain.KindTask, EntityID: restored, Provider: "linear", Key: "OTH-5"},
+	}
+	saveCards(t, s, gone...)
+	for _, c := range gone {
+		e := event.Event{
+			Type: event.TaskDeleted, Version: 1, ProjectID: other.ID, Kind: c.Kind, ResourceID: c.EntityID,
+			Payload: []byte(`{}`),
+		}
+		if err := s.InTx(ctx, func(tx store.Store) error { return tx.AppendEvent(ctx, &e) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := orphans(t, s); len(got) != 0 {
+		t.Errorf("leftovers = %+v, want none of the other project's", got)
+	}
+
+	if err := s.RestorePlan(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+
+	kept, err := s.GetCard(ctx, domain.KindTask, 100, "jira")
+	if err != nil || kept.Key != "OTH-4" {
+		t.Errorf("the other project's leftover = %+v, %v", kept, err)
+	}
+	if got, err := s.GetCard(ctx, domain.KindTask, restored, "linear"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a leftover attached to a restored task: %+v, %v", got, err)
+	}
+	got, err := s.ListProjectCards(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, live) {
+		t.Errorf("cards:\n got %+v\nwant %+v", got, live)
+	}
+}
+
+func restoreKeepsSharedMeta(t *testing.T, f restoreFactory) {
+	s, p := newRestoreWorld(t, f)
+	ctx := t.Context()
+	otherPlan(t, s)
+	if _, err := s.SetMetaIfAbsent(ctx, "alpha", "theirs"); err != nil {
+		t.Fatal(err)
+	}
+	snap := Snapshot(t, p.ID)
+	before := s.state(t)
+	err := s.RestorePlan(ctx, snap)
+	if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), `"alpha"`) || strings.Contains(err.Error(), "theirs") {
+		t.Fatalf("error = %v, want ErrConflict naming the key and not its value", err)
+	}
+	assertUnchanged(t, s, before)
+
+	snap.Meta["alpha"] = "theirs"
+	if err := s.RestorePlan(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range snap.Meta {
+		if got, err := s.GetMeta(ctx, key); err != nil || got != want {
+			t.Errorf("metadata %q = %q, %v; want %q", key, got, err, want)
+		}
+	}
 }

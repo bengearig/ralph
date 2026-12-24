@@ -503,8 +503,8 @@ func (s retitlingStore) InTx(ctx context.Context, fn func(store.Store) error) er
 	return s.Store.InTx(ctx, func(tx store.Store) error { return fn(retitlingStore{tx}) })
 }
 
-func (s retitlingStore) ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error) {
-	return s.Store.(store.Restorer).ListOrphanCards(ctx)
+func (s retitlingStore) ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error) {
+	return s.Store.(store.Restorer).ListOrphanCards(ctx, projectID)
 }
 
 func (s retitlingStore) RestorePlan(ctx context.Context, p store.PlanSnapshot) error {
@@ -544,7 +544,7 @@ func (g *target) leftovers(t *testing.T) []taskmanager.Record {
 	} {
 		ok(t, g.st.SaveCard(t.Context(), c))
 	}
-	return must(g.st.ListOrphanCards(t.Context()))
+	return must(g.st.ListOrphanCards(t.Context(), g.projectID))
 }
 
 func leftoverWarnings(r RebuildReport) []string {
@@ -576,7 +576,7 @@ func TestRebuildReportsLeftoverCards(t *testing.T) {
 	if got := leftoverWarnings(dry); !dry.OK || !slices.Equal(got, want("would remove")) {
 		t.Errorf("dry run: ok = %v, warnings = %q", dry.OK, got)
 	}
-	if got := must(g.st.ListOrphanCards(t.Context())); !slices.Equal(got, before) {
+	if got := must(g.st.ListOrphanCards(t.Context(), g.projectID)); !slices.Equal(got, before) {
 		t.Errorf("dry run left %+v, want %+v", got, before)
 	}
 
@@ -584,7 +584,7 @@ func TestRebuildReportsLeftoverCards(t *testing.T) {
 	if got := leftoverWarnings(r); !slices.Equal(got, want("removed")) {
 		t.Errorf("warnings = %q", got)
 	}
-	if got := must(g.st.ListOrphanCards(t.Context())); len(got) != 0 {
+	if got := must(g.st.ListOrphanCards(t.Context(), g.projectID)); len(got) != 0 {
 		t.Errorf("leftovers = %+v", got)
 	}
 }
@@ -600,7 +600,7 @@ func TestRebuildVerificationFailureKeepsLeftoverCards(t *testing.T) {
 	if r.OK || len(leftoverWarnings(r)) != 0 {
 		t.Errorf("report = %+v", r)
 	}
-	if got := must(g.st.ListOrphanCards(t.Context())); !slices.Equal(got, before) {
+	if got := must(g.st.ListOrphanCards(t.Context(), g.projectID)); !slices.Equal(got, before) {
 		t.Errorf("leftovers = %+v, want %+v", got, before)
 	}
 }

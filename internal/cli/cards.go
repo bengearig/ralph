@@ -135,7 +135,7 @@ func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply boo
 	if err != nil {
 		return err
 	}
-	report, err := (&cards.Reconciler{Engine: engine, Finder: a.svc}).Reconcile(ctx, opts)
+	report, err := (&cards.Reconciler{Engine: engine, Finder: a.svc, Elsewhere: a.svc.InAnotherProject}).Reconcile(ctx, opts)
 	if err != nil {
 		return err
 	}

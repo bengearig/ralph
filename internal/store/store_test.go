@@ -113,4 +113,6 @@ type restorerStub struct{}
 
 func (restorerStub) RestorePlan(context.Context, PlanSnapshot) error { return nil }
 
-func (restorerStub) ListOrphanCards(context.Context) ([]taskmanager.Record, error) { return nil, nil }
+func (restorerStub) ListOrphanCards(context.Context, int64) ([]taskmanager.Record, error) {
+	return nil, nil
+}

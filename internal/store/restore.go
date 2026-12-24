@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,11 +53,14 @@ type ImportLinkRow struct {
 // creates no chunks. It is optional: the Store interface does not include it.
 //
 // ListOrphanCards returns the card records whose initiative, milestone or task
-// is in no project, ordered by kind, entity ID and provider. RestorePlan deletes
-// them, so that none attaches to a resource that reuses the number.
+// is in no project, ordered by kind, entity ID and provider, leaving out those
+// that another project's events are about. RestorePlan into projectID deletes
+// them, so that none attaches to a resource that reuses the number. It also
+// deletes, without their being listed, any others in no project whose number the
+// snapshot restores.
 type Restorer interface {
 	RestorePlan(ctx context.Context, p PlanSnapshot) error
-	ListOrphanCards(ctx context.Context) ([]taskmanager.Record, error)
+	ListOrphanCards(ctx context.Context, projectID int64) ([]taskmanager.Record, error)
 }
 
 // CheckRestoreTarget fails the way RestorePlan does when the project already
@@ -107,31 +113,69 @@ func RestoreTargetError(initiatives, documents, imports, sources, cards int) err
 	return fmt.Errorf("restoring plan: target project already holds %s: %w", strings.Join(found, ", "), ErrConflict)
 }
 
+// CardOwner names a resource that can have a card.
+type CardOwner struct {
+	Kind domain.Kind
+	ID   int64
+}
+
+// CardOwners lists the initiatives, milestones and tasks of the snapshot.
+func (p PlanSnapshot) CardOwners() []CardOwner {
+	owners := make([]CardOwner, 0, len(p.Initiatives)+len(p.Milestones)+len(p.Tasks))
+	for _, i := range p.Initiatives {
+		owners = append(owners, CardOwner{domain.KindInitiative, i.ID})
+	}
+	for _, m := range p.Milestones {
+		owners = append(owners, CardOwner{domain.KindMilestone, m.ID})
+	}
+	for _, t := range p.Tasks {
+		owners = append(owners, CardOwner{domain.KindTask, t.ID})
+	}
+	return owners
+}
+
+// CheckSnapshotMeta refuses a snapshot that would change a metadata value of a
+// database holding several projects, which all of them share.
+func CheckSnapshotMeta(ctx context.Context, st Store, p PlanSnapshot) error {
+	if len(p.Meta) == 0 {
+		return nil
+	}
+	projects, err := st.ListProjects(ctx)
+	if err != nil {
+		return fmt.Errorf("restoring plan: %w", err)
+	}
+	if len(projects) <= 1 {
+		return nil
+	}
+	for _, key := range slices.Sorted(maps.Keys(p.Meta)) {
+		value, err := st.GetMeta(ctx, key)
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
+			return fmt.Errorf("restoring plan: %w", err)
+		case value != p.Meta[key]:
+			return fmt.Errorf("restoring plan: the database's other projects share its metadata %q, which holds another value: %w",
+				key, ErrConflict)
+		}
+	}
+	return nil
+}
+
 // CheckSnapshotOwners requires the initiative of every source and the entity of
 // every card to be in the snapshot. Cards have no foreign key, and that of a
 // source also accepts another project's initiative.
 func CheckSnapshotOwners(p PlanSnapshot) error {
-	type owner struct {
-		kind domain.Kind
-		id   int64
-	}
-	owners := map[owner]bool{}
-	for _, i := range p.Initiatives {
-		owners[owner{domain.KindInitiative, i.ID}] = true
-	}
-	for _, m := range p.Milestones {
-		owners[owner{domain.KindMilestone, m.ID}] = true
-	}
-	for _, t := range p.Tasks {
-		owners[owner{domain.KindTask, t.ID}] = true
+	owners := map[CardOwner]bool{}
+	for _, o := range p.CardOwners() {
+		owners[o] = true
 	}
 	for _, src := range p.Sources {
-		if !owners[owner{domain.KindInitiative, src.InitiativeID}] {
+		if !owners[CardOwner{domain.KindInitiative, src.InitiativeID}] {
 			return fmt.Errorf("restoring plan: source %s: initiative %d is not in the snapshot: %w", src.Ref(), src.InitiativeID, ErrNotFound)
 		}
 	}
 	for _, c := range p.Cards {
-		if !owners[owner{c.Kind, c.EntityID}] {
+		if !owners[CardOwner{c.Kind, c.EntityID}] {
 			return fmt.Errorf("restoring plan: %s card %q: %s %d is not in the snapshot: %w", c.Provider, c.Key, c.Kind, c.EntityID, ErrNotFound)
 		}
 	}
