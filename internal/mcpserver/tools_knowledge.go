@@ -170,11 +170,14 @@ func (t *tools) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn)
 		return nil, service.SearchView{}, err
 	}
 	v, err := t.svc.Search(ctx, service.SearchInput{Query: in.Query, Kinds: kinds, InitiativeID: iID, Limit: in.Limit, IncludeArchived: in.IncludeArchived})
-	return nil, v, searchError(err)
+	return nil, v, t.searchError(err)
 }
 
-func searchError(err error) error {
+func (t *tools) searchError(err error) error {
 	if errors.Is(err, embed.ErrUnavailable) || errors.Is(err, search.ErrNotIndexed) {
+		if t.connected {
+			return fmt.Errorf("%w (tell the user; the server's administrator looks after its search index)", err)
+		}
 		return fmt.Errorf("%w (tell the user; they can start the embedding provider or run the %s index command)", err, names.Binary)
 	}
 	return toolError(err)

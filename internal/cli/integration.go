@@ -35,6 +35,14 @@ func skipsFreshness(cmd *cobra.Command) bool {
 	return false
 }
 
+// preRun runs before every command.
+func (b *builder) preRun(cmd *cobra.Command, args []string) error {
+	if err := b.checkFreshness(cmd, args); err != nil {
+		return err
+	}
+	return b.refuseInConnectedClone(cmd)
+}
+
 // checkFreshness runs the hook before every command that opens a project.
 func (b *builder) checkFreshness(cmd *cobra.Command, _ []string) error {
 	if skipsFreshness(cmd) {

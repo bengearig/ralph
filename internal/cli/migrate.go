@@ -29,8 +29,9 @@ func (b *builder) migratePocCommand() *cobra.Command {
 	var from string
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "poc",
-		Short: "Copy the proof of concept's plan into this project",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "poc",
+		Short:       "Copy the proof of concept's plan into this project",
 		Long: "Copy the proof of concept's plan into this project, keeping its display IDs, statuses, times, notes,\n" +
 			"documents, milestone git records, pull request records and imports.\n\n" +
 			"The project must be initialised and hold no initiatives, documents or imports. The source database is\n" +
@@ -147,8 +148,9 @@ func (a *app) writeMigrateReport(r migrate.Report) error {
 func (b *builder) migrateVerifyCommand() *cobra.Command {
 	var from string
 	cmd := &cobra.Command{
-		Use:   "verify",
-		Short: "Compare the proof of concept's plan with this project",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "verify",
+		Short:       "Compare the proof of concept's plan with this project",
 		Long: "Compare the proof of concept's plan with this project, field by field, and print the differences. It\n" +
 			"writes nothing and exits with an error when the plans differ; edits made in this project after the\n" +
 			"migration show up as differences. A source that holds card data is refused.",

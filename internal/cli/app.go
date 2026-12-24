@@ -37,6 +37,7 @@ import (
 	"github.com/bengearig/ralph/internal/storecheck"
 	"github.com/bengearig/ralph/internal/storeopen"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/version"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 	"github.com/bengearig/ralph/internal/writeback"
@@ -95,6 +96,10 @@ type app struct {
 	// chainOverview reads an initiative's state for loop --merge; tests
 	// replace it.
 	chainOverview chainOverviewFunc
+	// buildVersion is the build a server must match; zero means version.Get.
+	buildVersion version.Info
+	// unready is why a connected clone has no backend, or nil.
+	unready error
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -134,7 +139,8 @@ type notFoundError struct{ msg string }
 func (e notFoundError) Error() string { return e.msg }
 func (e notFoundError) Unwrap() error { return store.ErrNotFound }
 
-// openApp discovers the project, loads its configuration and opens its store. The caller closes the app.
+// openApp discovers the project, loads its configuration and opens its store, or
+// in a connected clone the client of its server. The caller closes the app.
 func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appOption) (*app, error) {
 	flagDir, err := flags.GetString("project-dir")
 	if err != nil {
@@ -153,6 +159,14 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
+	if connected(cfg) {
+		a := newApp(rt, projectDir, cfg, newLogger(rt.Err, cfg.Log), opts)
+		a.json = asJSON
+		if err := a.useRemote(); err != nil {
+			return nil, err
+		}
+		return a, nil
+	}
 	if err := requireProjectSetting(cfg); err != nil {
 		return nil, err
 	}
@@ -235,15 +249,21 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 	if err != nil {
 		return nil, err
 	}
-	a := &app{projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
+	a := newApp(rt, projectDir, cfg, log, opts)
 	a.useLocal(svc, st, project)
-	for _, o := range opts {
-		o(a)
-	}
 	if a.local.proc, err = a.newProcessor(svcOpts.Index); err != nil {
 		return nil, err
 	}
 	return a, nil
+}
+
+// newApp returns an app that has no backend yet.
+func newApp(rt Runtime, projectDir string, cfg *config.Config, log *slog.Logger, opts []appOption) *app {
+	a := &app{projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
+	for _, o := range opts {
+		o(a)
+	}
+	return a
 }
 
 // newProcessor builds the processor of the app's project over its notifiers,
@@ -328,6 +348,10 @@ func withWriteBackTracker(f func() (issuetracker.Tracker, error)) appOption {
 			a.writeBackTracker = f
 		}
 	}
+}
+
+func withBuildVersion(v version.Info) appOption {
+	return func(a *app) { a.buildVersion = v }
 }
 
 func withHarnessLookup(f harnessLookup) appOption {
@@ -430,14 +454,19 @@ func lookupEnviron(environ []string, name string) (string, bool) {
 	return "", false
 }
 
-// Close releases the store.
-func (a *app) Close() error { return a.local.st.Close() }
+// Close releases the store; a connected clone has none.
+func (a *app) Close() error {
+	if a.local == nil {
+		return nil
+	}
+	return a.local.st.Close()
+}
 
 // appOptions are the builder's replacements for the parts of an app.
 func (b *builder) appOptions() []appOption {
 	return []appOption{
 		withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker),
-		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness),
+		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness), withBuildVersion(b.buildVersion),
 	}
 }
 
@@ -446,6 +475,9 @@ func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *ap
 	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), b.appOptions()...)
 	if err != nil {
 		return err
+	}
+	if a.unready != nil && cmd.Annotations[annotationAllowUnready] == "" {
+		return errors.Join(a.unready, a.Close())
 	}
 	a.watchClock = b.watchClock
 	a.chainOverview = b.chainOverview

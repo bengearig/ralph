@@ -10,6 +10,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/gitnaming"
+	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 )
 
@@ -22,10 +23,22 @@ func EffectiveBase(g domain.InitiativeGit, repo service.RepositoryView) string {
 	return repo.BaseBranch
 }
 
+// currentRepository is the repository of the work tree: in a connected clone the
+// one remote.repository names, else the primary.
+func currentRepository(cfg *config.Config) (string, error) {
+	if cfg.Remote.URL == "" {
+		return PrimaryRepository, nil
+	}
+	if cfg.Remote.Repository == "" {
+		return "", fmt.Errorf("%w: remote.repository is not set; run `%s connect`", domain.ErrInvalid, names.Binary)
+	}
+	return cfg.Remote.Repository, nil
+}
+
 // NewInput builds the Input for a milestone of the project whose work tree
 // holds projectDir. It returns store.ErrNotFound for another project's
 // milestone and an error wrapping domain.ErrInvalid for a milestone outside
-// the project's primary repository or a repository without a base branch.
+// the work tree's repository or a repository without a base branch.
 func NewInput(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
 	// Refuses a one-off's hidden milestone unless svc can see it.
 	if _, err := svc.GetMilestone(ctx, milestoneID); err != nil {
@@ -41,7 +54,11 @@ func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.
 	if err != nil {
 		return Input{}, err
 	}
-	repo, err := CheckRepository(ctx, svc, milestoneID, PrimaryRepository)
+	current, err := currentRepository(cfg)
+	if err != nil {
+		return Input{}, err
+	}
+	repo, err := CheckRepository(ctx, svc, milestoneID, current)
 	if err != nil {
 		return Input{}, err
 	}
@@ -51,6 +68,10 @@ func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.
 	initiative, err := svc.MilestoneInitiativeGit(ctx, milestoneID)
 	if err != nil {
 		return Input{}, err
+	}
+	// Initiative branches are kept in the primary repository only.
+	if !repo.Primary {
+		initiative = domain.InitiativeGit{}
 	}
 	work, err := git.Open(ctx, projectDir)
 	if err != nil {

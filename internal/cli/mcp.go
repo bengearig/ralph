@@ -20,16 +20,23 @@ func (b *builder) mcpCommand() *cobra.Command {
 		Short: "Serve the project's store to an agent harness over MCP (stdio)",
 		Long: `Runs an MCP server on stdin/stdout for the project in the current directory.
 Agent harnesses launch it themselves; ` + "`" + names.Binary + " init`" + ` registers it with Claude Code.
+In a connected clone it works on the server's project. When the server is not approved on this machine
+or the API key is missing, it still starts and every tool call reports why.
 Logs go to stderr because stdout carries the protocol.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationSkipAuto: "true", annotationAllowUnready: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			fresh := b.freshness(cmd)
 			if fresh.warning != "" {
 				_, _ = fmt.Fprintln(b.rt.Err, fresh.warning)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				if a.unready != nil {
+					_, _ = fmt.Fprintf(a.rt.Err, "%s: %v\n", names.Binary, a.unready)
+				}
 				srv := mcpserver.New(a.application, version.Get().Version, newLogger(a.rt.Err, a.cfg.Log), mcpserver.Options{
+					Connected:          connected(a.cfg),
+					Unavailable:        a.unready,
 					ConfirmOutline:     a.cfg.Receive.ConfirmOutline,
 					Notice:             instructionNotice(fresh),
 					ProjectRoot:        a.projectDir,

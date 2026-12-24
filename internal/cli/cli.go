@@ -69,7 +69,7 @@ func newBuilder(rt Runtime) *builder {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 
-		PersistentPreRunE: a.checkFreshness,
+		PersistentPreRunE: a.preRun,
 	}
 	root.SetIn(rt.In)
 	root.SetOut(rt.Out)

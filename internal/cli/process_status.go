@@ -47,7 +47,7 @@ those have failed, then one line for each failed item, newest first, up to
 "process --once --retry-now" retries it at once. Failed items do not fail the
 command.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationNotConnected: "true", annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				st, err := a.processStatus(ctx)

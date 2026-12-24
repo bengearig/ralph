@@ -59,7 +59,9 @@ func (b *builder) initCommand() *cobra.Command {
 			"storage.allow_unsafe_path is true.\n\n" +
 			"With storage.driver postgres there is no database file: storage.postgres.project names the\n" +
 			"checkout's project, which is created in the database when it is missing. The database must have\n" +
-			"been prepared with " + names.Binary + " db migrate.",
+			"been prepared with " + names.Binary + " db migrate.\n\n" +
+			"In a connected clone (remote.url is set, see " + names.Binary + " connect) no database is made or opened, the\n" +
+			"files of this clone are ignored in .gitignore instead, and --force keeps config.yaml.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -138,9 +140,12 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored := func(path string) bool {
 		return slices.Contains(existing.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	if ignored(cfgRow.Path) {
+	switch {
+	case ignored(cfgRow.Path):
 		cfgRow.Action, cfgRow.Note = label(actionUnchanged), ignoredNote
-	} else {
+	case force && connected(existing.Config):
+		cfgRow.Action, cfgRow.Note = label(actionUnchanged), "kept: it holds the connection to the server"
+	default:
 		if action, err = initConfigFile(cfgPath, force, dryRun); err != nil {
 			return nil, err
 		}
@@ -155,21 +160,26 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored = func(path string) bool {
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	storeOpts := rt.openOptions(dir, loaded.Config)
-	// After the config file, so a refused user has somewhere to set the override.
-	if err := storeopen.Check(storeOpts); err != nil {
-		return nil, err
-	}
-	if err := requireProjectSetting(loaded.Config); err != nil {
-		return nil, err
-	}
-	action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
-	if err != nil {
-		return nil, err
-	}
-	// A Postgres store has no database file to report.
-	if loaded.Config.Storage.Driver == config.StorageDriverSQLite {
-		rows = append(rows, initRow{Path: relPath(dir, config.StoragePath(dir, loaded.Config)), Action: label(action)})
+	// A connected clone has no database, only files of its own to ignore.
+	ignoreLines := cloneIgnoreLines
+	if !connected(loaded.Config) {
+		ignoreLines = []string{ignoreLine}
+		storeOpts := rt.openOptions(dir, loaded.Config)
+		// After the config file, so a refused user has somewhere to set the override.
+		if err := storeopen.Check(storeOpts); err != nil {
+			return nil, err
+		}
+		if err := requireProjectSetting(loaded.Config); err != nil {
+			return nil, err
+		}
+		action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
+		if err != nil {
+			return nil, err
+		}
+		// A Postgres store has no database file to report.
+		if loaded.Config.Storage.Driver == config.StorageDriverSQLite {
+			rows = append(rows, initRow{Path: relPath(dir, config.StoragePath(dir, loaded.Config)), Action: label(action)})
+		}
 	}
 
 	ignorePath := filepath.Join(dir, ".gitignore")
@@ -177,7 +187,7 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	if ignored(giRow.Path) {
 		giRow.Action, giRow.Note = label(actionUnchanged), ignoredNote
 	} else {
-		if action, err = initGitignore(ignorePath, dryRun, ignoreLine); err != nil {
+		if action, err = initGitignore(ignorePath, dryRun, ignoreLines...); err != nil {
 			return nil, err
 		}
 		giRow.Action = label(action)

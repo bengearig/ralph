@@ -49,7 +49,8 @@ func (b *builder) webhookAddCommand() *cobra.Command {
 				if err := a.writeWebhook(v); err != nil {
 					return err
 				}
-				if secret, ok := a.lookupEnv(v.SecretEnv); !ok || secret == "" {
+				// A connected clone's webhooks are signed with the server's environment.
+				if secret, ok := a.lookupEnv(v.SecretEnv); !connected(a.cfg) && (!ok || secret == "") {
 					_, err = fmt.Fprintf(a.rt.Err, "warning: environment variable %s is not set; deliveries will fail until it is set\n", v.SecretEnv)
 				}
 				return err

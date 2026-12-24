@@ -33,8 +33,9 @@ func (b *builder) loopCommand() *cobra.Command {
 	var milestone, initiative, task string
 	var dryRun, showPrompt, force, merge bool
 	cmd := &cobra.Command{
-		Use:   "loop (--milestone M-n | --initiative I-n [--merge] | --task T-n)",
-		Short: "Run the RALPH loop over a milestone's tasks or a one-off task",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "loop (--milestone M-n | --initiative I-n [--merge] | --task T-n)",
+		Short:       "Run the RALPH loop over a milestone's tasks or a one-off task",
 		Long: fmt.Sprintf(`Runs one fresh, headless harness session per task on the milestone's branch,
 committing each task that reaches DONE. BLOCKED and PROPOSED tasks are skipped.
 The loop stops when nothing loopable remains or loop.max_iterations is reached.

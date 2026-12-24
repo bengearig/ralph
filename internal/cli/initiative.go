@@ -350,8 +350,9 @@ func (b *builder) initiativeDeleteCommand() *cobra.Command {
 func (b *builder) initiativeDropBranchCommand() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
-		Use:   "drop-branch <id>",
-		Short: "Forget an initiative's branch, keeping the git branch",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "drop-branch <id>",
+		Short:       "Forget an initiative's branch, keeping the git branch",
 		Long: fmt.Sprintf(`Clears the record of an initiative's branch, so its milestones work from the
 repository's base branch again. The git branch is kept.
 

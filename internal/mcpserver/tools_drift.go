@@ -12,6 +12,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/remote"
 	"github.com/bengearig/ralph/internal/store"
 )
 
@@ -86,6 +87,10 @@ func (t *tools) milestoneReconcile(ctx context.Context, _ *mcp.CallToolRequest, 
 		}
 		// Apply reports a failed re-check after the writes with this prefix.
 		if strings.HasPrefix(err.Error(), "reconcile applied, but") {
+			return nil, milestoneReconcileOut{}, err
+		}
+		// A write whose answer was lost may have been made.
+		if errors.Is(err, remote.ErrUnreachable) {
 			return nil, milestoneReconcileOut{}, err
 		}
 		return nil, milestoneReconcileOut{}, fmt.Errorf("%w%s", err, notChangedHint)

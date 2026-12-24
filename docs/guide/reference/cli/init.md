@@ -26,6 +26,9 @@ With storage.driver postgres there is no database file: storage.postgres.project
 checkout's project, which is created in the database when it is missing. The database must have
 been prepared with ralph db migrate.
 
+In a connected clone (remote.url is set, see ralph connect) no database is made or opened, the
+files of this clone are ignored in .gitignore instead, and --force keeps config.yaml.
+
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--dry-run` |  | bool | `false` | show what would change without writing anything |

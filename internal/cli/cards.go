@@ -25,8 +25,9 @@ func (b *builder) cardsCommand() *cobra.Command {
 
 func (b *builder) cardsIDCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "id",
-		Short: "Show the store identifier that stamps this clone's cards",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "id",
+		Short:       "Show the store identifier that stamps this clone's cards",
 		Long: "Show the store identifier that tells this clone's cards apart from other clones' in a shared tracker\n" +
 			"project, and where it comes from.",
 		Args: cobra.NoArgs,
@@ -57,8 +58,9 @@ func (b *builder) cardsSyncCommand() *cobra.Command {
 	var initiative string
 	var includeArchived, verbose bool
 	cmd := &cobra.Command{
-		Use:   "sync",
-		Short: "Create and update the cards of existing work",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "sync",
+		Short:       "Create and update the cards of existing work",
 		Long: "Create the cards that existing work is missing, retry failed ones and update stale ones, whatever the\n" +
 			"processor is doing. It exits with code 3 after printing the report when any item failed.",
 		Args: cobra.NoArgs,
@@ -78,8 +80,9 @@ func (b *builder) cardsReconcileCommand() *cobra.Command {
 	var createdAfter string
 	var apply bool
 	cmd := &cobra.Command{
-		Use:   "reconcile",
-		Short: "Find open cards that nothing in ralph owns and cancel them on request",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "reconcile",
+		Short:       "Find open cards that nothing in ralph owns and cancel them on request",
 		Long: "Search the tracker for open cards that carry every configured label and classify each one. A card is an\n" +
 			"orphan when no ralph work owns it. Without --apply nothing changes. --apply moves each orphan to the\n" +
 			"cancelled status and needs --created-after and task_manager.jira.canceled_status; it never deletes a card\n" +

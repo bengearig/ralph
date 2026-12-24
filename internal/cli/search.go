@@ -54,6 +54,10 @@ func (b *builder) searchCommand() *cobra.Command {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				view, err := a.application.Search(ctx, in)
 				if err != nil {
+					// The server's embedding settings are not this clone's to change.
+					if connected(a.cfg) {
+						return err
+					}
 					return withSearchHint(err)
 				}
 				return a.writeSearch(view)
@@ -80,7 +84,9 @@ func (a *app) writeSearch(v service.SearchView) error {
 	for _, w := range v.Warnings {
 		_, _ = fmt.Fprintf(a.rt.Err, "warning: %s\n", w)
 	}
-	if v.Pending > 0 {
+	if v.Pending > 0 && connected(a.cfg) {
+		_, _ = fmt.Fprintf(a.rt.Err, "%d chunk(s) are not embedded yet and cannot match; the server embeds them\n", v.Pending)
+	} else if v.Pending > 0 {
 		_, _ = fmt.Fprintf(a.rt.Err, "%d chunk(s) are not embedded yet and cannot match; run \"%s index\"\n", v.Pending, names.Binary)
 	}
 	if a.json {
@@ -118,8 +124,9 @@ func (b *builder) indexCommand() *cobra.Command {
 	var rebuild bool
 	var noProgress *bool
 	cmd := &cobra.Command{
-		Use:   "index",
-		Short: "Embed every chunk that is not embedded yet",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "index",
+		Short:       "Embed every chunk that is not embedded yet",
 		Long: "Embed the chunks written while the embedding provider was down, or after " +
 			"the model changed. With --rebuild, first rewrite every chunk from the current text.",
 		Args: cobra.NoArgs,

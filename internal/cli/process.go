@@ -36,7 +36,7 @@ stays queued and does not fail the command; a store error does.
 
 Other commands make a pass of their own first unless processor.auto is false.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationNotConnected: "true", annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				return a.process(ctx, once, processor.PassOptions{RetryNow: retryNow})

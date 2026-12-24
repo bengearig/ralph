@@ -17,6 +17,7 @@ import (
 	"github.com/bengearig/ralph/internal/importer"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/remote"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 )
@@ -52,6 +53,12 @@ type Options struct {
 	Lister importer.FileLister
 	// DriftInput builds the drift check input for a milestone. Nil disables milestone_drift and milestone_reconcile.
 	DriftInput func(ctx context.Context, milestoneID int64) (drift.Input, error)
+	// Connected says the plan is on a server, which runs what a local project
+	// runs itself.
+	Connected bool
+	// Unavailable, when set, is why the plan cannot be reached: every tool call
+	// reports it, and svc is not used and may be nil.
+	Unavailable error
 }
 
 // New builds an MCP server over svc. A nil log discards the SDK's logs.
@@ -60,6 +67,12 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 	if opts.Notice != "" {
 		ins += "\n\n" + opts.Notice
 	}
+	var unavailable error
+	if opts.Unavailable != nil {
+		unavailable = fmt.Errorf("%w (tell the user; once it is fixed they need to restart this session or reconnect the %s MCP server, "+
+			"and there is no local copy of the plan to work from instead)", opts.Unavailable, names.MCPServerName)
+		ins += "\n\nThe plan cannot be reached, so every tool fails: " + unavailable.Error()
+	}
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -67,12 +80,29 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 		Instructions: ins,
 		Logger:       log,
 	})
-	t := &tools{svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
+	t := &tools{connected: opts.Connected, svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
 	if err := t.register(s); err != nil {
 		panic(err)
 	}
 	registerPrompts(s)
+	if unavailable != nil {
+		s.AddReceivingMiddleware(refuseToolCalls(unavailable))
+	}
 	return s
+}
+
+// refuseToolCalls answers every tool call with err, before the tool runs.
+func refuseToolCalls(err error) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method != "tools/call" {
+				return next(ctx, method, req)
+			}
+			res := &mcp.CallToolResult{}
+			res.SetError(err)
+			return res, nil
+		}
+	}
 }
 
 type tools struct {
@@ -82,6 +112,7 @@ type tools struct {
 	importMaxBytes int
 	lister         importer.FileLister
 	driftInput     func(ctx context.Context, milestoneID int64) (drift.Input, error)
+	connected      bool
 }
 
 // toolError rewrites service errors into guidance an agent can act on.
@@ -99,6 +130,13 @@ func toolError(err error) error {
 		return fmt.Errorf("%w (unarchive it first if the user wants to change it)", err)
 	case errors.Is(err, looplock.ErrLoopRunning):
 		return fmt.Errorf("%w (wait for the loop to finish or stop it)", err)
+	case errors.Is(err, remote.ErrUnreachable):
+		return fmt.Errorf("%w (tell the user; there is no local copy of the plan to work from instead. "+
+			"Once the server answers, read what you were changing before trying a change again)", err)
+	case errors.Is(err, remote.ErrUnauthenticated):
+		return fmt.Errorf("%w (tell the user; after they set a current key they need to restart this session)", err)
+	case errors.Is(err, remote.ErrVersionMismatch):
+		return fmt.Errorf("%w (tell the user; after they install a matching version they need to restart this session)", err)
 	}
 	return err
 }
@@ -112,7 +150,7 @@ func parseOptionalID(k domain.Kind, s string) (int64, error) {
 
 func boolPtr(b bool) *bool { return &b }
 
-// All tools act only on the local project store.
+// All tools act only on the project's store.
 func readOnly(title string) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{Title: title, ReadOnlyHint: true, OpenWorldHint: boolPtr(false)}
 }

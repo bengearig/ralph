@@ -34,8 +34,9 @@ func (b *builder) planCommand() *cobra.Command {
 func (b *builder) planExportCommand() *cobra.Command {
 	var opts plansync.ExportOptions
 	cmd := &cobra.Command{
-		Use:   "export",
-		Short: "Write the plan into the plan files",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "export",
+		Short:       "Write the plan into the plan files",
 		Long: "Write the plan into the plan directory, one file per resource, and record what was written as the\n" +
 			"base for later imports. A file that holds a change the database has not imported is not replaced:\n" +
 			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.",
@@ -77,8 +78,9 @@ func (b *builder) planImportCommand() *cobra.Command {
 	var opts plansync.ImportOptions
 	var sides []string
 	cmd := &cobra.Command{
-		Use:   "import [--take theirs|ours ID]...",
-		Short: "Merge the plan files into the database",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "import [--take theirs|ours ID]...",
+		Short:       "Merge the plan files into the database",
 		Long: "Merge the plan files into the database, one field at a time, against what was last synced. It never\n" +
 			"writes the files. What changed on both sides is left as a conflict while everything else is applied,\n" +
 			"and the command exits 3. Settle a conflict with --take and the side and ID, as in\n" +
@@ -163,8 +165,9 @@ func (a *app) writePlanImport(ctx context.Context, local *localBackend, r plansy
 func (b *builder) planStatusCommand() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
-		Use:   "status",
-		Short: "Report how the plan files and the database differ",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "status",
+		Short:       "Report how the plan files and the database differ",
 		Long: "Report what is to be exported to the plan files, what is to be imported from them, and what changed\n" +
 			"on both sides since the last sync. It writes nothing. With --check it exits 3 unless everything is\n" +
 			"in sync and the plan directory holds a plan.",
@@ -244,8 +247,9 @@ func (a *app) writePlanStatus(r plansync.StatusReport) error {
 func (b *builder) planRebuildCommand() *cobra.Command {
 	var opts plansync.RebuildOptions
 	cmd := &cobra.Command{
-		Use:   "rebuild",
-		Short: "Load the plan files into an empty database",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "rebuild",
+		Short:       "Load the plan files into an empty database",
 		Long: "Load the plan files into this project, which must hold no plan, keeping the display IDs the ID files\n" +
 			"record. Bind any non-primary repository the plan uses first. A slug that two files share gets a suffix,\n" +
 			"with a warning, and files whose dependencies form a cycle are refused. The load is compared with the\n" +

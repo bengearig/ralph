@@ -32,8 +32,9 @@ func (b *builder) prCreateCommand() *cobra.Command {
 	var milestone, task, initiative string
 	var dryRun, force bool
 	cmd := &cobra.Command{
-		Use:   "create (--milestone M-n | --task T-n | --initiative I-n)",
-		Short: "Open the pull request for a milestone's, one-off task's or initiative's branch",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "create (--milestone M-n | --task T-n | --initiative I-n)",
+		Short:       "Open the pull request for a milestone's, one-off task's or initiative's branch",
 		Long: fmt.Sprintf(`Pushes the milestone's branch to git.remote (never forced), opens the pull
 request for it, and records it on the milestone.
 
@@ -124,8 +125,9 @@ new.`, names.Binary),
 func (b *builder) prUnlinkCommand() *cobra.Command {
 	var milestone, task, initiative string
 	cmd := &cobra.Command{
-		Use:   "unlink (--milestone M-n | --task T-n | --initiative I-n)",
-		Short: "Forget a recorded pull request",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "unlink (--milestone M-n | --task T-n | --initiative I-n)",
+		Short:       "Forget a recorded pull request",
 		Long: `Clears the pull request recorded for a milestone or one-off task, so pr create can open a new
 one, for example after the old one was declined or closed. It changes nothing
 on the hosting service and needs no provider, token, or network.

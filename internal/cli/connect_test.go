@@ -21,6 +21,8 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/issuetracker"
+	"github.com/bengearig/ralph/internal/issuetracker/fake"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/remote"
 	"github.com/bengearig/ralph/internal/store"
@@ -33,12 +35,14 @@ var connectBuild = version.Info{Version: "v1.2.3"}
 
 // connectEnv is a git clone and a server with the empty project alpha.
 type connectEnv struct {
-	t         *testing.T
-	rt        Runtime
-	url, key  string
-	build     version.Info
-	requests  atomic.Int64
-	server    *hosted
+	t        *testing.T
+	rt       Runtime
+	url, key string
+	build    version.Info
+	requests atomic.Int64
+	server   *hosted
+	// tracker is the server's issue tracker.
+	tracker   *fake.Tracker
 	dir       string
 	configDir string
 	// out and errOut hold the output of the last connect.
@@ -54,12 +58,14 @@ func newConnectEnv(t *testing.T) *connectEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tracker := fake.New()
 	handler := api.New(api.Options{
 		Identity: st, Projects: st, Administration: st, Version: connectBuild,
 		MaxBodyBytes: loaded.Config.Server.MaxBodyBytes,
 		Services:     appservice.NewFactory(st, loaded.Config, nil),
+		Tracker:      func() (issuetracker.Tracker, error) { return tracker, nil },
 	})
-	e := &connectEnv{t: t, key: h.key, build: connectBuild, server: h, configDir: t.TempDir()}
+	e := &connectEnv{t: t, key: h.key, build: connectBuild, server: h, tracker: tracker, configDir: t.TempDir()}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.requests.Add(1)
 		handler.ServeHTTP(w, r)

@@ -17,4 +17,6 @@ ralph mcp [flags]
 
 Runs an MCP server on stdin/stdout for the project in the current directory.
 Agent harnesses launch it themselves; `ralph init` registers it with Claude Code.
+In a connected clone it works on the server's project. When the server is not approved on this machine
+or the API key is missing, it still starts and every tool call reports why.
 Logs go to stderr because stdout carries the protocol.
