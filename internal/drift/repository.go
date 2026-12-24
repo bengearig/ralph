@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // PrimaryRepository, as the current repository of CheckRepository, is that of
@@ -34,19 +34,14 @@ func (e *OtherRepositoryError) Unwrap() error { return domain.ErrInvalid }
 // CheckRepository returns the repository of a milestone of the project, and an
 // *OtherRepositoryError when it is not current, which names a repository or is
 // PrimaryRepository.
-func CheckRepository(ctx context.Context, svc *service.Service, milestoneID int64, current string) (domain.Repository, error) {
+func CheckRepository(ctx context.Context, svc application.Application, milestoneID int64, current string) (service.RepositoryView, error) {
 	w, err := svc.WorkOf(ctx, milestoneID)
 	if err != nil {
-		return domain.Repository{}, err
+		return service.RepositoryView{}, err
 	}
-	st := svc.Store()
-	m, err := st.GetMilestone(ctx, milestoneID)
+	repo, err := svc.MilestoneRepository(ctx, milestoneID)
 	if err != nil {
-		return domain.Repository{}, err
-	}
-	repo, err := store.MilestoneRepository(ctx, st, m)
-	if err != nil {
-		return domain.Repository{}, err
+		return service.RepositoryView{}, err
 	}
 	if current == PrimaryRepository && !repo.Primary || current != PrimaryRepository && repo.Name != current {
 		return repo, &OtherRepositoryError{Work: w.DisplayID, Repository: repo.Name, Current: current}

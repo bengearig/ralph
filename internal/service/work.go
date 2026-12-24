@@ -78,6 +78,22 @@ func (s *Service) WorkOf(ctx context.Context, milestoneID int64) (Work, error) {
 	return s.workOfRows(ctx, m, i)
 }
 
+// WorkMilestone is GetMilestone for a milestone of any work, a one-off's hidden
+// one included.
+func (s *Service) WorkMilestone(ctx context.Context, id int64) (MilestoneView, error) {
+	return s.WithImplicit().GetMilestone(ctx, id)
+}
+
+// WorkMilestones is ListMilestones with the hidden milestones of one-offs.
+func (s *Service) WorkMilestones(ctx context.Context, initiativeID int64, opts ListOptions) ([]MilestoneView, error) {
+	return s.WithImplicit().ListMilestones(ctx, initiativeID, opts)
+}
+
+// WorkTasks is ListTasks, also accepting a one-off's hidden milestone.
+func (s *Service) WorkTasks(ctx context.Context, f TaskFilter) ([]TaskView, error) {
+	return s.WithImplicit().ListTasks(ctx, f)
+}
+
 func (s *Service) workOfRows(ctx context.Context, m domain.Milestone, i domain.Initiative) (Work, error) {
 	if !i.Implicit {
 		mid := domain.FormatID(domain.KindMilestone, m.ID)

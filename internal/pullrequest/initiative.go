@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -256,7 +257,7 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 	return res, nil
 }
 
-func primaryRepository(ctx context.Context, svc *service.Service) (service.RepositoryView, error) {
+func primaryRepository(ctx context.Context, svc application.Application) (service.RepositoryView, error) {
 	p, err := svc.GetProject(ctx)
 	if err != nil {
 		return service.RepositoryView{}, err
@@ -404,7 +405,7 @@ type Unlinked struct {
 
 // UnlinkInitiative clears the pull request from the initiative's milestones
 // that are not recorded as merged. On error it returns those already cleared.
-func UnlinkInitiative(ctx context.Context, svc *service.Service, initiativeID int64) ([]Unlinked, error) {
+func UnlinkInitiative(ctx context.Context, svc application.Application, initiativeID int64) ([]Unlinked, error) {
 	out := []Unlinked{}
 	if err := svc.CheckInitiativeWritable(ctx, initiativeID); err != nil {
 		return out, err

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
@@ -53,7 +54,7 @@ const (
 
 // Input is what Check needs beyond the store.
 type Input struct {
-	Service *service.Service
+	Service application.Application
 	Repo    git.Repo
 	// MilestoneID is the milestone to check.
 	MilestoneID int64
@@ -239,14 +240,14 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 	if strings.TrimSpace(in.Remote) == "" {
 		return Report{}, fmt.Errorf("%w: drift needs a git remote", domain.ErrInvalid)
 	}
-	m, err := in.Service.GetMilestone(ctx, in.MilestoneID)
+	m, err := in.Service.WorkMilestone(ctx, in.MilestoneID)
 	if err != nil {
 		return Report{}, err
 	}
 	if branch != "" {
 		m.Branch = branch
 	}
-	tasks, err := in.Service.ListTasks(ctx, service.TaskFilter{MilestoneID: in.MilestoneID, IncludeArchived: true, Statuses: []domain.Status{domain.StatusDone}, WithOriginIDs: true})
+	tasks, err := in.Service.WorkTasks(ctx, service.TaskFilter{MilestoneID: in.MilestoneID, IncludeArchived: true, Statuses: []domain.Status{domain.StatusDone}, WithOriginIDs: true})
 	if err != nil {
 		return Report{}, err
 	}

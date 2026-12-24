@@ -2,6 +2,7 @@ package drift
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,11 @@ func (a Actions) Empty() bool {
 	return a.Branch == "" && len(a.Reopen) == 0 && a.Reason == "" && !a.Accept
 }
 
+// transactor is what Apply needs beyond application.Application to write.
+type transactor interface {
+	InTx(ctx context.Context, fn func(tx *service.Service) error) error
+}
+
 // Apply performs reconcile actions and returns the reports before and after
 // them. Every action is validated before anything is written, and the writes
 // share one service transaction, so a failure leaves the store unchanged.
@@ -39,6 +45,10 @@ func Apply(ctx context.Context, in Input, a Actions) (before, after Report, err 
 	}
 	if a.Empty() {
 		return before, before, nil
+	}
+	local, ok := in.Service.(transactor)
+	if !ok {
+		return before, Report{}, errors.New("drift: applying a reconcile needs the local service")
 	}
 
 	if err = in.Service.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
@@ -72,7 +82,7 @@ func Apply(ctx context.Context, in Input, a Actions) (before, after Report, err 
 		}
 	}
 
-	err = in.Service.InTx(ctx, func(tx *service.Service) error {
+	err = local.InTx(ctx, func(tx *service.Service) error {
 		if a.Branch != "" {
 			g := domain.MilestoneGit{Branch: a.Branch, BaseCommit: before.Recorded.BaseCommit, HeadCommit: before.Recorded.HeadCommit}
 			if err := tx.RecordMilestoneGit(ctx, in.MilestoneID, g); err != nil {

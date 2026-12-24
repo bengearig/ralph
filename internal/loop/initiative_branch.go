@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -12,7 +13,6 @@ import (
 	"github.com/bengearig/ralph/internal/gitnaming"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // InitiativeBranch is an initiative's branch, and what has to happen before it
@@ -27,7 +27,7 @@ type InitiativeBranch struct {
 
 // ResolveInitiativeBranch returns the initiative's recorded branch, or the name
 // the configured template gives it.
-func ResolveInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config.Config, initiativeID int64) (string, error) {
+func ResolveInitiativeBranch(ctx context.Context, svc application.Application, cfg *config.Config, initiativeID int64) (string, error) {
 	i, err := svc.GetInitiative(ctx, initiativeID)
 	if err != nil {
 		return "", err
@@ -35,14 +35,14 @@ func ResolveInitiativeBranch(ctx context.Context, svc *service.Service, cfg *con
 	return branchName(ctx, svc, cfg, i)
 }
 
-func branchName(ctx context.Context, svc *service.Service, cfg *config.Config, i service.InitiativeView) (string, error) {
+func branchName(ctx context.Context, svc application.Application, cfg *config.Config, i service.InitiativeView) (string, error) {
 	return gitnaming.LookupInitiativeBranch(ctx, svc, cfg.Git.InitiativeBranchTemplate,
 		gitnaming.Ref{ID: i.ID, Slug: i.Slug, Title: i.Title}, i.Branch)
 }
 
 // CheckInitiativeBranch reports how the initiative branch stands without
 // changing anything. A reason it cannot be worked on wraps errs.ErrNeedsHuman.
-func CheckInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64) (InitiativeBranch, error) {
+func CheckInitiativeBranch(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, initiativeID int64) (InitiativeBranch, error) {
 	var b InitiativeBranch
 	i, err := svc.GetInitiative(ctx, initiativeID)
 	if err != nil {
@@ -98,7 +98,7 @@ func CheckInitiativeBranch(ctx context.Context, svc *service.Service, cfg *confi
 
 // EnsureInitiativeBranch creates, or adopts, and records the initiative's branch
 // when none is recorded. The branch is not checked out.
-func EnsureInitiativeBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64) (InitiativeBranch, error) {
+func EnsureInitiativeBranch(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, initiativeID int64) (InitiativeBranch, error) {
 	b, err := CheckInitiativeBranch(ctx, svc, cfg, projectDir, initiativeID)
 	if err != nil || b.Base == "" {
 		return b, err
@@ -125,7 +125,7 @@ func EnsureInitiativeBranch(ctx context.Context, svc *service.Service, cfg *conf
 	return b, nil
 }
 
-func missingInitiativeBranch(ctx context.Context, repo git.Repo, svc *service.Service, remote string, initiativeID int64, branch string) error {
+func missingInitiativeBranch(ctx context.Context, repo git.Repo, svc application.Application, remote string, initiativeID int64, branch string) error {
 	ref := domain.FormatID(domain.KindInitiative, initiativeID)
 	start := remote + "/" + branch
 	ok, err := repo.RefExists(ctx, "refs/remotes/"+start)
@@ -141,15 +141,14 @@ func missingInitiativeBranch(ctx context.Context, repo git.Repo, svc *service.Se
 
 // newBranchBase returns the base branch an initiative branch starts from,
 // refusing an initiative that cannot have one.
-func newBranchBase(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64) (string, error) {
+func newBranchBase(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, initiativeID int64) (string, error) {
 	iRef := domain.FormatID(domain.KindInitiative, initiativeID)
 	views, err := svc.ListMilestones(ctx, initiativeID, service.ListOptions{})
 	if err != nil {
 		return "", err
 	}
-	st := svc.Store()
 	var base string
-	var withPR []domain.Milestone
+	var withPR []int64
 	for _, v := range views {
 		if v.Status == domain.MilestoneCancelled {
 			continue
@@ -158,11 +157,7 @@ func newBranchBase(ctx context.Context, svc *service.Service, cfg *config.Config
 		if err != nil {
 			return "", err
 		}
-		m, err := st.GetMilestone(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		repo, err := store.MilestoneRepository(ctx, st, m)
+		repo, err := svc.MilestoneRepository(ctx, id)
 		if err != nil {
 			return "", err
 		}
@@ -171,15 +166,15 @@ func newBranchBase(ctx context.Context, svc *service.Service, cfg *config.Config
 				errs.ErrNeedsHuman, iRef, v.ID, repo.Name)
 		}
 		base = repo.BaseBranch
-		if !m.PullRequest.IsZero() && m.MergedAt.IsZero() {
-			withPR = append(withPR, m)
+		if v.PullRequest != nil && v.MergedAt == "" {
+			withPR = append(withPR, id)
 		}
 	}
 	if base == "" {
 		return "", fmt.Errorf("%w: %s has no milestone with a base branch", domain.ErrInvalid, iRef)
 	}
-	for _, m := range withPR {
-		in, err := drift.NewInput(ctx, svc, cfg, projectDir, m.ID)
+	for _, id := range withPR {
+		in, err := drift.NewInput(ctx, svc, cfg, projectDir, id)
 		if err != nil {
 			return "", err
 		}
@@ -188,7 +183,7 @@ func newBranchBase(ctx context.Context, svc *service.Service, cfg *config.Config
 			return "", err
 		}
 		if r.State != drift.StateMerged {
-			ref := domain.FormatID(domain.KindMilestone, m.ID)
+			ref := domain.FormatID(domain.KindMilestone, id)
 			return "", fmt.Errorf("%w: cannot create an initiative branch for %s: %s records a pull request and is not merged into %s; merge it, or run %s pr unlink --milestone %s",
 				errs.ErrNeedsHuman, iRef, ref, base, names.Binary, ref)
 		}

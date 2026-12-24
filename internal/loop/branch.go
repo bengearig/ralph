@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/service"
 )
 
 const dirtyListMax = 10
@@ -20,7 +20,7 @@ const dirtyListMax = 10
 type branchRun struct {
 	plan Plan
 	repo git.Repo
-	svc  *service.Service
+	svc  application.Application
 	cfg  *config.Config
 	feed feed
 }

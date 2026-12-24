@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -33,13 +34,13 @@ type SyncOptions struct {
 
 type recordFunc func(ctx context.Context, milestoneID int64, at time.Time) (bool, error)
 
-func (o SyncOptions) recorder(svc *service.Service) (recordFunc, time.Time) {
+func (o SyncOptions) recorder(svc application.Application) (recordFunc, time.Time) {
 	return recorderFor(svc, o.record, o.Now)
 }
 
-func recorderFor(svc *service.Service, record recordFunc, now time.Time) (recordFunc, time.Time) {
+func recorderFor(svc application.Application, record recordFunc, now time.Time) (recordFunc, time.Time) {
 	if record == nil {
-		record = svc.WithImplicit().RecordMilestoneMerged
+		record = svc.RecordMilestoneMerged
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -107,7 +108,7 @@ func otherRepository(err error) bool {
 }
 
 // primaryBase is the base branch of the project's primary repository.
-func primaryBase(ctx context.Context, svc *service.Service) (string, error) {
+func primaryBase(ctx context.Context, svc application.Application) (string, error) {
 	proj, err := svc.GetProject(ctx)
 	if err != nil {
 		return "", err
@@ -126,7 +127,7 @@ func primaryBase(ctx context.Context, svc *service.Service) (string, error) {
 // milestones it brought in and of the initiatives it retired, with git's safe
 // delete. It clears the record of each initiative branch that is retirable,
 // first recording as merged the commit-less milestones Retirable hands back.
-func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
+func Sync(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, opts SyncOptions) (SyncResult, error) {
 	remote := cfg.Git.Remote
 	res := SyncResult{Remote: remote, DryRun: opts.DryRun, Warnings: []string{}, NewlyMerged: []MergedMilestone{}, RecordedMerges: []string{}, RetiredBranches: []RetiredBranch{}}
 
@@ -196,7 +197,7 @@ func Sync(ctx context.Context, svc *service.Service, cfg *config.Config, project
 }
 
 // recordMerges never fails the sync: an error becomes a warning.
-func (r *SyncResult) recordMerges(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, head string, opts SyncOptions) {
+func (r *SyncResult) recordMerges(ctx context.Context, svc application.Application, cfg *config.Config, projectDir, head string, opts SyncOptions) {
 	record, now := opts.recorder(svc)
 	ids, warnings, err := recordMerges(ctx, svc, record, cfg, projectDir, head, now)
 	r.RecordedMerges = append(r.RecordedMerges, ids...)
@@ -206,7 +207,7 @@ func (r *SyncResult) recordMerges(ctx context.Context, svc *service.Service, cfg
 	}
 }
 
-func (r *SyncResult) reportMerged(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string) error {
+func (r *SyncResult) reportMerged(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string) error {
 	merged, warnings, err := NewlyMerged(ctx, svc, cfg, projectDir, r.From, r.To)
 	if err != nil {
 		return err
@@ -244,7 +245,7 @@ func (r *SyncResult) deleteBranch(ctx context.Context, repo git.Repo, branch str
 // retireBranches clears the record of every initiative branch retirable
 // against r.To. Like recordMerges it never fails the sync; a branch whose
 // commit-less milestones cannot be recorded is kept for a later one.
-func (r *SyncResult) retireBranches(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, opts SyncOptions) {
+func (r *SyncResult) retireBranches(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, repo git.Repo, opts SyncOptions) {
 	initiatives, err := svc.ListInitiatives(ctx, service.ListOptions{})
 	if err != nil {
 		r.Warnings = append(r.Warnings, fmt.Sprintf("could not retire initiative branches: %v", err))
@@ -257,12 +258,12 @@ func (r *SyncResult) retireBranches(ctx context.Context, svc *service.Service, c
 	}
 }
 
-func (r *SyncResult) retireBranch(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, repo git.Repo, initiative string, opts SyncOptions) error {
+func (r *SyncResult) retireBranch(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, repo git.Repo, initiative string, opts SyncOptions) error {
 	id, err := domain.ParseID(domain.KindInitiative, initiative)
 	if err != nil {
 		return err
 	}
-	record, err := initiativeGit(ctx, svc, id)
+	record, err := svc.InitiativeGit(ctx, id)
 	if err != nil || record.Branch == "" {
 		return err
 	}
@@ -308,10 +309,9 @@ func (r *SyncResult) retireBranch(ctx context.Context, svc *service.Service, cfg
 // milestone ID order. A one-off is listed by its task ID. A milestone of
 // another repository is skipped, and one whose check fails is skipped with a
 // warning.
-func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, from, to string) ([]MergedMilestone, []string, error) {
-	svc = svc.WithImplicit()
+func NewlyMerged(ctx context.Context, svc application.Application, cfg *config.Config, projectDir, from, to string) ([]MergedMilestone, []string, error) {
 	out, warnings := []MergedMilestone{}, []string{}
-	ms, err := svc.ListMilestones(ctx, 0, service.ListOptions{})
+	ms, err := svc.WorkMilestones(ctx, 0, service.ListOptions{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -337,7 +337,7 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 		if err == nil {
 			display = w.DisplayID
 			var in drift.Input
-			in, err = drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+			in, err = drift.NewWorkInput(ctx, svc, cfg, projectDir, c.n)
 			if err == nil {
 				var after, before drift.Report
 				in.BaseRef = to
@@ -363,14 +363,13 @@ func NewlyMerged(ctx context.Context, svc *service.Service, cfg *config.Config, 
 // merged into baseRef, and returns their IDs. A milestone of another
 // repository is skipped, and one whose check or recording fails is skipped with
 // a warning. It writes nothing to git.
-func RecordMerges(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
-	return recordMerges(ctx, svc, svc.WithImplicit().RecordMilestoneMerged, cfg, projectDir, baseRef, now)
+func RecordMerges(ctx context.Context, svc application.Application, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
+	return recordMerges(ctx, svc, svc.RecordMilestoneMerged, cfg, projectDir, baseRef, now)
 }
 
-func recordMerges(ctx context.Context, svc *service.Service, record recordFunc, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
-	svc = svc.WithImplicit()
+func recordMerges(ctx context.Context, svc application.Application, record recordFunc, cfg *config.Config, projectDir, baseRef string, now time.Time) ([]string, []string, error) {
 	recorded, warnings := []string{}, []string{}
-	ms, err := svc.ListMilestones(ctx, 0, service.ListOptions{})
+	ms, err := svc.WorkMilestones(ctx, 0, service.ListOptions{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -396,7 +395,7 @@ func recordMerges(ctx context.Context, svc *service.Service, record recordFunc, 
 		if err == nil {
 			display = w.DisplayID
 			var in drift.Input
-			in, err = drift.NewInput(ctx, svc, cfg, projectDir, c.n)
+			in, err = drift.NewWorkInput(ctx, svc, cfg, projectDir, c.n)
 			if err == nil {
 				var report drift.Report
 				in.BaseRef = baseRef

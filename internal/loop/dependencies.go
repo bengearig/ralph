@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -62,7 +63,7 @@ func DependencyMessages(dependent string, fs []DependencyFinding) []string {
 
 // DependencyCheck reports whether each of a milestone's dependencies is
 // satisfied, in ascending ID order. Git is touched only for DONE dependencies.
-func DependencyCheck(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) ([]DependencyFinding, error) {
+func DependencyCheck(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) ([]DependencyFinding, error) {
 	m, err := svc.GetMilestone(ctx, milestoneID)
 	if err != nil {
 		return nil, err
@@ -94,7 +95,7 @@ func DependencyCheck(ctx context.Context, svc *service.Service, cfg *config.Conf
 
 // CheckDependency reports whether the milestone with the given ID is
 // satisfied as a dependency of dependent. Git is touched only when it is DONE.
-func CheckDependency(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (DependencyFinding, error) {
+func CheckDependency(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (DependencyFinding, error) {
 	dm, err := svc.GetMilestone(ctx, id)
 	if err != nil {
 		return DependencyFinding{}, err
@@ -240,7 +241,7 @@ func DependencyRefusal(messages []string) error {
 
 // UnmetDependencies returns the messages for a milestone's unsatisfied
 // dependencies.
-func UnmetDependencies(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) ([]string, error) {
+func UnmetDependencies(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) ([]string, error) {
 	m, err := svc.GetMilestone(ctx, milestoneID)
 	if err != nil {
 		return nil, err
@@ -254,7 +255,7 @@ func UnmetDependencies(ctx context.Context, svc *service.Service, cfg *config.Co
 
 // PlanDependencies binds UnmetDependencies to its arguments, for
 // Planner.Dependencies.
-func PlanDependencies(svc *service.Service, cfg *config.Config, projectDir string) func(ctx context.Context, milestoneID int64) ([]string, error) {
+func PlanDependencies(svc application.Application, cfg *config.Config, projectDir string) func(ctx context.Context, milestoneID int64) ([]string, error) {
 	return func(ctx context.Context, milestoneID int64) ([]string, error) {
 		return UnmetDependencies(ctx, svc, cfg, projectDir, milestoneID)
 	}

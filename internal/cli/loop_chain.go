@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/basebranch"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/service"
 )
 
 const (
@@ -22,7 +22,7 @@ const (
 	chainFailed      = "error"
 )
 
-type chainOverviewFunc func(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, force bool) ([]loop.ChainEntry, error)
+type chainOverviewFunc func(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, initiativeID int64, force bool) ([]loop.ChainEntry, error)
 
 // chainDocument is the JSON result of loop --initiative --merge.
 type chainDocument struct {
@@ -120,7 +120,7 @@ func (a *app) runChain(ctx context.Context, id int64, opts loopOptions, doc *cha
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("%w: %w", errs.ErrInterrupted, err)
 		}
-		entries, err := overview(ctx, a.localService(), a.cfg, a.projectDir, id, opts.force)
+		entries, err := overview(ctx, a.application, a.cfg, a.projectDir, id, opts.force)
 		if err != nil {
 			return a.explainOverview(ctx, id, err)
 		}
@@ -168,14 +168,14 @@ func (a *app) explainOverview(ctx context.Context, id int64, err error) error {
 	if !errors.Is(err, domain.ErrInvalid) {
 		return err
 	}
-	if _, cerr := loop.CheckInitiativeBranch(ctx, a.localService(), a.cfg, a.projectDir, id); errors.Is(cerr, errs.ErrNeedsHuman) {
+	if _, cerr := loop.CheckInitiativeBranch(ctx, a.application, a.cfg, a.projectDir, id); errors.Is(cerr, errs.ErrNeedsHuman) {
 		return cerr
 	}
 	return err
 }
 
 func (a *app) ensureInitiativeBranch(ctx context.Context, id int64, doc *chainDocument) error {
-	b, err := loop.EnsureInitiativeBranch(ctx, a.localService(), a.cfg, a.projectDir, id)
+	b, err := loop.EnsureInitiativeBranch(ctx, a.application, a.cfg, a.projectDir, id)
 	if err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func (a *app) chainRun(ctx context.Context, id int64, opts loopOptions, turn *ch
 }
 
 func (a *app) chainMerge(ctx context.Context, id int64, turn *chainTurn) error {
-	res, err := basebranch.Merge(ctx, a.localService(), a.cfg, a.projectDir, id, basebranch.MergeOptions{})
+	res, err := basebranch.Merge(ctx, a.application, a.cfg, a.projectDir, id, basebranch.MergeOptions{})
 	if err != nil {
 		if perr := a.chainPrintf("stopped at %s: it could not be merged\n", turn.Milestone); perr != nil {
 			return errors.Join(err, perr)

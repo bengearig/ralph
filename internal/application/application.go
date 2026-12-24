@@ -57,6 +57,10 @@ type Planning interface {
 	DeleteTask(ctx context.Context, id int64, force bool) (service.DeleteView, error)
 	DeleteNote(ctx context.Context, id int64) (service.DeleteView, error)
 
+	WorkMilestone(ctx context.Context, id int64) (service.MilestoneView, error)
+	WorkMilestones(ctx context.Context, initiativeID int64, opts service.ListOptions) ([]service.MilestoneView, error)
+	WorkTasks(ctx context.Context, f service.TaskFilter) ([]service.TaskView, error)
+
 	ResolveWork(ctx context.Context, id string) (service.Work, error)
 	WorkOf(ctx context.Context, milestoneID int64) (service.Work, error)
 	Status(ctx context.Context, initiativeID int64, opts service.ListOptions) (service.StatusView, error)
@@ -80,9 +84,12 @@ type Knowledge interface {
 	DeleteDocument(ctx context.Context, id int64) (service.DeleteView, error)
 }
 
-// GitRecords is what work in a checkout records about branches, commits and
-// pull requests.
+// GitRecords is what work in a checkout reads and records about repositories,
+// branches, commits and pull requests.
 type GitRecords interface {
+	MilestoneRepository(ctx context.Context, milestoneID int64) (service.RepositoryView, error)
+	InitiativeGit(ctx context.Context, initiativeID int64) (domain.InitiativeGit, error)
+	MilestoneInitiativeGit(ctx context.Context, milestoneID int64) (domain.InitiativeGit, error)
 	RecordMilestoneGit(ctx context.Context, milestoneID int64, g domain.MilestoneGit) error
 	RecordMilestoneHead(ctx context.Context, milestoneID int64, head string) error
 	RecordInitiativeGit(ctx context.Context, initiativeID int64, g domain.InitiativeGit) error

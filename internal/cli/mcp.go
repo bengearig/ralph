@@ -35,7 +35,7 @@ Logs go to stderr because stdout carries the protocol.`,
 					ProjectRoot:        a.projectDir,
 					ImportMaxFileBytes: a.cfg.Import.MaxFileBytes,
 					DriftInput: func(ctx context.Context, id int64) (drift.Input, error) {
-						return drift.NewInput(ctx, a.localService(), a.cfg, a.projectDir, id)
+						return drift.NewInput(ctx, a.application, a.cfg, a.projectDir, id)
 					},
 				})
 				return srv.Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(a.rt.In), Writer: nopWriteCloser{a.rt.Out}})

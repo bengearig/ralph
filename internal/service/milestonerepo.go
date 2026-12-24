@@ -11,6 +11,20 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
+// MilestoneRepository returns the repository of a milestone of any work, a
+// one-off's hidden one included.
+func (s *Service) MilestoneRepository(ctx context.Context, milestoneID int64) (RepositoryView, error) {
+	m, _, err := s.WithImplicit().ownMilestone(ctx, milestoneID)
+	if err != nil {
+		return RepositoryView{}, err
+	}
+	r, err := store.MilestoneRepository(ctx, s.store, m)
+	if err != nil {
+		return RepositoryView{}, err
+	}
+	return repositoryView(r), nil
+}
+
 // repositoryRef resolves a repository of the project by name. It is nil for the
 // primary repository, which an empty name also means.
 func (s *Service) repositoryRef(ctx context.Context, name string) (*int64, error) {

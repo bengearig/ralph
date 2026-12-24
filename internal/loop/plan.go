@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -59,7 +60,7 @@ type Plan struct {
 
 // Planner builds loop plans.
 type Planner struct {
-	Service    *service.Service
+	Service    application.Application
 	Config     *config.Config
 	ProjectDir string
 	// Harness is used only to show the command.
@@ -124,21 +125,12 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		return Plan{}, err
 	}
 
-	mID, err := domain.ParseID(domain.KindMilestone, m.ID)
-	if err != nil {
-		return Plan{}, err
-	}
-	st := p.Service.Store()
-	dm, err := st.GetMilestone(ctx, mID)
-	if err != nil {
-		return Plan{}, err
-	}
-	initiative, err := st.GetInitiative(ctx, dm.InitiativeID)
+	initiative, err := p.Service.MilestoneInitiativeGit(ctx, milestoneID)
 	if err != nil {
 		return Plan{}, err
 	}
 	plan.BaseBranch = drift.EffectiveBase(initiative, repo)
-	plan.InitiativeBranch = initiative.Git.Branch
+	plan.InitiativeBranch = initiative.Branch
 
 	res, err := cfg.ResolveStep(config.StepLoop)
 	if err != nil {

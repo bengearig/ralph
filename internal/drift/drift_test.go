@@ -1360,6 +1360,17 @@ func TestNewInputOneOff(t *testing.T) {
 	if s := r.Summary(); !strings.Contains(s, v.ID) || regexp.MustCompile(`\b[MI]-\d+\b`).MatchString(s) {
 		t.Errorf("Summary = %q", s)
 	}
+
+	if _, err := NewInput(ctx, e.svc, loadConfig(t), e.root, w.MilestoneID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("NewInput without seeing one-offs = %v, want ErrNotFound", err)
+	}
+	in, err = NewWorkInput(ctx, e.svc, loadConfig(t), e.root, w.MilestoneID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Check(ctx, in); err != nil || r.Milestone != v.ID {
+		t.Errorf("Check of work found = %+v, %v", r, err)
+	}
 }
 
 // A squash message that lists each commit's message leaves every commit's

@@ -161,7 +161,7 @@ milestones that is not recorded as merged.`,
 
 func (a *app) prCreate(ctx context.Context, w service.Work, opts pullrequest.Options) error {
 	res, err := pullrequest.Open(ctx, pullrequest.Deps{
-		Service: a.localService(), Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
+		Service: a.application, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
 	}, w.MilestoneID, opts)
 	if err != nil {
 		return err
@@ -183,7 +183,7 @@ func (a *app) prCreate(ctx context.Context, w service.Work, opts pullrequest.Opt
 
 func (a *app) prCreateInitiative(ctx context.Context, id int64, opts pullrequest.Options) error {
 	res, err := pullrequest.OpenInitiative(ctx, pullrequest.Deps{
-		Service: a.localService(), Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
+		Service: a.application, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
 	}, id, opts)
 	if err != nil {
 		return err
@@ -238,7 +238,7 @@ func (a *app) writeInitiativePRDryRun(res pullrequest.InitiativeResult) error {
 }
 
 func (a *app) prUnlinkInitiative(ctx context.Context, id int64) error {
-	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.localService(), id)
+	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.application, id)
 	if err != nil {
 		return err
 	}

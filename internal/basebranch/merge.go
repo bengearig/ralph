@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -16,7 +17,6 @@ import (
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/service"
 )
 
 // MergeOptions selects optional parts of Merge.
@@ -59,7 +59,7 @@ const maxDirtyListed = 5
 // Every check runs before anything changes, and no merge commit is ever created.
 // A repository base is switched to; an initiative branch moves without switching.
 // Only work in the repository base is recorded as merged.
-func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64, opts MergeOptions) (MergeResult, error) {
+func Merge(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64, opts MergeOptions) (MergeResult, error) {
 	res := MergeResult{DryRun: opts.DryRun, Warnings: []string{}}
 	if err := svc.CheckMilestoneWritable(ctx, milestoneID); err != nil {
 		return res, err
@@ -281,7 +281,7 @@ func (r *MergeResult) deleteBranch(ctx context.Context, repo git.Repo, repositor
 }
 
 // recordMerged never fails the merge: an error becomes a warning.
-func (r *MergeResult) recordMerged(ctx context.Context, svc *service.Service, milestoneID int64, opts MergeOptions) {
+func (r *MergeResult) recordMerged(ctx context.Context, svc application.Application, milestoneID int64, opts MergeOptions) {
 	record, now := recorderFor(svc, opts.record, opts.Now)
 	done, err := record(ctx, milestoneID, now)
 	if err != nil {

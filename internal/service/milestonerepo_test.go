@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
@@ -111,6 +112,111 @@ func TestMilestoneRepository(t *testing.T) {
 		}
 	}
 	e.wantRepository(t, id, &e.api)
+}
+
+func TestMilestoneRepositoryOfWork(t *testing.T) {
+	t.Parallel()
+	e := newRepoEnv(t)
+	ctx := t.Context()
+	url, branch := "https://example.com/acme/api.git", "trunk"
+	if _, err := e.svc.UpdateRepository(ctx, e.api, RepositoryPatch{RemoteURL: &url, BaseBranch: &branch}); err != nil {
+		t.Fatalf("UpdateRepository: %v", err)
+	}
+	p, err := e.svc.GetProject(ctx)
+	if err != nil || len(p.Repositories) != 2 {
+		t.Fatalf("GetProject = %+v, %v", p, err)
+	}
+	primary, api := p.Repositories[0], p.Repositories[1]
+	if !primary.Primary || api.Name != "api" || api.Primary || api.RemoteURL != url || api.BaseBranch != branch {
+		t.Fatalf("repositories = %+v", p.Repositories)
+	}
+
+	oneOff := func(repository string) int64 {
+		t.Helper()
+		v, err := e.svc.CreateOneOff(ctx, OneOffInput{Title: "Fix", Description: "d", AcceptanceCriteria: "c", Repository: repository})
+		if err != nil {
+			t.Fatalf("CreateOneOff: %v", err)
+		}
+		task, err := e.st.GetTask(ctx, taskIDOf(t, v))
+		if err != nil {
+			t.Fatalf("GetTask: %v", err)
+		}
+		return task.MilestoneID
+	}
+	secondary := milestoneID(t, newMilestone(t, e.svc, MilestoneInput{InitiativeID: e.initiative, Title: "Set", Repository: "api"}))
+	plainOneOff, apiOneOff := oneOff(""), oneOff("api")
+
+	for name, tc := range map[string]struct {
+		milestone int64
+		want      RepositoryView
+	}{
+		"primary":              {e.milestone, primary},
+		"secondary":            {secondary, api},
+		"one-off":              {plainOneOff, primary},
+		"one-off in secondary": {apiOneOff, api},
+	} {
+		if got, err := e.svc.MilestoneRepository(ctx, tc.milestone); err != nil || got != tc.want {
+			t.Errorf("%s: MilestoneRepository = %+v, %v, want %+v", name, got, err, tc.want)
+		}
+	}
+	if _, err := e.svc.MilestoneRepository(ctx, 9999); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("unknown milestone = %v, want ErrNotFound", err)
+	}
+}
+
+func TestWorkReadsIncludeOneOffs(t *testing.T) {
+	t.Parallel()
+	e := newGitEnv(t)
+	ctx := t.Context()
+	v, id := newOneOff(t, e.svc, "Fix")
+	task, err := e.st.GetTask(ctx, id)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	hidden := task.MilestoneID
+	m, err := e.st.GetMilestone(ctx, hidden)
+	if err != nil {
+		t.Fatalf("GetMilestone: %v", err)
+	}
+
+	if _, err := e.svc.GetMilestone(ctx, hidden); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GetMilestone = %v, want ErrNotFound", err)
+	}
+	if _, err := e.svc.ListTasks(ctx, TaskFilter{MilestoneID: hidden}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("ListTasks = %v, want ErrNotFound", err)
+	}
+	if _, err := e.svc.InitiativeGit(ctx, m.InitiativeID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("InitiativeGit = %v, want ErrNotFound", err)
+	}
+
+	if got, err := e.svc.WorkMilestone(ctx, hidden); err != nil || milestoneID(t, got) != hidden || !got.Implicit {
+		t.Errorf("WorkMilestone = %+v, %v", got, err)
+	}
+	all, err := e.svc.WorkMilestones(ctx, 0, ListOptions{})
+	if err != nil || len(all) != 2 {
+		t.Errorf("WorkMilestones = %+v, %v, want the milestone and the one-off's", all, err)
+	}
+	if ts, err := e.svc.WorkTasks(ctx, TaskFilter{MilestoneID: hidden}); err != nil || len(ts) != 1 || ts[0].ID != v.ID {
+		t.Errorf("WorkTasks = %+v, %v", ts, err)
+	}
+	if g, err := e.svc.MilestoneInitiativeGit(ctx, hidden); err != nil || g != (domain.InitiativeGit{}) {
+		t.Errorf("MilestoneInitiativeGit = %+v, %v", g, err)
+	}
+	if done, err := e.svc.RecordMilestoneMerged(ctx, hidden, time.Now()); err != nil || !done {
+		t.Errorf("RecordMilestoneMerged = %t, %v", done, err)
+	}
+	if _, err := e.svc.GetMilestone(ctx, hidden); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("GetMilestone afterwards = %v, want ErrNotFound", err)
+	}
+
+	want := domain.InitiativeGit{Branch: "ralph/initiative/i", BaseCommit: hashOf('a')}
+	mustCreate(t, e.svc.RecordInitiativeGit(ctx, e.initiative, want))
+	if g, err := e.svc.InitiativeGit(ctx, e.initiative); err != nil || g != want {
+		t.Errorf("InitiativeGit = %+v, %v, want %+v", g, err, want)
+	}
+	if g, err := e.svc.MilestoneInitiativeGit(ctx, e.milestone); err != nil || g != want {
+		t.Errorf("MilestoneInitiativeGit = %+v, %v, want %+v", g, err, want)
+	}
 }
 
 // testRepository is the name of the primary repository.

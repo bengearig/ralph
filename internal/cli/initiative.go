@@ -392,7 +392,7 @@ created.`, names.Binary),
 }
 
 func (a *app) dropInitiativeBranch(ctx context.Context, id int64, force bool) error {
-	res, err := basebranch.DropInitiativeBranch(ctx, a.localService(), a.cfg, a.projectDir, id, force)
+	res, err := basebranch.DropInitiativeBranch(ctx, a.application, a.cfg, a.projectDir, id, force)
 	for _, w := range res.Warnings {
 		a.warn(w)
 	}

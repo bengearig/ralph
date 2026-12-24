@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -29,7 +30,7 @@ const (
 
 // Deps is what Open and OpenInitiative work with.
 type Deps struct {
-	Service    *service.Service
+	Service    application.Application
 	Config     *config.Config
 	ProjectDir string
 	// Provider builds the pull request provider; nil means pr.Open.

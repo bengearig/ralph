@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -51,7 +52,7 @@ type ChainStep struct {
 
 // Overview classifies the initiative's milestones in position order. With
 // force, unmerged dependencies do not hold a milestone back.
-func Overview(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, initiativeID int64, force bool) ([]ChainEntry, error) {
+func Overview(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, initiativeID int64, force bool) ([]ChainEntry, error) {
 	if err := svc.CheckInitiativeWritable(ctx, initiativeID); err != nil {
 		return nil, err
 	}

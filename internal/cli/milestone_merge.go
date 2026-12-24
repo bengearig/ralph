@@ -65,7 +65,7 @@ needs a person, 1 on errors.`, names.Binary),
 }
 
 func (a *app) mergeMilestone(ctx context.Context, id int64, opts basebranch.MergeOptions) error {
-	res, err := basebranch.Merge(ctx, a.localService(), a.cfg, a.projectDir, id, opts)
+	res, err := basebranch.Merge(ctx, a.application, a.cfg, a.projectDir, id, opts)
 	if err != nil {
 		return err
 	}

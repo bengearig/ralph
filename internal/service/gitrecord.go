@@ -83,6 +83,26 @@ func (s *Service) ClearInitiativeGit(ctx context.Context, initiativeID int64) er
 	return s.RecordInitiativeGit(ctx, initiativeID, domain.InitiativeGit{})
 }
 
+// InitiativeGit returns an initiative's recorded branch and base commit, both
+// empty when none is recorded.
+func (s *Service) InitiativeGit(ctx context.Context, initiativeID int64) (domain.InitiativeGit, error) {
+	i, err := s.ownInitiative(ctx, initiativeID)
+	if err != nil {
+		return domain.InitiativeGit{}, err
+	}
+	return i.Git, nil
+}
+
+// MilestoneInitiativeGit is InitiativeGit for the initiative of a milestone of
+// any work, a one-off's hidden one included.
+func (s *Service) MilestoneInitiativeGit(ctx context.Context, milestoneID int64) (domain.InitiativeGit, error) {
+	_, i, err := s.WithImplicit().ownMilestone(ctx, milestoneID)
+	if err != nil {
+		return domain.InitiativeGit{}, err
+	}
+	return i.Git, nil
+}
+
 // RecordTaskCommit records the commit made for a task; an empty hash clears
 // it. It neither reindexes nor changes updated_at.
 func (s *Service) RecordTaskCommit(ctx context.Context, taskID int64, hash string) error {

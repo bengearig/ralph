@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
@@ -14,9 +15,9 @@ import (
 
 // EffectiveBase is the initiative's branch when it records one, else the
 // repository's base branch.
-func EffectiveBase(i domain.Initiative, repo domain.Repository) string {
-	if i.Git.Branch != "" {
-		return i.Git.Branch
+func EffectiveBase(g domain.InitiativeGit, repo service.RepositoryView) string {
+	if g.Branch != "" {
+		return g.Branch
 	}
 	return repo.BaseBranch
 }
@@ -25,10 +26,17 @@ func EffectiveBase(i domain.Initiative, repo domain.Repository) string {
 // holds projectDir. It returns store.ErrNotFound for another project's
 // milestone and an error wrapping domain.ErrInvalid for a milestone outside
 // the project's primary repository or a repository without a base branch.
-func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
+func NewInput(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
+	// Refuses a one-off's hidden milestone unless svc can see it.
 	if _, err := svc.GetMilestone(ctx, milestoneID); err != nil {
 		return Input{}, err
 	}
+	return NewWorkInput(ctx, svc, cfg, projectDir, milestoneID)
+}
+
+// NewWorkInput is NewInput for a milestone the caller found among all work, so
+// it may be a one-off's hidden one.
+func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
 	w, err := svc.WorkOf(ctx, milestoneID)
 	if err != nil {
 		return Input{}, err
@@ -40,12 +48,7 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 	if strings.TrimSpace(repo.BaseBranch) == "" {
 		return Input{}, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repo.Name)
 	}
-	st := svc.Store()
-	m, err := st.GetMilestone(ctx, milestoneID)
-	if err != nil {
-		return Input{}, err
-	}
-	initiative, err := st.GetInitiative(ctx, m.InitiativeID)
+	initiative, err := svc.MilestoneInitiativeGit(ctx, milestoneID)
 	if err != nil {
 		return Input{}, err
 	}

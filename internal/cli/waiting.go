@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
@@ -12,7 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 )
 
-type dependencyCheck func(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (loop.DependencyFinding, error)
+type dependencyCheck func(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (loop.DependencyFinding, error)
 
 // waitingKey includes the dependent's initiative because the base a dependency
 // is judged against depends on it.
@@ -61,7 +62,7 @@ func (w *waitingChecker) findings(ctx context.Context, m service.MilestoneView) 
 		id, err := domain.ParseID(domain.KindMilestone, ref)
 		if err == nil {
 			var f loop.DependencyFinding
-			if f, err = w.check(ctx, w.a.localService(), w.a.cfg, w.a.projectDir, m, id); err == nil {
+			if f, err = w.check(ctx, w.a.application, w.a.cfg, w.a.projectDir, m, id); err == nil {
 				w.cache[key] = f
 				out = append(out, f)
 				continue
