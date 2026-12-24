@@ -21,9 +21,9 @@ func (s *Store) EnqueueIndex(ctx context.Context, projectID int64, owner store.O
 	when := formatTime(at)
 	return s.inTx(ctx, func(tx *Store) error {
 		queued, next, attempts, lastError := when, when, 0, ""
-		// A claimed row gets a new ID, so its holder cannot complete the newer work.
+		// The new ID stops anyone who claimed the old row from completing the newer work.
 		err := tx.q.QueryRowContext(ctx,
-			`DELETE FROM index_inbox WHERE owner_kind = ? AND owner_id = ? AND claimed_until != ''
+			`DELETE FROM index_inbox WHERE owner_kind = ? AND owner_id = ?
 			 RETURNING queued_at, attempts, last_error, next_attempt_at`,
 			string(owner.Kind), owner.ID).Scan(&queued, &attempts, &lastError, &next)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -31,8 +31,7 @@ func (s *Store) EnqueueIndex(ctx context.Context, projectID int64, owner store.O
 		}
 		_, err = tx.q.ExecContext(ctx,
 			`INSERT INTO index_inbox (project_id, owner_kind, owner_id, queued_at, attempts, last_error, next_attempt_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)
-			 ON CONFLICT (owner_kind, owner_id) DO NOTHING`,
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			projectID, string(owner.Kind), owner.ID, queued, attempts, lastError, next)
 		return mapError(err, what, false)
 	})

@@ -208,3 +208,28 @@ func TestPassTakesRowsQueuedDuringIt(t *testing.T) {
 	}
 	wantIDs(t, "indexed", indexed, 1, 2, 100)
 }
+
+func TestRetryNowPassTriesAFailedOwnerQueuedAgainDuringItAndEnds(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	var indexed []int64
+	p := w.processorWith(t, Options{Batch: passBatch, Indexer: funcIndexer(func(o store.Owner) error {
+		indexed = append(indexed, o.ID)
+		if o.ID == 2 {
+			failed := store.Owner{Kind: domain.KindTask, ID: 1}
+			if err := w.st.EnqueueIndex(t.Context(), w.project, failed, w.clock.Now()); err != nil {
+				t.Errorf("EnqueueIndex: %v", err)
+			}
+		}
+		return errEmbedDown
+	})})
+	w.enqueueTasks(t, passBatch)
+
+	if r := boundedOnce(t, p, PassOptions{RetryNow: true}); r != (Result{Failed: passBatch + 1}) {
+		t.Fatalf("pass = %+v", r)
+	}
+	wantIDs(t, "indexed", indexed, 1, 2, 1)
+	if got := w.indexAttempts(t); !slices.Equal(got, []int{2, 1}) {
+		t.Fatalf("attempts, newest first = %v, want [2 1]", got)
+	}
+}
