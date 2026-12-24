@@ -438,6 +438,29 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 	c.ok(ok, get, alpha+"/milestones/"+first.ID+"/cards", "")
 	c.ok(ok, get, taskPath+"/cards", "")
 
+	for _, of := range []string{alpha + "/initiatives/" + in.ID, alpha + "/milestones/" + first.ID, taskPath} {
+		c.ok(ok, get, of+"/card-key", "")
+		c.ok(ok, get, of+"/card-request", "")
+	}
+	c.ok(ok, get, alpha+"/store-id", "")
+	c.ok(empty, get, alpha+"/writable", "")
+	c.ok(empty, get, alpha+"/initiatives/"+in.ID+"/writable", "")
+	c.ok(empty, get, alpha+"/milestones/"+first.ID+"/writable", "")
+	gitPath := alpha + "/initiatives/" + in.ID + "/git"
+	c.ok(ok, http.MethodPut, gitPath, `{"branch":"shop","base_commit":"`+strings.Repeat("a", 40)+`"}`)
+	c.ok(ok, get, gitPath, "")
+	c.ok(empty, del, gitPath, "")
+	linkPath := alpha + "/milestones/" + first.ID + "/pull-request-link"
+	c.ok(ok, get, linkPath, "")
+	_, firstNumber := parseDisplayID(t, first.ID)
+	if err := f.store.SetMilestonePullRequest(t.Context(), firstNumber,
+		domain.PullRequestRecord{Provider: "github", Namespace: "o", Repository: "r", Number: 1},
+	); err != nil {
+		t.Fatal(err)
+	}
+	c.ok(ok, get, linkPath, "")
+	c.ok(ok, get, alpha+"/plan/files?taken=a&taken=b", "")
+
 	job := decodeAs[service.CardJobView](c, c.ok(accepted, post, alpha+"/card-jobs/sync",
 		`{"initiative_id":"`+in.ID+`","include_archived":true}`))
 	c.ok(accepted, post, alpha+"/card-jobs/reconcile", `{"created_after":"2030-01-02","apply":true}`)
@@ -469,6 +492,15 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 		`{"title":"Fix","description":"d","acceptance_criteria":"c"}`))
 	c.ok(ok, get, alpha+"/one-off-tasks", "")
 	c.ok(ok, get, alpha+"/status", "")
+	work := decodeAs[workView](c, c.ok(ok, get, alpha+"/work/"+oneOff.ID, ""))
+	hidden := alpha + "/work/milestones/" + work.MilestoneID
+	c.ok(ok, get, alpha+"/work/"+first.ID, "")
+	c.ok(ok, get, alpha+"/work/milestones?limit=1", "")
+	for _, suffix := range []string{"", "/ref", "/next-task", "/repository", "/initiative-git"} {
+		c.ok(ok, get, hidden+suffix, "")
+	}
+	c.ok(empty, get, hidden+"/writable", "")
+	c.ok(ok, get, alpha+"/work/tasks?origin_ids=true&statuses=TODO&milestone_id="+work.MilestoneID, "")
 	c.ok(ok, post, alpha+"/tasks/"+oneOff.ID+"/convert", "")
 
 	received := decodeAs[service.InitiativeView](c, c.ok(created, post, alpha+"/initiatives/from-issue", `{"issue":"o/r#1"}`))
@@ -485,6 +517,16 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 		issue(n, "Changed again", "Again.")
 		c.ok(ok, post, source+"/refresh", "")
 	}
+	target := decodeAs[sourceTargetView](c, c.ok(ok, get, alpha+"/sources/"+bug.ID, ""))
+	c.ok(ok, get, alpha+"/sources/initiatives?limit=1", "")
+	c.ok(ok, get, alpha+"/sources/one-off-tasks", "")
+	workSource := alpha + "/work/initiatives/" + target.InitiativeID
+	c.ok(ok, get, workSource, "")
+	c.ok(ok, post, workSource+"/source/check", "")
+	issue(2, "Changed once more", "More.")
+	c.ok(ok, post, workSource+"/source/accept", "")
+	issue(2, "Changed at last", "Last.")
+	c.ok(ok, post, workSource+"/source/refresh", "")
 
 	c.ok(ok, del, taskPath+"?dry_run=true&force=true", "")
 	c.ok(ok, del, taskPath+"?force=true", "")
@@ -833,6 +875,11 @@ func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 		"CardJobPage": page[service.CardJobView]{}, "ProjectPage": page[service.ProjectView]{},
 		"PrincipalPage": page[identity.Principal]{}, "KeyPage": page[identity.Key]{},
 		"GrantPage": page[identity.Grant]{},
+		"Work":      workView{}, "WorkRef": workRefView{}, "InitiativeGit": initiativeGitView{},
+		"PullRequestLink": pullRequestLinkView{}, "MilestonePullRequestLink": milestonePullRequestLink{},
+		"CardKey": cardKeyView{}, "CardRequest": cardRequestView{}, "CardParent": cardParentView{},
+		"StoreID": storeIDView{}, "SourceTarget": sourceTargetView{}, "SourceTargetPage": page[sourceTargetView]{},
+		"PlanFile": planFileView{}, "PlanFiles": planFilesView{},
 	}
 	schemas := loadDescription(t).Components.Schemas
 	for name, ref := range schemas {

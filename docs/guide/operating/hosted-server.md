@@ -15,9 +15,9 @@ local database only.
 ## What it is, and its limits
 
 One server holds any number of projects. Each has its own initiatives, milestones, tasks, documents and webhooks, and
-access to it is granted key by key. The API covers planning, documents, search, events, webhooks, issue sources, cards
-and administration. It does nothing that needs a checkout: no loop, git drift or reconcile, pull requests, milestone
-merge or file import.
+access to it is granted key by key. The API covers planning, documents, search, events, webhooks, issue sources, cards,
+plan export and administration. It does nothing that needs a checkout: no loop, git drift or reconcile, pull requests,
+milestone merge or file import.
 
 - **One process.** Run a single `ralph serve` for a database. `ralph server` commands may run beside it.
 - **SQLite or Postgres.** The database is a SQLite file on a local disk, the default, or a

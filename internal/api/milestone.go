@@ -13,7 +13,7 @@ var milestones = resource[service.MilestoneView]{domain.KindMilestone, (*service
 func (s *server) milestoneRoutes() {
 	const all, one = "/milestones", "/milestones/{id}"
 	s.handleProject(http.MethodGet, all, domain.RoleRead, pageParams("initiative_id", "include_archived"), false,
-		s.serviced(s.listMilestones))
+		s.serviced(s.listMilestones("milestones")))
 	s.handleProject(http.MethodPost, all, domain.RoleWrite, nil, true, s.serviced(s.createMilestone))
 	s.handleProject(http.MethodGet, one, domain.RoleRead, nil, false, s.serviced(milestones.read(s)))
 	s.handleProject(http.MethodPatch, one, domain.RoleWrite, nil, true, s.serviced(s.updateMilestone), acceptsIfMatch)
@@ -21,8 +21,14 @@ func (s *server) milestoneRoutes() {
 		s.serviced(milestones.remove(s, (*service.Service).DeleteMilestone)), acceptsIfMatch)
 }
 
-func (s *server) listMilestones(w http.ResponseWriter, r *http.Request, svc *service.Service) {
-	p, err := parsePage(r, "milestones")
+func (s *server) listMilestones(list string) serviceHandler {
+	return func(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+		s.writeMilestones(w, r, svc, list)
+	}
+}
+
+func (s *server) writeMilestones(w http.ResponseWriter, r *http.Request, svc *service.Service, list string) {
+	p, err := parsePage(r, list)
 	if err != nil {
 		s.fail(w, r, err)
 		return
