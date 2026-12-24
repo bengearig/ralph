@@ -404,6 +404,30 @@ func TestRunSessionErrorCountsFailureAndContinues(t *testing.T) {
 	}
 }
 
+func TestRunSessionFailureReasonIsStorableText(t *testing.T) {
+	t.Parallel()
+	e := newRunEnv(t, nil)
+	id := e.task(t, "flaky", 1, domain.StatusTodo)
+
+	out, err := e.run(t, t.Context(), func(_ context.Context, call int, _ executor.Session) (harness.Result, error) {
+		if call == 1 {
+			return harness.Result{Summary: "bad \x00gateway \xff"}, nil
+		}
+		e.finishWithFile(t, call)
+		return okResult, nil
+	})
+	if err != nil || out.StopReason != StopCompleted {
+		t.Fatalf("stop = %q, err = %v", out.StopReason, err)
+	}
+	var found bool
+	for _, n := range e.get(t, id).Notes {
+		found = found || strings.HasSuffix(n.Body, ": bad gateway \uFFFD")
+	}
+	if !found {
+		t.Errorf("notes = %+v, want the reason cleaned", e.get(t, id).Notes)
+	}
+}
+
 func TestRunLockContention(t *testing.T) {
 	t.Parallel()
 	e := newRunEnv(t, nil)

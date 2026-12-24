@@ -265,7 +265,7 @@ func (e *Engine) addToSprint(ctx context.Context, p taskmanager.Provider, rec ta
 		e.Log.Warn("card sprint: record not saved", "card", rec.Key, "id", req.ID, "error", err)
 		return
 	}
-	cur.LastError = msg
+	cur.LastError = domain.CleanText(msg)
 	if err := e.Store.SaveCard(ctx, cur); err != nil {
 		e.Log.Warn("card sprint: record not saved", "card", rec.Key, "id", req.ID, "error", err)
 	}
@@ -292,7 +292,7 @@ func (e *Engine) finish(ctx context.Context, p taskmanager.Provider, rec taskman
 // fail records cause on the card record and returns it, joined with any
 // failure to record it.
 func (e *Engine) fail(ctx context.Context, rec taskmanager.Record, at time.Time, cause error) error {
-	rec.LastError = cause.Error()
+	rec.LastError = domain.CleanText(cause.Error())
 	rec.AttemptedAt = at
 	if err := e.Store.SaveCard(context.WithoutCancel(ctx), rec); err != nil {
 		return errors.Join(cause, fmt.Errorf("save card record: %w", err))
