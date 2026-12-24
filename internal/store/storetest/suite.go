@@ -51,6 +51,7 @@ var registry = []group{
 	{"plan sync base", syncBaseCases},
 	{"origin ids", originIDCases},
 	{"chunks", chunkCases},
+	{"similarity", similarityCases},
 	{"indexinbox", indexInboxCases},
 	{"imports", importCases},
 	{"meta", metaCases},

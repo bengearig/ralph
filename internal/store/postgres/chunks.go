@@ -208,18 +208,23 @@ func requireChunkProject(projectID int64, what string) error {
 	return nil
 }
 
+// holdableKinds leaves out the kinds PostgreSQL cannot hold, which no chunk has.
+func holdableKinds(kinds []domain.Kind) []string {
+	out := []string{}
+	for _, k := range kinds {
+		if holdable(string(k)) {
+			out = append(out, string(k))
+		}
+	}
+	return out
+}
+
 // chunkConditions returns the WHERE conditions of a filter, the project's first,
 // assuming the chunks table is aliased c and joined with chunkOwners as o.
 func chunkConditions(f store.ChunkFilter, args *queryArgs) []string {
 	conds := []string{`o.project_id = ` + args.add(f.ProjectID)}
 	if len(f.Kinds) > 0 {
-		kinds := []string{}
-		for _, k := range f.Kinds {
-			if holdable(string(k)) {
-				kinds = append(kinds, string(k))
-			}
-		}
-		conds = append(conds, `c.owner_kind = ANY (`+args.add(kinds)+`)`)
+		conds = append(conds, `c.owner_kind = ANY (`+args.add(holdableKinds(f.Kinds))+`)`)
 	}
 	if f.InitiativeID != 0 {
 		conds = append(conds, `c.initiative_id = `+args.add(f.InitiativeID))
@@ -357,6 +362,19 @@ func (s *Store) rankedHits(ctx context.Context, ranked []keyword.Hit, what strin
 	for i, h := range ranked {
 		ids[i] = h.ID
 	}
+	chunks, err := s.chunksByID(ctx, ids, what)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]store.KeywordHit, len(ranked))
+	for i, h := range ranked {
+		hits[i] = store.KeywordHit{Chunk: chunks[h.ID], Score: h.Score}
+	}
+	return hits, nil
+}
+
+// chunksByID loads the chunks with the IDs, without their embeddings.
+func (s *Store) chunksByID(ctx context.Context, ids []int64, what string) (map[int64]store.Chunk, error) {
 	chunks, err := queryAll(ctx, s.q, what, scanChunk,
 		`SELECT id, owner_kind, owner_id, initiative_id, seq, text, content_hash, model, NULL::real[]
 		 FROM chunks WHERE id = ANY ($1)`, ids)
@@ -367,9 +385,5 @@ func (s *Store) rankedHits(ctx context.Context, ranked []keyword.Hit, what strin
 	for _, c := range chunks {
 		byID[c.ID] = c
 	}
-	hits := make([]store.KeywordHit, len(ranked))
-	for i, h := range ranked {
-		hits[i] = store.KeywordHit{Chunk: byID[h.ID], Score: h.Score}
-	}
-	return hits, nil
+	return byID, nil
 }

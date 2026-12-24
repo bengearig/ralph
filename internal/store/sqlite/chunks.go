@@ -13,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/keyword"
+	"github.com/bengearig/ralph/internal/store/similarity"
 )
 
 const chunkColumns = `c.id, c.owner_kind, c.owner_id, c.initiative_id, c.seq, c.text, c.content_hash, c.model, c.dims, c.embedding`
@@ -292,6 +293,83 @@ func (s *Store) EmbeddedChunks(ctx context.Context, model string, f store.ChunkF
 	return collectRows(rows, what, scanChunk)
 }
 
+// SimilarChunks scores every filtered chunk of the query's length.
+func (s *Store) SimilarChunks(ctx context.Context, model string, query []float32, f store.ChunkFilter, limit int) ([]store.SimilarHit, error) {
+	const what = "searching chunks by similarity"
+	if err := requireChunkProject(f.ProjectID, what); err != nil {
+		return nil, err
+	}
+	if err := similarity.Check(query, limit); err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	conds, args := chunkConditions(f)
+	conds = append(conds, `c.embedding IS NOT NULL`, `c.model = ?`, `c.dims = ?`)
+	args = append(args, model, len(query))
+	var hits []store.SimilarHit
+	err := s.inReadTx(ctx, func(tx *Store) error {
+		rows, err := tx.q.QueryContext(ctx,
+			`SELECT c.id, c.owner_kind, c.owner_id, c.embedding FROM chunks c JOIN `+chunkOwners+`
+			 WHERE `+strings.Join(conds, ` AND `), args...)
+		if err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		scored, err := collectRows(rows, what, func(row scanner) (store.SimilarHit, error) {
+			var h store.SimilarHit
+			var kind string
+			var blob []byte
+			if err := row.Scan(&h.Chunk.ID, &kind, &h.Chunk.Owner.ID, &blob); err != nil {
+				return h, err
+			}
+			h.Chunk.Owner.Kind = domain.Kind(kind)
+			vec, err := decodeVector(blob, len(query))
+			if err != nil {
+				return h, fmt.Errorf("chunk %d: %w", h.Chunk.ID, err)
+			}
+			h.Score = similarity.Cosine(query, vec)
+			return h, nil
+		})
+		if err != nil {
+			return err
+		}
+		hits = similarity.BestPerOwner(scored, limit)
+		ids := make([]int64, len(hits))
+		for i, h := range hits {
+			ids[i] = h.Chunk.ID
+		}
+		chunks, err := tx.chunksByID(ctx, ids, what)
+		if err != nil {
+			return err
+		}
+		for i := range hits {
+			hits[i].Chunk = chunks[hits[i].Chunk.ID]
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return hits, nil
+}
+
+// HasEmbeddedChunks reports whether a filtered chunk is embedded by the model.
+func (s *Store) HasEmbeddedChunks(ctx context.Context, model string, f store.ChunkFilter) (bool, error) {
+	const what = "looking for embedded chunks"
+	if err := requireChunkProject(f.ProjectID, what); err != nil {
+		return false, err
+	}
+	conds, args := chunkConditions(f)
+	conds = append(conds, `c.embedding IS NOT NULL`, `c.model = ?`)
+	args = append(args, model)
+	var found bool
+	err := s.q.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM chunks c JOIN `+chunkOwners+`
+		 WHERE `+strings.Join(conds, ` AND `)+`)`, args...).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", what, err)
+	}
+	return found, nil
+}
+
 // matchTerms turns free text into one FTS5 query per distinct word, each quoted
 // so the text cannot inject FTS5 syntax.
 func matchTerms(text string) []string {
@@ -395,6 +473,19 @@ func (s *Store) rankedHits(ctx context.Context, ranked []keyword.Hit, what strin
 	for i, h := range ranked {
 		ids[i] = h.ID
 	}
+	chunks, err := s.chunksByID(ctx, ids, what)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]store.KeywordHit, len(ranked))
+	for i, h := range ranked {
+		hits[i] = store.KeywordHit{Chunk: chunks[h.ID], Score: h.Score}
+	}
+	return hits, nil
+}
+
+// chunksByID loads the chunks with the IDs, without their embeddings.
+func (s *Store) chunksByID(ctx context.Context, ids []int64, what string) (map[int64]store.Chunk, error) {
 	list, err := json.Marshal(ids)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
@@ -421,9 +512,5 @@ func (s *Store) rankedHits(ctx context.Context, ranked []keyword.Hit, what strin
 	for _, c := range chunks {
 		byID[c.ID] = c
 	}
-	hits := make([]store.KeywordHit, len(ranked))
-	for i, h := range ranked {
-		hits[i] = store.KeywordHit{Chunk: byID[h.ID], Score: h.Score}
-	}
-	return hits, nil
+	return byID, nil
 }

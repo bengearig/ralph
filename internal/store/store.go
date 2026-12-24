@@ -159,6 +159,13 @@ type KeywordHit struct {
 	Score float64
 }
 
+// SimilarHit is an owner's chunk nearest a query vector. Score is their cosine
+// similarity; a higher one is better.
+type SimilarHit struct {
+	Chunk Chunk
+	Score float64
+}
+
 // ProjectContents counts what DeleteProject removed, by resource. Initiatives
 // and Milestones leave out the implicit ones, which only hold a one-off task.
 type ProjectContents struct {
@@ -364,6 +371,18 @@ type Store interface {
 	// EmbeddedChunks returns the filtered chunks embedded by the model, in
 	// ascending ID order.
 	EmbeddedChunks(ctx context.Context, model string, f ChunkFilter) ([]Chunk, error)
+	// SimilarChunks returns, for each of up to limit owners, the filtered chunk
+	// embedded by the model with the highest cosine similarity to query,
+	// skipping vectors of another length. Hits are ordered by score descending,
+	// then owner kind and ID; of one owner's equal chunks the lowest ID is kept.
+	// A limit of 0 means every owner. A negative one, or a query that is empty or
+	// holds NaN or infinity, wraps domain.ErrInvalid. Embeddings are not loaded.
+	// The result is never nil. An adapter with an approximate index may miss a
+	// hit, but returns as many owners as match, up to the limit.
+	SimilarChunks(ctx context.Context, model string, query []float32, f ChunkFilter, limit int) ([]SimilarHit, error)
+	// HasEmbeddedChunks reports whether any filtered chunk is embedded by the
+	// model, whatever the length of its vector.
+	HasEmbeddedChunks(ctx context.Context, model string, f ChunkFilter) (bool, error)
 	// KeywordSearch matches any of the letter and digit words of the query,
 	// stemmed, against the filtered chunks and returns the best hits first. A
 	// query without words returns no hits. A limit of 0 means no limit. Embeddings
