@@ -35,11 +35,16 @@ The `embeddings.provider` setting decides, and the first line of the results nam
 | Provider | Mode | Finds | Needs |
 |---|---|---|---|
 | `ollama` (the default) | `vector` | Text with a similar meaning to your query. | A running [Ollama](https://ollama.com) server with an embedding model. |
+| `vertex` | `vector` | Text with a similar meaning to your query. | A Google Cloud project with [Vertex AI](../configuration/search-and-embeddings.md#vertex-ai) set up. |
 | `none` | `keyword` | Text containing any word of your query, including other forms of an English word. | Nothing. |
 
-ralph never falls back from one to the other. With `ollama` set and the server not there, a search fails and says so.
+ralph never falls back from one to the other. With `ollama` or `vertex` set and the provider not reachable, a search fails
+and says so.
 
 ## Turn on search by meaning
+
+These steps use Ollama, which runs on your own machine. To use Google's service instead, follow
+[set up Vertex AI](../configuration/search-and-embeddings.md#set-up-vertex-ai).
 
 1. Install [Ollama](https://ollama.com) and see that it is running.
 2. Fetch the model:
@@ -79,7 +84,7 @@ while `ralph process` is running. ralph's MCP server only queues, so what the ag
 meaning until the next pass. Keep `ralph process` running to have it embedded as you go.
 
 A chunk that fails, for example while Ollama is stopped, stays queued and is tried again. Saving your plan does not
-depend on Ollama.
+depend on the embedding provider.
 
 ## See what is pending
 
@@ -96,8 +101,10 @@ To embed everything that is missing now:
 ralph index
 ```
 
-It prints what it embedded and what remains. Run it after turning search by meaning on, after changing the model or
-`embeddings.ollama.document_prefix`, or when a search says that nothing is embedded for the configured model.
+It prints what it embedded and what remains. Run it after turning search by meaning on, after changing the provider, the
+model, `embeddings.ollama.document_prefix` or `embeddings.vertex.dimensions`, or when a search says that nothing is
+embedded for the configured model. A hosted server's index is rebuilt with
+[`ralph server reindex`](../operating/hosted-server.md#processing-and-reindexing) instead.
 
 `ralph index --rebuild` first cuts every item into chunks again. Use it after changing the chunk sizes, or after
 [loading a plan from files](plan-sharing.md#a-new-clone).
@@ -108,7 +115,8 @@ It prints what it embedded and what remains. Run it after turning search by mean
 |---|---|
 | `embedding provider unavailable`, naming the server | Start Ollama, or check `embeddings.ollama.base_url`. A slow server may need a longer `embeddings.timeout`. |
 | `is not installed`, naming the model | Run the `ollama pull` command the message gives. |
-| `nothing is embedded for the configured model` | Run `ralph index`. |
+| `embedding provider unavailable: vertex:` | Follow [troubleshooting](../operating/troubleshooting.md#search-finds-nothing-or-fails). |
+| `nothing is embedded for the configured model` | Run the command the message gives. |
 
 How chunks are queued, embedded and ranked is shown in the
 [search indexing diagram](../../diagrams/search-indexing.md).

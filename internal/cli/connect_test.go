@@ -53,12 +53,16 @@ type connectEnv struct {
 	configure func(*builder)
 }
 
-func newConnectEnv(t *testing.T) *connectEnv {
+// newConnectEnv's server has embeddings off unless serverEnviron configures it.
+func newConnectEnv(t *testing.T, serverEnviron ...string) *connectEnv {
 	t.Helper()
 	h := newHosted(t)
 	h.project("alpha")
 	st := h.open()
-	loaded, err := config.Load(config.Sources{Environ: []string{"RALPH_EMBEDDINGS__PROVIDER=none"}})
+	if len(serverEnviron) == 0 {
+		serverEnviron = []string{"RALPH_EMBEDDINGS__PROVIDER=none"}
+	}
+	loaded, err := config.Load(config.Sources{Environ: serverEnviron})
 	if err != nil {
 		t.Fatal(err)
 	}

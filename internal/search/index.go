@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/bengearig/ralph/internal/embed"
@@ -29,6 +30,9 @@ type Index struct {
 	Timeout time.Duration
 	// Log is nil to discard.
 	Log *slog.Logger
+	// ReindexCommand is what search messages say to run; empty means a local
+	// index run.
+	ReindexCommand string
 }
 
 // Model returns the embedder's identity, or "" without an embedder.
@@ -54,8 +58,9 @@ func (ix *Index) Chunk(ctx context.Context, st store.Store, it Item) (int, error
 }
 
 // EmbedOwner embeds the owner's chunks that lack an embedding or have one from
-// another model, and returns how many it embedded. An embedder error is
-// returned unchanged and nothing is stored.
+// another model, and returns how many it embedded. It works in batches, each
+// under its own Timeout and stored once embedded. On an error, earlier batches
+// stay stored and are counted; an embedder error is returned unchanged.
 func (ix *Index) EmbedOwner(ctx context.Context, st store.Store, owner store.Owner) (int, error) {
 	if ix.Embedder == nil {
 		return 0, nil
@@ -66,43 +71,25 @@ func (ix *Index) EmbedOwner(ctx context.Context, st store.Store, owner store.Own
 		return 0, fmt.Errorf("load chunks: %w", err)
 	}
 	var stale []store.Chunk
-	var texts []string
 	for _, c := range chunks {
 		if c.Embedding == nil || c.Model != model {
 			stale = append(stale, c)
-			texts = append(texts, c.Text)
 		}
 	}
 	if len(stale) == 0 {
 		return 0, nil
 	}
 
-	embedCtx := ctx
-	if ix.Timeout > 0 {
-		var cancel context.CancelFunc
-		embedCtx, cancel = context.WithTimeout(ctx, ix.Timeout)
-		defer cancel()
-	}
-	vecs, err := ix.Embedder.Embed(embedCtx, embed.Document, texts)
-	if err != nil {
-		return 0, err
-	}
-	if len(vecs) != len(texts) {
-		return 0, fmt.Errorf("embedder returned %d vectors for %d texts", len(vecs), len(texts))
-	}
-	err = st.InTx(ctx, func(tx store.Store) error {
-		for i, c := range stale {
-			if err := tx.SetEmbedding(ctx, c.ID, model, vecs[i]); err != nil {
-				return fmt.Errorf("store embedding: %w", err)
-			}
+	var embedded int
+	for batch := range slices.Chunk(stale, defaultBackfillBatch) {
+		n, err := ix.embedChunks(ctx, st, model, batch)
+		if err != nil {
+			return embedded, err
 		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
+		embedded += n
 	}
-	ix.logger().Debug("embedded chunks", "kind", owner.Kind, "id", owner.ID, "count", len(stale), "model", model)
-	return len(stale), nil
+	ix.logger().Debug("embedded chunks", "kind", owner.Kind, "id", owner.ID, "count", embedded, "model", model)
+	return embedded, nil
 }
 
 func (ix *Index) logger() *slog.Logger {

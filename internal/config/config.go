@@ -22,6 +22,10 @@ import (
 const (
 	minChunkChars       = 100
 	maxVectorDimensions = 2000 // pgvector's HNSW limit for the vector type
+
+	vertexModel         = "gemini-embedding-001"
+	minVertexDimensions = 128
+	maxVertexDimensions = 3072
 )
 
 // Values of storage.driver.
@@ -96,7 +100,7 @@ var (
 	logFormats = []string{"text", "json"}
 
 	storageDrivers     = []string{StorageDriverSQLite, StorageDriverPostgres}
-	embeddingProviders = []string{"ollama", "none"}
+	embeddingProviders = []string{"ollama", "vertex", "none"}
 	initUpdates        = []string{InitUpdateAuto, InitUpdateManual}
 	staleBases         = []string{StaleBaseRefuse, StaleBaseSync}
 	prProviders        = []string{PRGitHub, PRBitbucketCloud}
@@ -573,6 +577,7 @@ type EmbeddingsConfig struct {
 	Timeout  time.Duration `koanf:"timeout" json:"timeout"`
 	Chunk    ChunkConfig   `koanf:"chunk" json:"chunk"`
 	Ollama   OllamaConfig  `koanf:"ollama" json:"ollama"`
+	Vertex   VertexConfig  `koanf:"vertex" json:"vertex"`
 }
 
 // OllamaConfig locates the Ollama server and model used when the provider is
@@ -582,6 +587,51 @@ type OllamaConfig struct {
 	Model          string `koanf:"model" json:"model"`
 	QueryPrefix    string `koanf:"query_prefix" json:"query_prefix"`
 	DocumentPrefix string `koanf:"document_prefix" json:"document_prefix"`
+}
+
+// VertexConfig names the Google Cloud project, region and model used when the
+// provider is vertex. It has no endpoint or credential setting, so that a
+// config file cannot redirect Google credentials.
+type VertexConfig struct {
+	Project    string `koanf:"project" json:"project"`
+	Location   string `koanf:"location" json:"location"`
+	Model      string `koanf:"model" json:"model"`
+	Dimensions int    `koanf:"dimensions" json:"dimensions"`
+}
+
+var (
+	vertexProjectRE = regexp.MustCompile(`^(?:[a-z0-9.-]+:)?[a-z0-9][a-z0-9-]*$`)
+	// The SDK builds the hostname from the location, so it must not be able to
+	// name another host.
+	vertexLocationRE = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
+)
+
+func (v VertexConfig) validate(storage StorageConfig) []error {
+	var errs []error
+	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	switch {
+	case v.Project == "":
+		bad("embeddings.vertex.project: must be set to a Google Cloud project ID")
+	case !vertexProjectRE.MatchString(v.Project):
+		bad("embeddings.vertex.project: %q is not a valid Google Cloud project ID", v.Project)
+	}
+	const regions = "the model is served from regions such as us-central1, not global, us or eu"
+	switch {
+	case v.Location == "":
+		bad("embeddings.vertex.location: must be set to a region; %s", regions)
+	case !vertexLocationRE.MatchString(v.Location):
+		bad("embeddings.vertex.location: %q is not a region; %s", v.Location, regions)
+	}
+	if v.Model != vertexModel {
+		bad("embeddings.vertex.model: %q is not supported; it must be %s, as gemini-embedding-2 and other models are not supported", v.Model, vertexModel)
+	}
+	switch {
+	case v.Dimensions < minVertexDimensions || v.Dimensions > maxVertexDimensions:
+		bad("embeddings.vertex.dimensions: %d is not valid; it must be from %d to %d", v.Dimensions, minVertexDimensions, maxVertexDimensions)
+	case storage.Driver == StorageDriverPostgres && !slices.Contains(storage.Postgres.VectorDimensions, v.Dimensions):
+		bad("embeddings.vertex.dimensions: %d is not listed in storage.postgres.vector_dimensions; add it there and run `%s db migrate` (the Postgres store indexes at most %d)", v.Dimensions, names.Binary, maxVectorDimensions)
+	}
+	return errs
 }
 
 // ChunkConfig sizes the pieces entity text is split into.
@@ -792,6 +842,9 @@ func (c *Config) Validate() error {
 		if strings.TrimSpace(c.Embeddings.Ollama.Model) == "" {
 			errs = append(errs, errors.New("embeddings.ollama.model: must not be blank"))
 		}
+	}
+	if c.Embeddings.Provider == "vertex" {
+		errs = append(errs, c.Embeddings.Vertex.validate(c.Storage)...)
 	}
 	check("harness.default", c.Harness.Default, harnessNames)
 	if c.Steps.Loop.Harness != "" {

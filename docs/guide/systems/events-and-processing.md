@@ -35,7 +35,7 @@ and milestone that hold it.
 | [Webhooks](../integrations/webhooks.md) | A signed HTTP request for each event a subscription asks for. | `ralph webhook add` |
 | [Jira cards](../integrations/task-manager.md) | Changes to initiatives, milestones and tasks, and recorded pull requests, to keep their cards in step. | `task_manager.provider: jira` |
 | [Issue write-back](../integrations/issue-tracker.md#write-back) | Changes to work that came from a GitHub issue, to keep a status comment on the issue current and to close it once all that work has merged. | `issue_tracker.provider: github`, with `issue_tracker.write_back` on |
-| [Search index](search.md#when-text-is-indexed) | New or changed text, to be embedded. | `embeddings.provider: ollama` |
+| [Search index](search.md#when-text-is-indexed) | New or changed text, to be embedded. | `embeddings.provider: ollama`, the default, or `vertex` |
 
 Turning on Jira cards or issue write-back does not replay your history. The first pass that runs with a destination
 configured only notes where the history stands, and delivery starts with what comes after.

@@ -195,7 +195,7 @@ receive:
   # created right away and then shown. Revisions always ask.
   confirm_outline: false
 embeddings:
-  # ollama | none. With none the index holds chunks without embeddings and
+  # ollama | vertex | none. With none the index holds chunks without embeddings and
   # search is keyword-only.
   provider: ollama
   # Per-request limit for embedding calls.
@@ -215,6 +215,19 @@ embeddings:
     # document_prefix makes stored embeddings stale until `ralph index` runs.
     query_prefix: auto
     document_prefix: auto
+  # Used with provider vertex, which signs in with Application Default
+  # Credentials.
+  vertex:
+    # Google Cloud project ID.
+    project: ""
+    # Region the model is served from, such as us-central1; not global, us or
+    # eu.
+    location: ""
+    # Only gemini-embedding-001 is supported.
+    model: gemini-embedding-001
+    # Length of each vector, from 128 to 3072. With the postgres driver it must
+    # be listed in storage.postgres.vector_dimensions.
+    dimensions: 768
 search:
   # Maximum results a search returns when no limit is given.
   limit: 10

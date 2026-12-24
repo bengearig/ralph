@@ -12,6 +12,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/embed/vertex"
 	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
@@ -55,6 +56,8 @@ type adminRun struct {
 	log  *slog.Logger
 	rt   Runtime
 	json bool
+	// vertexOptions are the builder's.
+	vertexOptions []vertex.Option
 }
 
 // withAdmin opens the server database for cmd, runs fn and closes it.
@@ -75,7 +78,8 @@ func (b *builder) withAdmin(cmd *cobra.Command, fn func(ctx context.Context, a a
 	defer func() { err = errors.Join(err, st.Close()) }()
 	log := newLogger(b.rt.Err, loaded.Config.Log)
 	admin := identity.New(identity.Options{Store: st, Log: log, Now: b.clock})
-	return fn(ctx, adminRun{Admin: admin, st: st, cfg: loaded.Config, log: log, rt: b.rt, json: asJSON})
+	return fn(ctx, adminRun{Admin: admin, st: st, cfg: loaded.Config, log: log, rt: b.rt, json: asJSON,
+		vertexOptions: b.vertexOptions})
 }
 
 // write writes v as JSON, or else as text writes it.

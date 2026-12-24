@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/embed/vertex"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
@@ -55,6 +56,8 @@ type builder struct {
 	buildVersion version.Info
 	// cardPoll and cardPatience are remote.Options' PollInterval and QueuedPatience.
 	cardPoll, cardPatience time.Duration
+	// vertexOptions replace how the Vertex embedder reaches Google; only tests set them.
+	vertexOptions []vertex.Option
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.

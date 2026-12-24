@@ -178,7 +178,7 @@ func (t *tools) searchError(err error) error {
 		if t.connected {
 			return fmt.Errorf("%w (tell the user; the server's administrator looks after its search index)", err)
 		}
-		return fmt.Errorf("%w (tell the user; they can start the embedding provider or run the %s index command)", err, names.Binary)
+		return fmt.Errorf("%w (tell the user; they can check the embedding provider or run the %s index command)", err, names.Binary)
 	}
 	return toolError(err)
 }

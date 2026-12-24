@@ -44,6 +44,7 @@ them up.
 |---|---|---|
 | The model service Claude Code uses | Every loop session, and every Claude Code session you use with ralph. | The prompt, with the task and its notes, and whatever the agent reads: your code, your plan, command output. |
 | [Ollama](../configuration/search-and-embeddings.md#ollama), at `localhost` unless you change it | While `embeddings.provider` is `ollama`, the default: when text is indexed and when you search. | Titles, briefs, descriptions, acceptance criteria, documents and your search queries. |
+| [Google's Vertex AI](../configuration/search-and-embeddings.md#vertex-ai) | With `embeddings.provider: vertex`: when text is indexed and when you search. | Titles, briefs, descriptions, acceptance criteria, documents and your search queries. |
 | [Your Postgres server](../operating/postgres.md) | With `storage.driver: postgres`: every command that opens the plan. | Everything the database holds. |
 | [Your git remote](../configuration/git-and-pull-requests.md#remote-and-base-branch) | The loop, including its dry run, and `ralph sync` fetch from it. `ralph pr create` also pushes. | A push sends the branch's code and commit messages. |
 | [GitHub or Bitbucket Cloud pull requests](../systems/pull-requests.md#open-a-pull-request) | `ralph pr create`, once `pr.provider` is set. | The title and description: titles, milestone descriptions or a one-off's description, task statuses and the source issue. |
@@ -58,7 +59,7 @@ What Claude Code sends and keeps is set by your Claude Code account and settings
 
 Tokens go to the service they are for. For Jira, that is whatever `task_manager.jira.base_url` says.
 
-To keep your plan's text off other services, leave the integrations off, and either keep Ollama on your machine or
+To keep your plan's text off other services, leave the integrations off, and either embed with Ollama on your machine or
 search by keyword:
 
 ```yaml

@@ -322,6 +322,91 @@ func TestEmbedOwnerTimeout(t *testing.T) {
 	}
 }
 
+// batchRecorder keeps the context and texts of each Embed call.
+type batchRecorder struct {
+	embed.Embedder
+	ctxs  []context.Context
+	texts [][]string
+	// earlierLive is set when a call starts before an earlier context is done.
+	earlierLive bool
+}
+
+func (r *batchRecorder) Embed(ctx context.Context, p embed.Purpose, texts []string) ([][]float32, error) {
+	for _, c := range r.ctxs {
+		r.earlierLive = r.earlierLive || c.Err() == nil
+	}
+	r.ctxs = append(r.ctxs, ctx)
+	r.texts = append(r.texts, slices.Clone(texts))
+	return r.Embedder.Embed(ctx, p, texts)
+}
+
+func TestEmbedOwnerBatches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const n = 2*defaultBackfillBatch + 6
+	f.stale(t, n)
+	rec := &batchRecorder{Embedder: fake.New()}
+	ix := &Index{Embedder: rec, Chunker: smallChunker, Timeout: time.Minute}
+
+	got, err := ix.EmbedOwner(t.Context(), f.st, f.owner())
+	if err != nil || got != n {
+		t.Fatalf("EmbedOwner = %d, %v", got, err)
+	}
+	var sizes []int
+	for _, texts := range rec.texts {
+		sizes = append(sizes, len(texts))
+	}
+	if want := []int{defaultBackfillBatch, defaultBackfillBatch, 6}; !slices.Equal(sizes, want) {
+		t.Errorf("batch sizes = %v, want %v", sizes, want)
+	}
+	for i, ctx := range rec.ctxs {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Errorf("call %d has no deadline", i)
+		}
+	}
+	if rec.earlierLive {
+		t.Error("calls shared a time limit")
+	}
+	for _, c := range chunksOf(t, f) {
+		if c.Embedding == nil || c.Model != "fake/bow" {
+			t.Errorf("chunk %d not embedded", c.Seq)
+		}
+	}
+}
+
+func TestEmbedOwnerKeepsEarlierBatches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const n = 2*defaultBackfillBatch + 6
+	f.stale(t, n)
+	rec := &batchRecorder{Embedder: fake.New()}
+	ix := &Index{Embedder: &failOnCall{Embedder: rec, n: 2, err: errBackfill}, Chunker: smallChunker}
+	ctx := t.Context()
+
+	got, err := ix.EmbedOwner(ctx, f.st, f.owner())
+	if !errors.Is(err, errBackfill) || err.Error() != errBackfill.Error() || got != defaultBackfillBatch {
+		t.Fatalf("EmbedOwner = %d, %v", got, err)
+	}
+	var rest []string
+	for i, c := range chunksOf(t, f) {
+		if stored := c.Embedding != nil; stored != (i < defaultBackfillBatch) {
+			t.Errorf("chunk %d stored = %t", c.Seq, stored)
+		}
+		if i >= defaultBackfillBatch {
+			rest = append(rest, c.Text)
+		}
+	}
+
+	rec.texts = nil
+	got, err = ix.EmbedOwner(ctx, f.st, f.owner())
+	if err != nil || got != n-defaultBackfillBatch {
+		t.Fatalf("retry = %d, %v", got, err)
+	}
+	if sent := slices.Concat(rec.texts...); !slices.Equal(sent, rest) {
+		t.Errorf("retry embedded %q, want %q", sent, rest)
+	}
+}
+
 func TestNilEmbedder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
