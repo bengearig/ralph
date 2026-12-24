@@ -49,6 +49,9 @@ type Options struct {
 	Tracker func() (issuetracker.Tracker, error)
 	// Version is the build that clients must match. Zero means version.Get.
 	Version version.Info
+	// ConfirmOutline is receive.confirm_outline, which the MCP endpoint tells
+	// its clients.
+	ConfirmOutline bool
 }
 
 type server struct {
@@ -64,6 +67,7 @@ type server struct {
 	env            func(name string) (string, bool)
 	tracker        func() (issuetracker.Tracker, error)
 	version        version.Info
+	confirmOutline bool
 	mux            *http.ServeMux
 	// patterns are the registered routes, so that tests can require each to be
 	// accounted for.
@@ -91,6 +95,7 @@ func newServer(opts Options) *server {
 		env:            opts.Env,
 		tracker:        opts.Tracker,
 		version:        opts.Version,
+		confirmOutline: opts.ConfirmOutline,
 		mux:            http.NewServeMux(),
 	}
 	if s.log == nil {
@@ -138,6 +143,7 @@ func newServer(opts Options) *server {
 	s.claimRoutes()
 	s.planRoutes()
 	s.importRoutes()
+	s.mcpRoutes()
 	return s
 }
 

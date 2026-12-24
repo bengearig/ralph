@@ -105,7 +105,14 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	var capabilities *mcp.ServerCapabilities
+	if opts.Hosted {
+		// A hosted server lasts one request, so it has no change to announce, and
+		// a subscription to changes would hold its request open.
+		capabilities = &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Prompts: &mcp.PromptCapabilities{}}
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: names.MCPServerName, Title: "RALPH workflow store", Version: version}, &mcp.ServerOptions{
+		Capabilities: capabilities,
 		Instructions: ins,
 		Logger:       log,
 		SchemaCache:  opts.SchemaCache,

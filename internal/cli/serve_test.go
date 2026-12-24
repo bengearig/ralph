@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/apikey"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
@@ -626,5 +627,27 @@ func TestStoreHealth(t *testing.T) {
 	}
 	if err := healthy(context.Background()); err == nil {
 		t.Error("closed store reports healthy")
+	}
+}
+
+func TestServeGivesTheAPITheReceiveSettings(t *testing.T) {
+	t.Parallel()
+	rt, _, _ := testRuntime(t)
+	rt.Environ = []string{"RALPH_RECEIVE__CONFIRM_OUTLINE=true"}
+	db := filepath.Join(t.TempDir(), "server.db")
+	given := make(chan api.Options, 1)
+	startServe(t, withDatabase(rt, db), func(b *builder) {
+		b.rt.NewAPIHandler = func(o api.Options) http.Handler {
+			given <- o
+			return api.New(o)
+		}
+	})
+	select {
+	case o := <-given:
+		if !o.ConfirmOutline {
+			t.Error("ConfirmOutline is not set")
+		}
+	case <-time.After(waitLimit):
+		t.Fatal("serve built no handler")
 	}
 }

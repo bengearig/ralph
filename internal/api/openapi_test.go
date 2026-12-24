@@ -94,7 +94,13 @@ func TestCompareRoutes(t *testing.T) {
 
 func TestDescriptionHasEveryRoute(t *testing.T) {
 	t.Parallel()
-	undescribed, unregistered := compareRoutes(newServer(testOptions(io.Discard)).patterns, describedRoutes(loadDescription(t)))
+	registered := newServer(testOptions(io.Discard)).patterns
+	if !slices.Contains(registered, mcpRoute) {
+		t.Errorf("%q is not registered", mcpRoute)
+	}
+	// MCP has its own protocol, which the description of the API does not cover.
+	registered = slices.DeleteFunc(slices.Clone(registered), func(route string) bool { return route == mcpRoute })
+	undescribed, unregistered := compareRoutes(registered, describedRoutes(loadDescription(t)))
 	for _, route := range undescribed {
 		t.Errorf("%q is registered and not in openapi.yaml", route)
 	}
