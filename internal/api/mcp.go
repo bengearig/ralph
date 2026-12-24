@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/mcpserver"
+	"github.com/bengearig/ralph/internal/service"
 )
 
 // mcpRoute is not part of the API: it is not under apiPath or in openapi.yaml.
@@ -36,8 +37,8 @@ func (s *server) mcpRoutes() {
 			PropagateRequestCancellation: true,
 			Logger:                       log,
 		})
-	s.register(mcpRoute, s.withProject(domain.RoleWrite, func(w http.ResponseWriter, r *http.Request) {
-		project, _, ok := requestProject(r.Context())
+	s.register(mcpRoute, s.withProject(domain.RoleRead, func(w http.ResponseWriter, r *http.Request) {
+		project, role, ok := requestProject(r.Context())
 		svc, hasService := requestService(r.Context())
 		if !ok || !hasService {
 			s.fail(w, r, errors.New("serving MCP: no project"))
@@ -47,6 +48,7 @@ func (s *server) mcpRoutes() {
 			Hosted:         true,
 			ProjectSlug:    project.Slug,
 			RequestID:      requestID(r.Context()),
+			NoWrite:        !role.AllowsWrite() || service.ProjectWritable(project) != nil,
 			ConfirmOutline: s.confirmOutline,
 			SchemaCache:    schemas,
 		})

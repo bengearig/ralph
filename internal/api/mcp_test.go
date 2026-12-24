@@ -307,7 +307,6 @@ func TestMCPRefusals(t *testing.T) {
 	f := newMCPFixture(t)
 	_, writer := f.member("alice", domain.RoleWrite, f.alpha)
 	_, other := f.member("bob", domain.RoleWrite, f.beta)
-	_, reader := f.member("carol", domain.RoleRead, f.alpha)
 	unknown, _, _ := newStubKey()
 
 	for name, tt := range map[string]struct {
@@ -320,7 +319,6 @@ func TestMCPRefusals(t *testing.T) {
 		"an unknown key":        {"alpha", unknown, http.StatusUnauthorized, codeUnauthenticated},
 		"another project's key": {"alpha", other, http.StatusNotFound, codeNotFound},
 		"an unknown slug":       {"nowhere", writer, http.StatusNotFound, codeNotFound},
-		"a read key":            {"alpha", reader, http.StatusForbidden, codeForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -524,9 +522,9 @@ func TestMCPOnAnArchivedProject(t *testing.T) {
 	}
 
 	mustCallTool(t, cs, "status", nil)
-	text, failed, err := callTool(t.Context(), cs, "task_quick", map[string]any{"title": "Fix"})
-	if err != nil || !failed || !strings.Contains(text, "is archived") {
-		t.Errorf("task_quick = %q, %v, %v", text, failed, err)
+	text, _, err := callTool(t.Context(), cs, "task_quick", map[string]any{"title": "Fix"})
+	if err == nil || !strings.Contains(err.Error(), `unknown tool "task_quick"`) {
+		t.Errorf("task_quick = %q, %v", text, err)
 	}
 	if got := f.events(f.alpha); slices.ContainsFunc(got, func(e event.Event) bool { return e.Kind == domain.KindTask }) {
 		t.Errorf("events = %+v, want no task", got)

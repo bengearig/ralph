@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/bengearig/ralph/internal/application"
@@ -121,7 +122,7 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 	if opts.NoCheckout {
 		t.driftInput = nil
 	}
-	ts := toolset{server: s, noWrite: opts.NoWrite, noCheckout: opts.NoCheckout}
+	ts := toolset{server: s, noWrite: opts.NoWrite, noCheckout: opts.NoCheckout, reads: map[string]bool{}}
 	var hidden *hider
 	if opts.Hosted {
 		hidden = &hider{log: log, project: opts.ProjectSlug, requestID: opts.RequestID}
@@ -131,6 +132,9 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 		panic(err)
 	}
 	registerPrompts(ts, opts)
+	if opts.Hosted && opts.NoWrite {
+		s.AddReceivingMiddleware(refuseAllToolsBut(ts.reads))
+	}
 	if hidden != nil {
 		s.AddReceivingMiddleware(hidden.middleware)
 	}
@@ -154,6 +158,25 @@ func refuseToolCalls(err error) mcp.Middleware {
 	}
 }
 
+// refuseAllToolsBut keeps a call from running a tool that is not in reads, even
+// one that is registered. It answers as the SDK does for an unregistered tool.
+func refuseAllToolsBut(reads map[string]bool) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" {
+				var name string
+				if p, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && p != nil {
+					name = p.Name
+				}
+				if !reads[name] {
+					return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
+				}
+			}
+			return next(ctx, method, req)
+		}
+	}
+}
+
 // capability is what a tool needs, which decides the servers that offer it.
 type capability int
 
@@ -169,6 +192,8 @@ const (
 type toolset struct {
 	server              *mcp.Server
 	noWrite, noCheckout bool
+	// reads collects the names of the registered capRead tools.
+	reads map[string]bool
 	// hide, when set, replaces a tool's error with what the client may see.
 	hide func(ctx context.Context, tool string, err error) error
 }
@@ -198,6 +223,9 @@ func addTool[In, Out any](ts toolset, c capability, tool *mcp.Tool, h mcp.ToolHa
 			}
 			return res, out, err
 		}
+	}
+	if c == capRead {
+		ts.reads[tool.Name] = true
 	}
 	mcp.AddTool(ts.server, tool, h)
 }

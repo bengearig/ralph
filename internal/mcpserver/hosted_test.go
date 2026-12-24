@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -409,6 +410,51 @@ func TestHostedSearchNamesTheAdministrator(t *testing.T) {
 			t.Errorf("warnings = %q, want %q", v.Warnings, want)
 		}
 	})
+}
+
+func TestHostedReadServerRefusesARegisteredWriteTool(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		opts Options
+		runs bool
+	}{
+		"hosted read":  {hostedRead, false},
+		"hosted write": {hostedWrite, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			srv := New(newTestService(t), "dev", nil, c.opts)
+			var ran atomic.Bool
+			mcp.AddTool(srv, &mcp.Tool{Name: "stray_write"},
+				func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+					ran.Store(true)
+					return &mcp.CallToolResult{}, nil, nil
+				})
+			srvT, cliT := mcp.NewInMemoryTransports()
+			ss, err := srv.Connect(ctx, srvT, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ss.Close() })
+			cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, cliT, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = cs.Close() })
+
+			_, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "stray_write"})
+			if refused := err != nil && strings.Contains(err.Error(), `unknown tool "stray_write"`); refused == c.runs {
+				t.Errorf("error = %v, want refused %v", err, !c.runs)
+			}
+			if ran.Load() != c.runs {
+				t.Errorf("ran = %v, want %v", ran.Load(), c.runs)
+			}
+			if res := callStatus(t, cs, nil); res.IsError {
+				t.Errorf("status: %s", errText(res))
+			}
+		})
+	}
 }
 
 func TestHostedPanicDoesNotStopTheServer(t *testing.T) {
