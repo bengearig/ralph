@@ -197,6 +197,12 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"ClearMilestonePullRequest": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ClearMilestonePullRequest(ctx, w.milestone))
 	},
+	"ApplyDriftResolution": func(ctx context.Context, w planWorld) error {
+		return w.svc.ApplyDriftResolution(ctx, w.milestone, DriftResolution{
+			Expected: domain.MilestoneGit{Branch: "ralph/m"},
+			Record:   &domain.MilestoneGit{Branch: "other"},
+		})
+	},
 	"RecordMilestoneMerged": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.RecordMilestoneMerged(ctx, w.milestone, time.Now()))
 	},

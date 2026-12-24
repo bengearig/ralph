@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -370,4 +371,38 @@ func TestApplyIsAtomic(t *testing.T) {
 	if after := e.snapshot(); !reflect.DeepEqual(before, after) {
 		t.Errorf("a failed Apply changed records:\nbefore %+v\nafter  %+v", before, after)
 	}
+}
+
+// racedApplication changes the record just before a resolution is applied.
+type racedApplication struct {
+	application.Application
+	race func()
+}
+
+func (a racedApplication) ApplyDriftResolution(ctx context.Context, id int64, r service.DriftResolution) error {
+	a.race()
+	return a.Application.ApplyDriftResolution(ctx, id, r)
+}
+
+func TestApplyRefusesRecordChangedMeanwhile(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "login")
+	c1 := e.do(0, true)
+	e.recordHere()
+	e.commit("manual.txt", "by hand\n", "Manual tweak")
+
+	var raced snapshot
+	in := e.input()
+	in.Service = racedApplication{Application: e.svc, race: func() {
+		e.record(domain.MilestoneGit{Branch: branch, BaseCommit: e.base, HeadCommit: e.base})
+		raced = e.snapshot()
+	}}
+	_, _, err := Apply(context.Background(), in, Actions{Reopen: []int64{e.tasks[0]}, Reason: "lost", Accept: true})
+	if !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("err = %v, want store.ErrConflict", err)
+	}
+	if after := e.snapshot(); !reflect.DeepEqual(raced, after) {
+		t.Errorf("a refused Apply changed records:\nbefore %+v\nafter  %+v", raced, after)
+	}
+	e.wantTask(0, "DONE", c1)
 }

@@ -96,6 +96,7 @@ type GitRecords interface {
 	ClearInitiativeGit(ctx context.Context, initiativeID int64) error
 	RecordTaskCommit(ctx context.Context, taskID int64, hash string) error
 	ReopenTask(ctx context.Context, id int64, reason string) (service.TaskView, error)
+	ApplyDriftResolution(ctx context.Context, milestoneID int64, r service.DriftResolution) error
 	RecordMilestonePullRequest(ctx context.Context, milestoneID int64, rec domain.PullRequestRecord) error
 	ClearMilestonePullRequest(ctx context.Context, milestoneID int64) (domain.PullRequestRecord, error)
 	RecordMilestoneMerged(ctx context.Context, milestoneID int64, at time.Time) (bool, error)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/git"
@@ -326,5 +327,43 @@ func TestDriftToolsUnavailableWithoutDriftInput(t *testing.T) {
 		{"milestone_reconcile", map[string]any{"milestone_id": "M-1", "accept": true}},
 	} {
 		wantToolError(t, cs, c.name, c.args, "drift checking is unavailable", "milestone reconcile")
+	}
+}
+
+// racedApplication moves the recorded head just before a resolution is applied.
+type racedApplication struct {
+	application.Application
+	head string
+}
+
+func (a racedApplication) ApplyDriftResolution(ctx context.Context, id int64, r service.DriftResolution) error {
+	if err := a.RecordMilestoneHead(ctx, id, a.head); err != nil {
+		return err
+	}
+	return a.Application.ApplyDriftResolution(ctx, id, r)
+}
+
+func TestMilestoneReconcileStaleRecordHint(t *testing.T) {
+	t.Parallel()
+	e := newDriftEnv(t)
+	opts := e.options()
+	input := opts.DriftInput
+	opts.DriftInput = func(ctx context.Context, milestoneID int64) (drift.Input, error) {
+		in, err := input(ctx, milestoneID)
+		in.Service = racedApplication{Application: e.svc, head: e.base}
+		return in, err
+	}
+	res := callTool(t, connect(t, e.svc, "dev", opts), "milestone_reconcile", map[string]any{"milestone_id": "M-1", "accept": true})
+	if !res.IsError {
+		t.Fatalf("milestone_reconcile succeeded: %+v", res)
+	}
+	raw, err := json.Marshal(res.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "changed since the drift was checked") || !strings.Contains(text, "nothing was changed") ||
+		strings.Contains(text, "slug") {
+		t.Errorf("error = %s", text)
 	}
 }

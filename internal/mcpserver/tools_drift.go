@@ -12,6 +12,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 var errDriftUnavailable = errors.New("drift checking is unavailable in this server; run " + names.Binary + " milestone reconcile from the project instead")
@@ -79,7 +80,10 @@ func (t *tools) milestoneReconcile(ctx context.Context, _ *mcp.CallToolRequest, 
 	a.Reason, a.Accept = in.Reason, in.Accept
 	before, after, err := drift.Apply(ctx, din, a)
 	if err != nil {
-		err = toolError(err)
+		// toolError's conflict hint is about slugs.
+		if !errors.Is(err, store.ErrConflict) {
+			err = toolError(err)
+		}
 		// Apply reports a failed re-check after the writes with this prefix.
 		if strings.HasPrefix(err.Error(), "reconcile applied, but") {
 			return nil, milestoneReconcileOut{}, err

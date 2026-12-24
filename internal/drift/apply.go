@@ -2,7 +2,6 @@ package drift
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,14 +29,10 @@ func (a Actions) Empty() bool {
 	return a.Branch == "" && len(a.Reopen) == 0 && a.Reason == "" && !a.Accept
 }
 
-// transactor is what Apply needs beyond application.Application to write.
-type transactor interface {
-	InTx(ctx context.Context, fn func(tx *service.Service) error) error
-}
-
 // Apply performs reconcile actions and returns the reports before and after
 // them. Every action is validated before anything is written, and the writes
-// share one service transaction, so a failure leaves the store unchanged.
+// are one service operation, so a failure leaves the store unchanged. It
+// returns store.ErrConflict when the record changes while it runs.
 // With no actions, after equals before.
 func Apply(ctx context.Context, in Input, a Actions) (before, after Report, err error) {
 	if before, err = Check(ctx, in); err != nil {
@@ -46,11 +41,6 @@ func Apply(ctx context.Context, in Input, a Actions) (before, after Report, err 
 	if a.Empty() {
 		return before, before, nil
 	}
-	local, ok := in.Service.(transactor)
-	if !ok {
-		return before, Report{}, errors.New("drift: applying a reconcile needs the local service")
-	}
-
 	if err = in.Service.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {
 		return before, Report{}, err
 	}
@@ -82,24 +72,24 @@ func Apply(ctx context.Context, in Input, a Actions) (before, after Report, err 
 		}
 	}
 
-	err = local.InTx(ctx, func(tx *service.Service) error {
-		if a.Branch != "" {
-			g := domain.MilestoneGit{Branch: a.Branch, BaseCommit: before.Recorded.BaseCommit, HeadCommit: before.Recorded.HeadCommit}
-			if err := tx.RecordMilestoneGit(ctx, in.MilestoneID, g); err != nil {
-				return fmt.Errorf("recording branch %s: %w", a.Branch, err)
-			}
+	res := service.DriftResolution{
+		Expected: domain.MilestoneGit{
+			Branch: before.Recorded.Branch, BaseCommit: before.Recorded.BaseCommit, HeadCommit: before.Recorded.HeadCommit,
+		},
+		Reopen: reopen,
+		Reason: a.Reason,
+	}
+	if a.Branch != "" {
+		g := res.Expected
+		g.Branch = a.Branch
+		res.Record = &g
+	}
+	if a.Accept {
+		if err = accept(&res, mid); err != nil {
+			return before, Report{}, err
 		}
-		for _, id := range reopen {
-			if _, err := tx.ReopenTask(ctx, id, a.Reason); err != nil {
-				return fmt.Errorf("reopening %s: %w", domain.FormatID(domain.KindTask, id), err)
-			}
-		}
-		if a.Accept {
-			return accept(ctx, tx, in.MilestoneID, mid, reopen)
-		}
-		return nil
-	})
-	if err != nil {
+	}
+	if err = in.Service.ApplyDriftResolution(ctx, in.MilestoneID, res); err != nil {
 		return before, Report{}, err
 	}
 	if after, err = Check(ctx, in); err != nil {
@@ -144,30 +134,23 @@ func reopenable(ctx context.Context, in Input, milestone string, a Actions) ([]i
 	return ids, nil
 }
 
-// accept records the report's tip, branch and proposed base, and each DONE
+// accept adds to res the report's tip, branch and proposed base, and each DONE
 // task's matched commit, except for the tasks being reopened.
-func accept(ctx context.Context, tx *service.Service, milestoneID int64, r Report, reopened []int64) error {
-	g := domain.MilestoneGit{Branch: r.Branch, BaseCommit: r.ProposedBase, HeadCommit: r.Tip}
-	if err := tx.RecordMilestoneGit(ctx, milestoneID, g); err != nil {
-		return fmt.Errorf("recording branch %s: %w", r.Branch, err)
-	}
+func accept(res *service.DriftResolution, r Report) error {
+	res.Record = &domain.MilestoneGit{Branch: r.Branch, BaseCommit: r.ProposedBase, HeadCommit: r.Tip}
 	for _, f := range r.Tasks {
 		id, err := domain.ParseID(domain.KindTask, f.ID)
 		if err != nil {
 			return err
 		}
-		if slices.Contains(reopened, id) {
+		if slices.Contains(res.Reopen, id) {
 			continue
 		}
-		if err := tx.RecordTaskCommit(ctx, id, f.Commit); err != nil {
-			return fmt.Errorf("recording %s's commit: %w", f.ID, err)
-		}
+		c := service.DriftCommit{TaskID: id, Commit: f.Commit}
 		if f.Match == MatchMissing {
-			note := fmt.Sprintf("reconcile: no commit found on %s at %s; kept DONE", r.Branch, short(r.Tip))
-			if _, err := tx.AddTaskNote(ctx, id, domain.NoteGeneral, note); err != nil {
-				return fmt.Errorf("noting %s: %w", f.ID, err)
-			}
+			c.Note = fmt.Sprintf("reconcile: no commit found on %s at %s; kept DONE", r.Branch, short(r.Tip))
 		}
+		res.Commits = append(res.Commits, c)
 	}
 	return nil
 }

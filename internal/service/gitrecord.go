@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 // RecordMilestoneGit replaces a milestone's recorded git state. Recorded
@@ -167,4 +169,98 @@ func (s *Service) ReopenTask(ctx context.Context, id int64, reason string) (Task
 		return tx.recordMilestoneStatus(ctx, t.MilestoneID, before)
 	})
 	return view, err
+}
+
+// DriftResolution is what a reconcile writes to a milestone and its tasks.
+type DriftResolution struct {
+	// Expected is the record the resolution was computed against.
+	Expected domain.MilestoneGit
+	// Record replaces the milestone's record; nil keeps it.
+	Record *domain.MilestoneGit
+	// Reopen lists DONE tasks to send back to TODO; it needs Reason.
+	Reopen []int64
+	Reason string
+	// Commits replaces the recorded commits of tasks.
+	Commits []DriftCommit
+}
+
+// DriftCommit is a task's commit in a DriftResolution.
+type DriftCommit struct {
+	TaskID int64
+	// Commit is empty to clear the recorded one.
+	Commit string
+	// Note, when not empty, is added to the task.
+	Note string
+}
+
+// ApplyDriftResolution writes a resolution to a milestone of any work, a
+// one-off's hidden one included, in one transaction. It returns
+// store.ErrConflict when the record is no longer the expected one.
+func (s *Service) ApplyDriftResolution(ctx context.Context, milestoneID int64, r DriftResolution) error {
+	return s.WithImplicit().InTx(ctx, func(tx *Service) error {
+		m, i, err := tx.ownMilestone(ctx, milestoneID)
+		if err != nil {
+			return err
+		}
+		if err := tx.requireWritable(ctx, domain.KindMilestone, milestoneID); err != nil {
+			return err
+		}
+		work, err := tx.workOfRows(ctx, m, i)
+		if err != nil {
+			return err
+		}
+		if m.Git != r.Expected {
+			return fmt.Errorf("%w: the recorded branch, base or head of %s changed since the drift was checked",
+				store.ErrConflict, work.DisplayID)
+		}
+		ids := slices.Clone(r.Reopen)
+		for _, c := range r.Commits {
+			ids = append(ids, c.TaskID)
+		}
+		for _, id := range ids {
+			if err := tx.requireTaskOf(ctx, id, work); err != nil {
+				return err
+			}
+		}
+
+		if r.Record != nil {
+			if err := tx.RecordMilestoneGit(ctx, milestoneID, *r.Record); err != nil {
+				return fmt.Errorf("recording branch %s: %w", r.Record.Branch, err)
+			}
+		}
+		for _, id := range r.Reopen {
+			if _, err := tx.ReopenTask(ctx, id, r.Reason); err != nil {
+				return fmt.Errorf("reopening %s: %w", domain.FormatID(domain.KindTask, id), err)
+			}
+		}
+		for _, c := range r.Commits {
+			task := domain.FormatID(domain.KindTask, c.TaskID)
+			if err := tx.RecordTaskCommit(ctx, c.TaskID, c.Commit); err != nil {
+				return fmt.Errorf("recording %s's commit: %w", task, err)
+			}
+			if c.Note != "" {
+				if _, err := tx.AddTaskNote(ctx, c.TaskID, domain.NoteGeneral, c.Note); err != nil {
+					return fmt.Errorf("noting %s: %w", task, err)
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// requireTaskOf refuses a task outside the milestone of work.
+func (s *Service) requireTaskOf(ctx context.Context, taskID int64, work Work) error {
+	t, m, i, err := s.ownTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t.MilestoneID == work.MilestoneID {
+		return nil
+	}
+	owner, err := s.workOfRows(ctx, m, i)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s belongs to %s, not %s",
+		domain.ErrInvalid, domain.FormatID(domain.KindTask, taskID), owner.DisplayID, work.DisplayID)
 }

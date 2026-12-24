@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -415,4 +416,207 @@ func TestDoneStaysTerminalForStatusChanges(t *testing.T) {
 	if got := e.taskRecord(t, e.task).Status; got != domain.StatusDone {
 		t.Errorf("status = %s", got)
 	}
+}
+
+type resolutionEnv struct {
+	gitEnv
+	other    int64
+	recorded domain.MilestoneGit
+}
+
+// newResolutionEnv records a milestone whose two tasks are DONE with commits.
+func newResolutionEnv(t *testing.T) resolutionEnv {
+	t.Helper()
+	e := resolutionEnv{gitEnv: newGitEnv(t), recorded: domain.MilestoneGit{Branch: "ralph/m", BaseCommit: hashOf('a'), HeadCommit: hashOf('b')}}
+	e.other = readyTask(t, e.svc, e.milestone, "Other")
+	ctx := t.Context()
+	for _, id := range []int64{e.task, e.other} {
+		e.finish(t, id)
+		mustCreate(t, e.svc.RecordTaskCommit(ctx, id, hashOf('c')))
+	}
+	mustCreate(t, e.svc.RecordMilestoneGit(ctx, e.milestone, e.recorded))
+	return e
+}
+
+type resolutionState struct {
+	git    domain.MilestoneGit
+	tasks  []TaskView
+	events int
+}
+
+func (e resolutionEnv) state(t *testing.T) resolutionState {
+	t.Helper()
+	s := resolutionState{git: e.milestoneRecord(t).Git, events: len(eventsOf(t, e.st, e.svc.projectID))}
+	for _, id := range []int64{e.task, e.other} {
+		v, err := e.svc.GetTask(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.tasks = append(s.tasks, v)
+	}
+	return s
+}
+
+func (e resolutionEnv) refused(t *testing.T, name string, milestone int64, r DriftResolution, want error, contains string) {
+	t.Helper()
+	before := e.state(t)
+	err := e.svc.ApplyDriftResolution(t.Context(), milestone, r)
+	if !errors.Is(err, want) || !strings.Contains(err.Error(), contains) {
+		t.Errorf("%s: err = %v, want %v containing %q", name, err, want, contains)
+	}
+	if after := e.state(t); !reflect.DeepEqual(before, after) {
+		t.Errorf("%s: changed records:\nbefore %+v\nafter  %+v", name, before, after)
+	}
+}
+
+// full is a resolution that reopens one task and records the other's commit.
+func (e resolutionEnv) full() DriftResolution {
+	return DriftResolution{
+		Expected: e.recorded,
+		Record:   &domain.MilestoneGit{Branch: "other", BaseCommit: hashOf('d'), HeadCommit: hashOf('e')},
+		Reopen:   []int64{e.task},
+		Reason:   "lost",
+		Commits:  []DriftCommit{{TaskID: e.other, Commit: hashOf('f'), Note: "moved"}},
+	}
+}
+
+func TestApplyDriftResolution(t *testing.T) {
+	t.Parallel()
+	e := newResolutionEnv(t)
+	r := e.full()
+	before := e.state(t)
+	if err := e.svc.ApplyDriftResolution(t.Context(), e.milestone, r); err != nil {
+		t.Fatal(err)
+	}
+	got := e.state(t)
+	if got.git != *r.Record {
+		t.Errorf("record = %+v, want %+v", got.git, *r.Record)
+	}
+	reopened, kept := got.tasks[0], got.tasks[1]
+	if reopened.Status != string(domain.StatusTodo) || reopened.Commit != "" ||
+		reopened.Notes[len(reopened.Notes)-1].Body != "Reopened by reconcile: lost" {
+		t.Errorf("reopened task = %+v", reopened)
+	}
+	if kept.Status != string(domain.StatusDone) || kept.Commit != hashOf('f') || kept.Notes[len(kept.Notes)-1].Body != "moved" {
+		t.Errorf("kept task = %+v", kept)
+	}
+	if got.events <= before.events {
+		t.Errorf("no event recorded for the reopen")
+	}
+
+	e.refused(t, "applied twice", e.milestone, r, store.ErrConflict, "changed since")
+
+	clearing := DriftResolution{Expected: got.git, Commits: []DriftCommit{{TaskID: e.other}}}
+	if err := e.svc.ApplyDriftResolution(t.Context(), e.milestone, clearing); err != nil {
+		t.Fatal(err)
+	}
+	after := e.state(t)
+	if after.git != got.git || after.tasks[1].Commit != "" || len(after.tasks[1].Notes) != len(kept.Notes) {
+		t.Errorf("record = %+v, task = %+v; want the record kept and only the commit cleared", after.git, after.tasks[1])
+	}
+}
+
+func TestApplyDriftResolutionIsAtomic(t *testing.T) {
+	t.Parallel()
+	e := newResolutionEnv(t)
+
+	r := e.full()
+	r.Commits = append(r.Commits, DriftCommit{TaskID: e.other, Commit: "short"})
+	e.refused(t, "bad commit", e.milestone, r, domain.ErrInvalid, "recording T-")
+
+	r = e.full()
+	r.Record = &domain.MilestoneGit{HeadCommit: hashOf('e')}
+	e.refused(t, "bad record", e.milestone, r, domain.ErrInvalid, "need a branch")
+
+	r = e.full()
+	r.Reopen = []int64{e.task, e.task}
+	e.refused(t, "second reopen", e.milestone, r, domain.ErrInvalid, "only a DONE task")
+
+	r = e.full()
+	r.Reason = " "
+	e.refused(t, "no reason", e.milestone, r, domain.ErrInvalid, "reason")
+}
+
+func TestApplyDriftResolutionStale(t *testing.T) {
+	t.Parallel()
+	e := newResolutionEnv(t)
+	for name, change := range map[string]func(*domain.MilestoneGit){
+		"branch": func(g *domain.MilestoneGit) { g.Branch = "elsewhere" },
+		"base":   func(g *domain.MilestoneGit) { g.BaseCommit = hashOf('9') },
+		"head":   func(g *domain.MilestoneGit) { g.HeadCommit = "" },
+	} {
+		r := e.full()
+		change(&r.Expected)
+		e.refused(t, name, e.milestone, r, store.ErrConflict, "M-")
+	}
+}
+
+func TestApplyDriftResolutionForeign(t *testing.T) {
+	t.Parallel()
+	e := newResolutionEnv(t)
+	ctx := t.Context()
+	other, err := e.svc.CreateMilestone(ctx, MilestoneInput{InitiativeID: e.initiative, Title: "Elsewhere"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := readyTask(t, e.svc, idOf(t, domain.KindMilestone, other.ID), "Foreign")
+	e.finish(t, foreign)
+	belongs := domain.FormatID(domain.KindTask, foreign) + " belongs to " + other.ID
+
+	for name, tc := range map[string]struct {
+		id       int64
+		want     error
+		contains string
+	}{
+		"other milestone": {foreign, domain.ErrInvalid, belongs},
+		"unknown":         {999, store.ErrNotFound, "999"},
+	} {
+		r := e.full()
+		r.Reopen = append(r.Reopen, tc.id)
+		e.refused(t, name+" reopened", e.milestone, r, tc.want, tc.contains)
+		r = e.full()
+		r.Commits = append(r.Commits, DriftCommit{TaskID: tc.id})
+		e.refused(t, name+" committed", e.milestone, r, tc.want, tc.contains)
+	}
+
+	st, a, b := twoWorlds(t)
+	svcA := newService(t, st, a.project.ID)
+	err = svcA.ApplyDriftResolution(ctx, a.milestone.ID, DriftResolution{Commits: []DriftCommit{{TaskID: b.task.ID, Commit: hashOf('a')}}})
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("other project's task: err = %v, want ErrNotFound", err)
+	}
+	if err := svcA.ApplyDriftResolution(ctx, b.milestone.ID, DriftResolution{}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("other project's milestone: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestApplyDriftResolutionOneOff(t *testing.T) {
+	t.Parallel()
+	e := newGitEnv(t)
+	ctx := t.Context()
+	v, err := e.svc.CreateOneOff(ctx, OneOffInput{Title: "Fix", Description: "d", AcceptanceCriteria: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := idOf(t, domain.KindTask, v.ID)
+	hidden := e.taskRecord(t, id).MilestoneID
+	g := domain.MilestoneGit{Branch: "ralph/fix", BaseCommit: hashOf('a'), HeadCommit: hashOf('b')}
+	err = e.svc.ApplyDriftResolution(ctx, hidden, DriftResolution{Record: &g, Commits: []DriftCommit{{TaskID: id, Commit: hashOf('b')}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.taskRecord(t, id).Commit; got != hashOf('b') {
+		t.Errorf("commit = %q", got)
+	}
+	err = e.svc.ApplyDriftResolution(ctx, hidden, DriftResolution{Expected: g, Commits: []DriftCommit{{TaskID: e.task}}})
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "not "+v.ID) {
+		t.Errorf("foreign task: err = %v, want ErrInvalid naming %s", err, v.ID)
+	}
+}
+
+func TestApplyDriftResolutionArchived(t *testing.T) {
+	t.Parallel()
+	e := newResolutionEnv(t)
+	e.archive(t)
+	e.refused(t, "archived", e.milestone, e.full(), ErrArchived, "archived")
 }
