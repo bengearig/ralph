@@ -7,10 +7,8 @@ import (
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
-	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
-	"github.com/bengearig/ralph/internal/webhook"
 )
 
 func notImplemented(method string) error {
@@ -67,78 +65,6 @@ func (*Store) AddImportLink(context.Context, int64, int64, domain.ImportRelation
 
 func (*Store) ListImportLinks(context.Context, int64) ([]domain.ImportLink, error) {
 	return nil, notImplemented("ListImportLinks")
-}
-
-func (*Store) GetEvent(context.Context, int64, int64) (event.Event, error) {
-	return event.Event{}, notImplemented("GetEvent")
-}
-
-func (*Store) ListEvents(context.Context, int64, event.Filter) ([]event.Event, error) {
-	return nil, notImplemented("ListEvents")
-}
-
-func (*Store) ConsumerMark(context.Context, int64, string) (int64, bool, error) {
-	return 0, false, notImplemented("ConsumerMark")
-}
-
-func (*Store) SetConsumerMark(context.Context, int64, string, int64) error {
-	return notImplemented("SetConsumerMark")
-}
-
-func (*Store) CreateDeliveries(context.Context, []event.Delivery) error {
-	return notImplemented("CreateDeliveries")
-}
-
-func (*Store) ClaimDeliveries(context.Context, event.ClaimOptions) ([]event.Delivery, error) {
-	return nil, notImplemented("ClaimDeliveries")
-}
-
-func (*Store) CompleteDelivery(context.Context, int64, time.Time) error {
-	return notImplemented("CompleteDelivery")
-}
-
-func (*Store) FailDelivery(context.Context, int64, string, time.Time) error {
-	return notImplemented("FailDelivery")
-}
-
-func (*Store) ReleaseDelivery(context.Context, int64) error {
-	return notImplemented("ReleaseDelivery")
-}
-
-func (*Store) UpdateDeliveryDue(context.Context, int64, int64, string, time.Time) error {
-	return notImplemented("UpdateDeliveryDue")
-}
-
-func (*Store) ListDeliveries(context.Context, int64, event.DeliveryFilter) ([]event.Delivery, error) {
-	return nil, notImplemented("ListDeliveries")
-}
-
-func (*Store) CountDeliveries(context.Context, int64) (event.DeliveryCounts, error) {
-	return event.DeliveryCounts{}, notImplemented("CountDeliveries")
-}
-
-func (*Store) GetWebhookByName(context.Context, int64, string) (webhook.Subscription, error) {
-	return webhook.Subscription{}, notImplemented("GetWebhookByName")
-}
-
-func (*Store) SetWebhookActive(context.Context, int64, bool) error {
-	return notImplemented("SetWebhookActive")
-}
-
-func (*Store) DeleteWebhook(context.Context, int64) error {
-	return notImplemented("DeleteWebhook")
-}
-
-func (*Store) GetWebhookDelivery(context.Context, int64, int64) (webhook.Delivery, bool, error) {
-	return webhook.Delivery{}, false, notImplemented("GetWebhookDelivery")
-}
-
-func (*Store) SaveWebhookDelivery(context.Context, *webhook.Delivery) error {
-	return notImplemented("SaveWebhookDelivery")
-}
-
-func (*Store) ListWebhookDeliveries(context.Context, int64, webhook.DeliveryFilter) ([]webhook.Delivery, error) {
-	return nil, notImplemented("ListWebhookDeliveries")
 }
 
 func (*Store) GetInitiativeSource(context.Context, int64) (domain.InitiativeSource, error) {
@@ -243,40 +169,4 @@ func (*Store) SaveOriginIDs(context.Context, []store.OriginID) error {
 
 func (*Store) DeleteOriginIDs(context.Context, []store.OriginID) error {
 	return notImplemented("DeleteOriginIDs")
-}
-
-func (*Store) EnqueueIndex(context.Context, int64, store.Owner, time.Time) error {
-	return notImplemented("EnqueueIndex")
-}
-
-func (*Store) ClaimIndexItems(context.Context, store.ClaimIndexOptions) ([]store.IndexItem, error) {
-	return nil, notImplemented("ClaimIndexItems")
-}
-
-func (*Store) CompleteIndexItem(context.Context, int64) error {
-	return notImplemented("CompleteIndexItem")
-}
-
-func (*Store) FailIndexItem(context.Context, int64, string, time.Time) error {
-	return notImplemented("FailIndexItem")
-}
-
-func (*Store) ReleaseIndexItem(context.Context, int64) error {
-	return notImplemented("ReleaseIndexItem")
-}
-
-func (*Store) CompleteIndexOwner(context.Context, store.Owner) error {
-	return notImplemented("CompleteIndexOwner")
-}
-
-func (*Store) FailIndexOwner(context.Context, store.Owner, string, time.Time) error {
-	return notImplemented("FailIndexOwner")
-}
-
-func (*Store) ListIndexItems(context.Context, int64, bool, int) ([]store.IndexItem, error) {
-	return nil, notImplemented("ListIndexItems")
-}
-
-func (*Store) CountIndexQueue(context.Context, int64) (int, error) {
-	return 0, notImplemented("CountIndexQueue")
 }

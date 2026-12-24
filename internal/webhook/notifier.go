@@ -90,7 +90,8 @@ func (n *Notifier) Notify(ctx context.Context, e event.Event) error {
 		d.LastError = ""
 		d.UpdatedAt = now
 		if res.Err != nil {
-			d.LastError = res.Err.Error()
+			// The text can quote a binary or cut-off response body.
+			d.LastError = strings.ReplaceAll(strings.ToValidUTF8(res.Err.Error(), "\uFFFD"), "\x00", "")
 			failed = append(failed, fmt.Sprintf("%s (%s)", sub.Name, shortReason(res, sub)))
 		} else {
 			d.DeliveredAt = now

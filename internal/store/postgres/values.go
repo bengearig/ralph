@@ -32,6 +32,25 @@ func nullableTime(t time.Time) any {
 	return formatTime(t)
 }
 
+func parseOptionalTime(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	return parseTime(s)
+}
+
+// timeKey is t as the SQL function ralph_time_key writes a stored time, which
+// unlike the stored text sorts by time.
+func timeKey(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000") }
+
+// limitArg is the argument of LIMIT for a limit where 0 means none.
+func limitArg(limit int) any {
+	if limit == 0 {
+		return nil
+	}
+	return limit
+}
+
 // createdOr returns the creation time a caller gave a create, else now.
 func createdOr(given, now time.Time) time.Time {
 	if given.IsZero() {

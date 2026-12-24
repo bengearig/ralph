@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -519,7 +520,10 @@ func (p *Processor) call(ctx context.Context, h Handler, e event.Event) (err err
 	return h.Handle(ctx, e)
 }
 
+// truncate cuts s to n characters, without the NULs and invalid UTF-8 that not
+// every store can hold.
 func truncate(s string, n int) string {
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 	r := []rune(s)
 	if len(r) <= n {
 		return s

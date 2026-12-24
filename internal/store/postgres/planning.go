@@ -57,7 +57,8 @@ func implicitClause(alias string, mode store.ImplicitMode) string {
 	return ""
 }
 
-// setColumns runs a locked update of one row; no row affected is ErrNotFound.
+// setColumns runs a locked update or delete of one row; no row affected is
+// ErrNotFound.
 func (s *Store) setColumns(ctx context.Context, what, query string, args ...any) error {
 	return s.write(ctx, func(tx *Store) error {
 		tag, err := tx.q.Exec(ctx, query, args...)

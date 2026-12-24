@@ -109,8 +109,12 @@ func connect(ctx context.Context, url string, opts ...Option) (*Store, error) {
 	params := cfg.ConnConfig.RuntimeParams
 	// Setting names ignore case, so another spelling in the URL would compete.
 	maps.DeleteFunc(params, func(name, _ string) bool {
-		return strings.EqualFold(name, "lock_timeout") || strings.EqualFold(name, "hnsw.iterative_scan")
+		return strings.EqualFold(name, "lock_timeout") || strings.EqualFold(name, "hnsw.iterative_scan") ||
+			strings.EqualFold(name, "default_transaction_isolation")
 	})
+	// The writes that skip the write lock run outside an explicit transaction,
+	// and a stricter level would fail them where they must wait for a row.
+	params["default_transaction_isolation"] = "read committed"
 	params["lock_timeout"] = strconv.FormatInt(max(o.lockTimeout.Milliseconds(), 1), 10)
 	params["hnsw.iterative_scan"] = "relaxed_order"
 	// search_path also needs the schema of the vector extension, which only the

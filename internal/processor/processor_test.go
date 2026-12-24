@@ -375,6 +375,19 @@ type atomicBool struct {
 func (a *atomicBool) Set(v bool) { a.mu.Lock(); a.v = v; a.mu.Unlock() }
 func (a *atomicBool) Get() bool  { a.mu.Lock(); defer a.mu.Unlock(); return a.v }
 
+func TestAStoredFailureIsText(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	p := w.processor(t, &fakeHandler{name: "h", fn: failing("nul\x00byte\xff")})
+	once(t, p, PassOptions{})
+	e := w.append(t, event.TaskCreated)
+	once(t, p, PassOptions{})
+
+	if got, want := w.row(t, e.ID, "h").lastError, "nulbyte\uFFFD"; got != want {
+		t.Errorf("last error = %q, want %q", got, want)
+	}
+}
+
 func TestFailureDoesNotStopThePass(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

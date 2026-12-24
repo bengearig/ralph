@@ -18,11 +18,13 @@ func TestConnectionSettings(t *testing.T) {
 	if strings.Contains(server, "?") {
 		sep = "&"
 	}
-	s := openStore(t, server+sep+"lock_timeout=1s&search_path=public&HNSW.Iterative_Scan=off&Lock_Timeout=2s&pool_max_conns=1", schema)
+	s := openStore(t, server+sep+"lock_timeout=1s&search_path=public&HNSW.Iterative_Scan=off&Lock_Timeout=2s&pool_max_conns=1"+
+		"&default_transaction_isolation=serializable", schema)
 	for setting, want := range map[string]string{
-		"lock_timeout":        "5s",
-		"hnsw.iterative_scan": "relaxed_order",
-		"search_path":         `"` + schema + `", public`,
+		"lock_timeout":                  "5s",
+		"hnsw.iterative_scan":           "relaxed_order",
+		"search_path":                   `"` + schema + `", public`,
+		"default_transaction_isolation": "read committed",
 	} {
 		var got string
 		if err := s.q.QueryRow(t.Context(), `SELECT current_setting($1)`, setting).Scan(&got); err != nil || got != want {

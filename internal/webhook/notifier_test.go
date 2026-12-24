@@ -194,6 +194,25 @@ func TestFailureRecordsAttemptAndReturnsError(t *testing.T) {
 	}
 }
 
+func TestAnErrorBodyIsKeptAsText(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(500)
+		_, _ = rw.Write([]byte("nul\x00byte\xff"))
+	}))
+	t.Cleanup(srv.Close)
+	w.subscribe(t, "alerts", srv.URL, true)
+	e := w.event(t, event.TaskCreated)
+
+	if err := w.n.Notify(t.Context(), e); err == nil {
+		t.Fatal("Notify = nil, want an error")
+	}
+	if got, want := w.ledger(t, e.ID)["alerts"].LastError, "webhook alerts: HTTP 500: nulbyte\uFFFD"; got != want {
+		t.Errorf("LastError = %q, want %q", got, want)
+	}
+}
+
 func TestRetryResendsOnlyToFailedSubscriptions(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
