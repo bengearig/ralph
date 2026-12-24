@@ -117,6 +117,7 @@ func (b *builder) serve(ctx context.Context, flags *pflag.FlagSet, allowNonLoopb
 		Logger:         log,
 		MaxBodyBytes:   cfg.Server.MaxBodyBytes,
 		Healthy:        storeHealth(st),
+		Version:        b.buildVersion,
 		Identity:       st,
 		Projects:       st,
 		Services:       proc.registering(ctx, services),
