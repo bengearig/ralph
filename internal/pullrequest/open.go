@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -15,7 +16,6 @@ import (
 	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/stalebase"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // Outcomes of a real Open.
@@ -30,7 +30,7 @@ const (
 
 // Deps is what Open and OpenInitiative work with.
 type Deps struct {
-	Service    *service.Service
+	Service    application.Application
 	Config     *config.Config
 	ProjectDir string
 	// Provider builds the pull request provider; nil means pr.Open.
@@ -64,6 +64,7 @@ type Result struct {
 	DriftError         string                   `json:"drift_error,omitempty"`
 	ValidationError    string                   `json:"validation_error,omitempty"`
 	BaseWarnings       []string                 `json:"base_warnings,omitempty"`
+	BranchWarnings     []string                 `json:"branch_warnings,omitempty"`
 	DependencyWarnings []string                 `json:"dependency_warnings,omitempty"`
 	ReadinessWarnings  []string                 `json:"readiness_warnings,omitempty"`
 	InitiativeWarnings []string                 `json:"initiative_warnings,omitempty"`
@@ -82,6 +83,14 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	current, err := drift.CurrentRepository(cfg)
+	if err != nil {
+		return Result{}, err
+	}
+	repo, err := drift.CheckRepository(ctx, svc, milestoneID, current)
+	if err != nil {
+		return Result{}, err
+	}
 	iID, err := domain.ParseID(domain.KindInitiative, m.InitiativeID)
 	if err != nil {
 		return Result{}, err
@@ -91,7 +100,7 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		return Result{}, err
 	}
 	var initiativeWarnings []string
-	if i.Branch != "" {
+	if i.Branch != "" && repo.Primary {
 		msg := fmt.Sprintf("%s has the branch %s, so its milestones are reviewed through the initiative's pull request; to open one for %s on its own, first run: %s initiative drop-branch %s",
 			i.ID, i.Branch, m.ID, names.Binary, i.ID)
 		if !opts.DryRun {
@@ -159,6 +168,17 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 	}
 	res.BaseWarnings = base.Warnings
 
+	mode := drift.FetchApply
+	if opts.DryRun {
+		mode = drift.FetchPreview
+	}
+	if _, err := in.Fetch(ctx, mode); err != nil {
+		if !opts.DryRun {
+			return res, err
+		}
+		res.BranchWarnings = []string{"would refuse: " + strings.TrimPrefix(err.Error(), errs.ErrNeedsHuman.Error()+": ")}
+	}
+
 	report, driftErr := drift.Check(ctx, in)
 	if !opts.DryRun {
 		if driftErr != nil {
@@ -192,6 +212,11 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		rm := m
 		rm.ID = ref
 		reasons, err := Readiness(ctx, in.Repo, config.LoopLockPath(d.ProjectDir, cfg), cfg, rm, tasks, branch)
+		if err == nil {
+			var claimed []string
+			claimed, err = claimReasons(ctx, d, milestoneID)
+			reasons = append(claimed, reasons...)
+		}
 		switch {
 		case err != nil && !opts.DryRun:
 			return res, err
@@ -205,14 +230,6 @@ func Open(ctx context.Context, d Deps, milestoneID int64, opts Options) (Result,
 		}
 	}
 
-	mrec, err := svc.Store().GetMilestone(ctx, milestoneID)
-	if err != nil {
-		return res, err
-	}
-	repo, err := store.MilestoneRepository(ctx, svc.Store(), mrec)
-	if err != nil {
-		return res, err
-	}
 	newProvider := d.Provider
 	if newProvider == nil {
 		newProvider = pr.Open

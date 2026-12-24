@@ -34,11 +34,15 @@ type TaskFilter struct {
 	WithOriginIDs bool
 }
 
+func errNoMilestone() error {
+	return fmt.Errorf("%w: a task needs a milestone", domain.ErrInvalid)
+}
+
 // CreateTask creates a PROPOSED task. It returns ErrArchived when the
 // milestone's initiative is archived and an error wrapping domain.ErrInvalid
 // for a blank title or a negative position.
 func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error) {
-	if err := s.refuseTaskInLoop(in.MilestoneID); err != nil {
+	if err := s.loopScope.RefuseTask(in.MilestoneID); err != nil {
 		return TaskView{}, err
 	}
 	if err := domain.RequireText("title", in.Title); err != nil {
@@ -46,6 +50,9 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 	}
 	if in.Position < 0 {
 		return TaskView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
+	}
+	if in.MilestoneID == 0 {
+		return TaskView{}, errNoMilestone()
 	}
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -92,7 +99,7 @@ func (s *Service) insertTask(ctx context.Context, t *domain.Task, parent domain.
 		return TaskView{}, err
 	}
 	view := taskView(*t, nil, !parent.ArchivedAt.IsZero(), parent.Implicit)
-	if view.Source, err = s.oneOffSource(ctx, *t, parent.Implicit); err != nil {
+	if err := s.fillOneOff(ctx, &view, *t); err != nil {
 		return TaskView{}, err
 	}
 	if err := s.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {
@@ -113,8 +120,7 @@ func (s *Service) recordTaskUpdated(ctx context.Context, t domain.Task, parent d
 // updatedTaskView is the view an update of parent's task returns.
 func (s *Service) updatedTaskView(ctx context.Context, t domain.Task, parent domain.Initiative) (TaskView, error) {
 	view := taskView(t, nil, !parent.ArchivedAt.IsZero(), parent.Implicit)
-	var err error
-	view.Source, err = s.oneOffSource(ctx, t, parent.Implicit)
+	err := s.fillOneOff(ctx, &view, t)
 	return view, err
 }
 
@@ -129,16 +135,19 @@ func (s *Service) recordTaskStatus(ctx context.Context, id int64, from, to domai
 }
 
 // OneOffInput is the input of CreateOneOff. A description and acceptance
-// criteria both given create the task TODO; both blank create it PROPOSED.
+// criteria both given create the task TODO; both blank create it PROPOSED. An
+// empty Repository is the primary repository.
 type OneOffInput struct {
 	Title, Description, AcceptanceCriteria string
+	Repository                             string
 }
 
 // CreateOneOff creates a task with the implicit initiative and milestone that
 // hold it, in one transaction. It returns an error wrapping domain.ErrInvalid
-// for a blank title or for exactly one of description and acceptance criteria.
+// for a blank title, an unknown repository or exactly one of description and
+// acceptance criteria.
 func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, error) {
-	if err := s.refuseInLoop("a one-off task"); err != nil {
+	if err := s.loopScope.Refuse("a one-off task"); err != nil {
 		return TaskView{}, err
 	}
 	if err := domain.RequireText("title", in.Title); err != nil {
@@ -164,20 +173,24 @@ func (s *Service) CreateOneOff(ctx context.Context, in OneOffInput) (TaskView, e
 		}
 		t.Status = domain.StatusTodo
 	}
-	return s.createOneOff(ctx, t, nil)
+	return s.createOneOff(ctx, t, nil, in.Repository)
 }
 
 // createOneOff creates the task with the implicit initiative and milestone
 // that hold it, linking the hidden initiative to src when given, and records
 // task.created alone. It runs in its own transaction.
-func (s *Service) createOneOff(ctx context.Context, t domain.Task, src *domain.InitiativeSource) (TaskView, error) {
+func (s *Service) createOneOff(ctx context.Context, t domain.Task, src *domain.InitiativeSource, repository string) (TaskView, error) {
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
 		i := domain.Initiative{ProjectID: tx.projectID, Title: t.Title, Brief: t.Description, Implicit: true}
 		if err := tx.insertInitiative(ctx, &i, ""); err != nil {
 			return err
 		}
-		m := domain.Milestone{InitiativeID: i.ID, Title: t.Title, Position: 1}
+		repo, err := tx.repositoryRef(ctx, repository)
+		if err != nil {
+			return err
+		}
+		m := domain.Milestone{InitiativeID: i.ID, RepositoryID: repo, Title: t.Title, Position: 1}
 		if err := tx.insertMilestone(ctx, &m, "", true); err != nil {
 			return err
 		}
@@ -189,6 +202,9 @@ func (s *Service) createOneOff(ctx context.Context, t domain.Task, src *domain.I
 			return err
 		}
 		view = taskView(t, nil, false, true)
+		if view.Repository, err = tx.repositoryName(ctx, repo); err != nil {
+			return err
+		}
 		if src != nil {
 			link := *src
 			link.InitiativeID = i.ID
@@ -215,7 +231,7 @@ func (s *Service) GetTask(ctx context.Context, id int64) (TaskView, error) {
 		return TaskView{}, err
 	}
 	v := taskView(t, notes, !i.ArchivedAt.IsZero(), i.Implicit)
-	if v.Source, err = s.oneOffSource(ctx, t, i.Implicit); err != nil {
+	if err := s.fillOneOff(ctx, &v, t); err != nil {
 		return TaskView{}, err
 	}
 	if v.Card, err = s.newCardReader(false).view(ctx, domain.KindTask, id); err != nil {
@@ -269,7 +285,7 @@ func (s *Service) ListTasks(ctx context.Context, f TaskFilter) ([]TaskView, erro
 	cards := s.newCardReader(true)
 	for _, t := range tasks {
 		v := taskView(t, nil, archived[t.MilestoneID], oneOff[t.MilestoneID])
-		if v.Source, err = s.oneOffSource(ctx, t, v.OneOff); err != nil {
+		if err := s.fillOneOff(ctx, &v, t); err != nil {
 			return nil, err
 		}
 		if v.Card, err = cards.view(ctx, domain.KindTask, t.ID); err != nil {
@@ -385,8 +401,12 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 // threshold blocks the task instead (the Stall Statute). Refused transitions
 // wrap domain.ErrInvalid and domain.ErrInvalidTransition.
 func (s *Service) SetTaskStatus(ctx context.Context, id int64, to domain.Status, reason string) (TaskView, error) {
+	to, err := domain.ParseStatus(string(to))
+	if err != nil {
+		return TaskView{}, err
+	}
 	var view TaskView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err = s.InTx(ctx, func(tx *Service) error {
 		t, _, _, err := tx.ownTask(ctx, id)
 		if err != nil {
 			return err

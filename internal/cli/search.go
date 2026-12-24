@@ -52,8 +52,12 @@ func (b *builder) searchCommand() *cobra.Command {
 				in.InitiativeID = id
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				view, err := a.svc.Search(ctx, in)
+				view, err := a.application.Search(ctx, in)
 				if err != nil {
+					// The server's embedding settings are not this clone's to change.
+					if connected(a.cfg) {
+						return err
+					}
 					return withSearchHint(err)
 				}
 				return a.writeSearch(view)
@@ -80,7 +84,9 @@ func (a *app) writeSearch(v service.SearchView) error {
 	for _, w := range v.Warnings {
 		_, _ = fmt.Fprintf(a.rt.Err, "warning: %s\n", w)
 	}
-	if v.Pending > 0 {
+	if v.Pending > 0 && connected(a.cfg) {
+		_, _ = fmt.Fprintf(a.rt.Err, "%d chunk(s) are not embedded yet and cannot match; the server embeds them\n", v.Pending)
+	} else if v.Pending > 0 {
 		_, _ = fmt.Fprintf(a.rt.Err, "%d chunk(s) are not embedded yet and cannot match; run \"%s index\"\n", v.Pending, names.Binary)
 	}
 	if a.json {
@@ -118,18 +124,24 @@ func (b *builder) indexCommand() *cobra.Command {
 	var rebuild bool
 	var noProgress *bool
 	cmd := &cobra.Command{
-		Use:   "index",
-		Short: "Embed every chunk that is not embedded yet",
+		Annotations: map[string]string{annotationNotConnected: refusedServerDoes},
+		Use:         "index",
+		Short:       "Embed every chunk that is not embedded yet",
 		Long: "Embed the chunks written while the embedding provider was down, or after " +
-			"the model changed. With --rebuild, first rewrite every chunk from the current text.",
+			"the model changed. With --rebuild, first rewrite every chunk from the current text.\n\n" +
+			"A connected clone refuses it: the server does this work.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				local, err := a.localOnly()
+				if err != nil {
+					return err
+				}
 				rep := a.newReporter(*noProgress)
 				report, err := func() (service.IndexReport, error) {
 					defer rep.Finish()
 					started := false
-					return a.svc.Reindex(ctx, rebuild, func(done, total int) {
+					return local.svc.Reindex(ctx, rebuild, func(done, total int) {
 						if !started {
 							started = true
 							rep.Start("embedding chunks", total)

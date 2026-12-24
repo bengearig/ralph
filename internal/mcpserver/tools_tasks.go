@@ -33,17 +33,19 @@ type taskQuickIn struct {
 	Title              string `json:"title" jsonschema:"imperative task title"`
 	Description        string `json:"description,omitempty" jsonschema:"what to change and how, with enough context for an agent that has not seen this conversation; give it together with acceptance_criteria or not at all"`
 	AcceptanceCriteria string `json:"acceptance_criteria,omitempty" jsonschema:"verifiable conditions, ideally tests, that show the task is done; give it together with description or not at all"`
+	Repository         string `json:"repository,omitempty" jsonschema:"name of the bound repository the task belongs to; omit for the primary repository"`
 }
 
 func (t *tools) taskQuick(ctx context.Context, _ *mcp.CallToolRequest, in taskQuickIn) (*mcp.CallToolResult, service.TaskView, error) {
 	v, err := t.svc.CreateOneOff(ctx, service.OneOffInput{
-		Title: in.Title, Description: in.Description, AcceptanceCriteria: in.AcceptanceCriteria,
+		Title: in.Title, Description: in.Description, AcceptanceCriteria: in.AcceptanceCriteria, Repository: in.Repository,
 	})
 	return nil, v, toolError(err)
 }
 
 type taskConvertIn struct {
-	ID string `json:"id" jsonschema:"task ID of the one-off task, for example T-12"`
+	ID         string  `json:"id" jsonschema:"task ID of the one-off task, for example T-12"`
+	Repository *string `json:"repository,omitempty" jsonschema:"name of the bound repository the milestone belongs to; omit to keep the task's, empty for the primary"`
 }
 
 func (t *tools) taskConvert(ctx context.Context, _ *mcp.CallToolRequest, in taskConvertIn) (*mcp.CallToolResult, service.ConvertedOneOff, error) {
@@ -51,7 +53,7 @@ func (t *tools) taskConvert(ctx context.Context, _ *mcp.CallToolRequest, in task
 	if err != nil {
 		return nil, service.ConvertedOneOff{}, err
 	}
-	v, err := t.svc.ConvertOneOff(ctx, id)
+	v, err := t.svc.ConvertOneOff(ctx, id, service.ConvertInput{Repository: in.Repository})
 	return nil, v, toolError(err)
 }
 

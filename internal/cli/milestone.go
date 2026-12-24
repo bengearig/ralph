@@ -37,7 +37,7 @@ func (b *builder) milestoneCommand() *cobra.Command {
 }
 
 func (b *builder) milestoneCreateCommand() *cobra.Command {
-	var slug, description string
+	var slug, description, repository string
 	var position int
 	var dependsOn []string
 	cmd := &cobra.Command{
@@ -54,9 +54,9 @@ func (b *builder) milestoneCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateMilestone(ctx, service.MilestoneInput{
+				v, err := a.application.CreateMilestone(ctx, service.MilestoneInput{
 					InitiativeID: initiative, Title: args[1], Slug: slug, Description: description,
-					Position: position, DependsOn: deps,
+					Position: position, DependsOn: deps, Repository: repository,
 				})
 				if err != nil {
 					return err
@@ -70,6 +70,7 @@ func (b *builder) milestoneCreateCommand() *cobra.Command {
 	f.StringVar(&description, "description", "", "what this milestone delivers")
 	f.IntVar(&position, "position", 0, "order within the initiative (default: last)")
 	f.StringSliceVar(&dependsOn, "depends-on", nil, "milestones this one depends on, e.g. M-15,M-16 (repeatable)")
+	f.StringVar(&repository, "repo", "", "repository the milestone belongs to, by name (default: the primary)")
 	return cmd
 }
 
@@ -98,7 +99,7 @@ func (b *builder) milestoneListCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				fetch := func(ctx context.Context) ([]service.MilestoneView, error) {
-					views, err := a.svc.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
+					views, err := a.application.ListMilestones(ctx, initiativeID, service.ListOptions{IncludeArchived: archived})
 					if views == nil {
 						views = []service.MilestoneView{}
 					}
@@ -157,11 +158,11 @@ func (b *builder) milestoneShowCommand() *cobra.Command {
 func fetchMilestone(a *app, id int64) func(context.Context) (milestoneDetail, error) {
 	waiting := a.newWaitingChecker()
 	return func(ctx context.Context) (milestoneDetail, error) {
-		v, err := a.svc.GetMilestone(ctx, id)
+		v, err := a.application.GetMilestone(ctx, id)
 		if err != nil {
 			return milestoneDetail{}, err
 		}
-		tasks, err := a.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
+		tasks, err := a.application.ListTasks(ctx, service.TaskFilter{MilestoneID: id, IncludeArchived: true})
 		if err != nil {
 			return milestoneDetail{}, err
 		}
@@ -216,7 +217,7 @@ func milestoneState(d milestoneDetail) watch.State {
 }
 
 func (b *builder) milestoneUpdateCommand() *cobra.Command {
-	var title, description string
+	var title, description, repository string
 	var position int
 	var dependsOn []string
 	var noDependsOn bool
@@ -240,6 +241,9 @@ func (b *builder) milestoneUpdateCommand() *cobra.Command {
 			if f.Changed("position") {
 				patch.Position = &position
 			}
+			if f.Changed("repo") {
+				patch.Repository = &repository
+			}
 			if f.Changed("depends-on") && noDependsOn {
 				return fmt.Errorf("%w: --depends-on and --no-depends-on cannot be used together", domain.ErrInvalid)
 			}
@@ -254,11 +258,11 @@ func (b *builder) milestoneUpdateCommand() *cobra.Command {
 				patch.DependsOn = &deps
 			}
 			if patch == (service.MilestonePatch{}) {
-				return fmt.Errorf("%w: pass at least one of --title, --description, --position, --depends-on or --no-depends-on",
+				return fmt.Errorf("%w: pass at least one of --title, --description, --position, --repo, --depends-on or --no-depends-on",
 					domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UpdateMilestone(ctx, id, patch)
+				v, err := a.application.UpdateMilestone(ctx, id, patch)
 				if err != nil {
 					return err
 				}
@@ -272,6 +276,7 @@ func (b *builder) milestoneUpdateCommand() *cobra.Command {
 	f.IntVar(&position, "position", 0, "new position")
 	f.StringSliceVar(&dependsOn, "depends-on", nil, "replace the milestones this one depends on, e.g. M-15,M-16 (repeatable)")
 	f.BoolVar(&noDependsOn, "no-depends-on", false, "remove all dependencies")
+	f.StringVar(&repository, "repo", "", `repository the milestone belongs to, by name ("" returns it to the primary)`)
 	return cmd
 }
 
@@ -289,7 +294,7 @@ func (b *builder) milestoneDeleteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return runDelete(ctx, a, domain.KindMilestone, id, opts, a.svc.DeleteMilestone)
+				return runDelete(ctx, a, domain.KindMilestone, id, opts, a.application.DeleteMilestone)
 			})
 		},
 	}
@@ -318,6 +323,9 @@ func milestonePairs(v service.MilestoneView, findings []loop.DependencyFinding) 
 		{"ID", v.ID}, {"Initiative", v.InitiativeID}, {"Title", v.Title}, {"Slug", v.Slug},
 		{"Position", fmt.Sprint(v.Position)}, {"Status", v.Status},
 		{"Tasks", orNone(formatCounts(v.TaskCounts))},
+	}
+	if v.Repository != "" {
+		pairs = append(pairs, keyValue{"Repository", v.Repository})
 	}
 	if len(v.DependsOn) > 0 {
 		pairs = append(pairs, keyValue{"Depends on", dependsOnLine(v.DependsOn, findings)})

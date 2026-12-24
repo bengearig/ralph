@@ -15,6 +15,7 @@ var storeWriteNames = []string{
 	"SetMilestonePullRequest", "SetMilestoneDependencies", "SetMilestoneMerged",
 	"SetInitiativeImplicit", "SetMilestoneInitiative", "SetTaskMilestone", "ReplaceMilestoneMerged",
 	"SetCreatedAt", "SetInitiativeSourceCreatedAt", "SetInitiativeGit",
+	"ClaimMilestone",
 }
 
 func isStoreWrite(name string) bool {
@@ -82,6 +83,8 @@ func isStoreReceiver(x ast.Expr) bool {
 
 // recordsNothing lists the writes that deliberately record no event.
 var recordsNothing = map[string]string{
+	"claim.go:ClaimMilestone":          "a claim says what is running; it is no change to the plan",
+	"claim.go:releaseClaim":            "a claim says what is running; it is no change to the plan",
 	"applyplan_delete.go:deleteCard":   "cards carry no events",
 	"cardjob.go:queueCardJob":          "card jobs are requests to the processor, not resources with events",
 	"applyplan_slugs.go:writeSlug":     "a placeholder is not a change, and the final write of a slug records it",

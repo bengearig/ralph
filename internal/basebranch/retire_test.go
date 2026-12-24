@@ -50,7 +50,7 @@ func squashMessage(tasks ...string) string {
 
 func (e *mergeEnv) recordedBranch(t *testing.T) string {
 	t.Helper()
-	g, err := initiativeGit(t.Context(), e.svc, e.iID)
+	g, err := e.svc.InitiativeGit(t.Context(), e.iID)
 	if err != nil {
 		t.Fatal(err)
 	}

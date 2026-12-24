@@ -133,6 +133,8 @@ type Config struct {
 	Processor ProcessorConfig `koanf:"processor" json:"processor"`
 
 	Server ServerConfig `koanf:"server" json:"server"`
+
+	Remote RemoteConfig `koanf:"remote" json:"remote"`
 }
 
 // GitConfig controls how ralph names branches and commits and talks to git.
@@ -510,6 +512,61 @@ func (s ServerConfig) validate() []error {
 	return errs
 }
 
+// RemoteConfig names the hosted ralph a clone is connected to; it is connected
+// when URL is set.
+type RemoteConfig struct {
+	URL           string        `koanf:"url" json:"url"`
+	Project       string        `koanf:"project" json:"project"`
+	KeyEnv        string        `koanf:"key_env" json:"key_env"`
+	Repository    string        `koanf:"repository" json:"repository"`
+	PushAfterTask bool          `koanf:"push_after_task" json:"push_after_task"`
+	Timeout       time.Duration `koanf:"timeout" json:"timeout"`
+}
+
+// CheckRemoteURL reports why raw cannot be the address of a server. The error
+// never repeats raw, which may hold a secret.
+func CheckRemoteURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return errors.New("must be an absolute http or https URL with a host")
+	}
+	// The raw text is searched because the parser drops an empty fragment.
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return errors.New("must not carry credentials, a query or a fragment")
+	}
+	if host := u.Hostname(); u.Scheme == "http" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		return errors.New("must use https; plain http is allowed only to a loopback address")
+	}
+	return nil
+}
+
+// Validate reports every setting of r that cannot be used.
+func (r RemoteConfig) Validate() error { return errors.Join(r.validate()...) }
+
+func (r RemoteConfig) validate() []error {
+	var errs []error
+	if r.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("remote.timeout: %s is not valid; it must be positive", r.Timeout))
+	}
+	if r.Project != "" && domain.ValidateSlug(r.Project) != nil {
+		errs = append(errs, fmt.Errorf("remote.project: %q is not valid; it must be a slug of at most %d characters: lowercase letters and digits separated by single dashes", r.Project, domain.MaxSlugLen))
+	}
+	if r.URL == "" {
+		return errs
+	}
+	if err := CheckRemoteURL(r.URL); err != nil {
+		errs = append(errs, fmt.Errorf("remote.url: %w", err))
+	}
+	if r.Project == "" {
+		errs = append(errs, errors.New("remote.project: must be set when remote.url is"))
+	}
+	// The value is not repeated: it may be a key put here by mistake.
+	if r.KeyEnv == "" || strings.ContainsFunc(r.KeyEnv, func(c rune) bool { return c == '=' || unicode.IsSpace(c) || unicode.IsControl(c) }) {
+		errs = append(errs, errors.New("remote.key_env: must name an environment variable"))
+	}
+	return errs
+}
+
 // EmbeddingsConfig controls how entity text is embedded for search.
 type EmbeddingsConfig struct {
 	Provider string        `koanf:"provider" json:"provider"`
@@ -620,13 +677,14 @@ func StoreIdentity(projectDir string, c *Config) string {
 	return resolveFile(StoragePath(projectDir, c))
 }
 
-// LoopLockPath returns the loop's lock file. With the postgres driver it is
-// loop.lock in the project's state directory. Otherwise it follows the database
-// file with symlinks resolved, not the spelling of storage.path, so that the
-// checkouts sharing a database share one loop: loop.lock beside a ralph.db in a
-// state directory, else <database file>.loop.lock.
+// LoopLockPath returns the loop's lock file. In a connected clone and with the
+// postgres driver it is loop.lock in the project's state directory. Otherwise it
+// follows the database file with symlinks resolved, not the spelling of
+// storage.path, so that the checkouts sharing a database share one loop:
+// loop.lock beside a ralph.db in a state directory, else
+// <database file>.loop.lock.
 func LoopLockPath(projectDir string, c *Config) string {
-	if c.Storage.Driver == StorageDriverPostgres {
+	if c.Remote.URL != "" || c.Storage.Driver == StorageDriverPostgres {
 		return filepath.Join(resolveFile(filepath.Join(projectDir, names.ProjectDir)), "loop.lock")
 	}
 	db := StoreIdentity(projectDir, c)
@@ -765,6 +823,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("import.max_file_bytes: %d is not valid; it must be at least 1", c.Import.MaxFileBytes))
 	}
 	errs = append(errs, c.Server.validate()...)
+	errs = append(errs, c.Remote.validate()...)
 	return errors.Join(errs...)
 }
 

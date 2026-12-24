@@ -1,6 +1,6 @@
 ---
 title: ralph milestone
-order: 12
+order: 13
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -38,6 +38,7 @@ ralph milestone create <initiative> <title> [flags]
 | `--depends-on` |  | stringSlice | `[]` | milestones this one depends on, e.g. M-15,M-16 (repeatable) |
 | `--description` |  | string |  | what this milestone delivers |
 | `--position` |  | int | `0` | order within the initiative (default: last) |
+| `--repo` |  | string |  | repository the milestone belongs to, by name (default: the primary) |
 | `--slug` |  | string |  | slug (default: derived from title) |
 
 ## ralph milestone delete
@@ -100,7 +101,14 @@ The milestone or task must be DONE with no drift (see ralph milestone reconcile)
 the working tree must be clean. Merging never creates a merge commit and never
 pushes. If a fast-forward is not possible, merge says why; rebase the milestone's
 branch onto the branch it merges into first. It takes no action while a loop is
-running.
+running, and in a connected clone it refuses (exit code 3) work another clone has
+claimed.
+
+A connected clone first fetches the milestone's recorded branch from git.remote,
+creating the local branch or fast-forwarding it. It refuses (exit code 3) when
+the fetch fails, when the two have diverged, when the recorded head is found
+neither here nor on the remote, or when the branch is checked out with
+uncommitted changes. --dry-run fetches but moves no local branch.
 
 A repository base branch is switched to and left checked out. An initiative
 branch moves without switching: your checkout is left as it is, a checked-out
@@ -141,6 +149,14 @@ Checks how the branch of a milestone (M-n) or of a one-off task (T-n) differs
 from its recorded git state and where each DONE task's work is now, and prints
 the report. A task that belongs to a milestone is refused with the milestone to
 use instead. Without flags it changes nothing.
+
+A connected clone first fetches the recorded branch from git.remote, creating
+the local branch or fast-forwarding it, never resetting it. When the two have
+diverged, the recorded head is found neither here nor on the remote, or the
+branch is checked out with uncommitted changes, the report is followed by the
+reason (exit code 3); with flags that reason is a warning, so that they can
+resolve it. A failed fetch stops the command. A record another clone changed in
+the meantime is left as it is (exit code 3).
 
 Flags apply in this order: --branch points the record at an existing local
 branch; --reopen sends DONE tasks whose work was lost back to TODO (--reason
@@ -205,4 +221,5 @@ ralph milestone update <id> [flags]
 | `--description` |  | string |  | new description |
 | `--no-depends-on` |  | bool | `false` | remove all dependencies |
 | `--position` |  | int | `0` | new position |
+| `--repo` |  | string |  | repository the milestone belongs to, by name ("" returns it to the primary) |
 | `--title` |  | string |  | new title |

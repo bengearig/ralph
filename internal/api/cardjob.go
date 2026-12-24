@@ -21,11 +21,12 @@ func (s *server) queueCardSync(w http.ResponseWriter, r *http.Request, svc *serv
 	var body struct {
 		InitiativeID    *bodyID `json:"initiative_id"`
 		IncludeArchived bool    `json:"include_archived"`
+		IncludeInSync   bool    `json:"include_in_sync"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	in := service.CardSyncInput{IncludeArchived: body.IncludeArchived}
+	in := service.CardSyncInput{IncludeArchived: body.IncludeArchived, IncludeInSync: body.IncludeInSync}
 	if body.InitiativeID != nil {
 		var err error
 		if in.InitiativeID, err = domain.ParseID(domain.KindInitiative, string(*body.InitiativeID)); err != nil {

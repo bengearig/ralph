@@ -53,6 +53,7 @@ func TestErrorMapping(t *testing.T) {
 		{"document choice error", &service.DocumentChoiceError{Initiative: "I-1"}, 409, "document_choice_required"},
 		{"last admin", identity.ErrLastAdmin, 409, "last_admin"},
 		{"loop running", looplock.ErrLoopRunning, 409, "conflict"},
+		{"claimed", service.ErrClaimed, 409, "claimed"},
 		{"conflict", store.ErrConflict, 409, "conflict"},
 		{"version mismatch", ErrVersionMismatch, 412, "version_mismatch"},
 		{"busy", store.ErrBusy, 503, "busy"},

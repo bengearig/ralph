@@ -56,10 +56,11 @@ var CopiedTables = []string{
 }
 
 // LeftBehindTables are the tables a database copy leaves empty: the outbox and
-// what tracks its delivery, this clone's sync base, and the search index, which
-// indexing rebuilds.
+// what tracks its delivery, this clone's sync base, the search index, which
+// indexing rebuilds, and the claims of runs, which their holders take again.
 var LeftBehindTables = []string{
 	"events", "event_consumers", "event_deliveries", "webhook_deliveries", "plan_sync_base", "index_inbox", "chunks",
+	"milestone_claims",
 }
 
 // CounterTables are the tables whose highest issued ID a database copy keeps.

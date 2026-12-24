@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -16,7 +17,6 @@ import (
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/service"
 )
 
 // MergeOptions selects optional parts of Merge.
@@ -59,7 +59,7 @@ const maxDirtyListed = 5
 // Every check runs before anything changes, and no merge commit is ever created.
 // A repository base is switched to; an initiative branch moves without switching.
 // Only work in the repository base is recorded as merged.
-func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64, opts MergeOptions) (MergeResult, error) {
+func Merge(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64, opts MergeOptions) (MergeResult, error) {
 	res := MergeResult{DryRun: opts.DryRun, Warnings: []string{}}
 	if err := svc.CheckMilestoneWritable(ctx, milestoneID); err != nil {
 		return res, err
@@ -73,6 +73,13 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 		return res, err
 	}
 	res.Milestone, res.OneOff = work.DisplayID, work.OneOff
+	current, err := drift.CurrentRepository(cfg)
+	if err != nil {
+		return res, err
+	}
+	if _, err := drift.CheckRepository(ctx, svc, milestoneID, current); err != nil {
+		return res, err
+	}
 	if m.Status != domain.MilestoneDone {
 		kind := "milestone"
 		if work.OneOff {
@@ -84,6 +91,13 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	if err := checkLoopLock(cfg, projectDir, "merging moves branches"); err != nil {
 		return res, err
 	}
+	claims, err := application.ForeignClaims(ctx, svc, cfg, projectDir)
+	if err != nil {
+		return res, err
+	}
+	if c, ok := claims[milestoneID]; ok {
+		return res, fmt.Errorf("%w: cannot merge %s: %s", errs.ErrNeedsHuman, work.DisplayID, application.ClaimReason(c))
+	}
 
 	in, err := drift.NewInput(ctx, svc, cfg, projectDir, milestoneID)
 	if err != nil {
@@ -91,6 +105,13 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	}
 	res.BaseBranch = in.BaseBranch
 	res.BaseIsInitiativeBranch = in.BaseBranch != in.RepositoryBase
+	mode := drift.FetchApply
+	if opts.DryRun {
+		mode = drift.FetchPreview
+	}
+	if _, err := in.Fetch(ctx, mode); err != nil {
+		return res, err
+	}
 	report, err := drift.Check(ctx, in)
 	if err != nil {
 		return res, err
@@ -132,7 +153,8 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	if !baseExists {
 		return res, fmt.Errorf("base branch %s does not exist locally; merging needs a local %s branch", base, base)
 	}
-	branchExists, err := repo.BranchExists(ctx, branch)
+	source := in.BranchRef(branch)
+	branchExists, err := repo.RefExists(ctx, source)
 	if err != nil {
 		return res, err
 	}
@@ -142,7 +164,7 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	if res.From, err = repo.RevParse(ctx, "refs/heads/"+base); err != nil {
 		return res, err
 	}
-	if res.To, err = repo.RevParse(ctx, "refs/heads/"+branch); err != nil {
+	if res.To, err = repo.RevParse(ctx, source); err != nil {
 		return res, err
 	}
 	ff, err := repo.IsAncestor(ctx, res.From, res.To)
@@ -152,7 +174,6 @@ func Merge(ctx context.Context, svc *service.Service, cfg *config.Config, projec
 	if !ff {
 		return res, fmt.Errorf("%w: %s has commits that %s lacks; rebase the branch onto %s, then merge", errs.ErrNeedsHuman, base, branch, base)
 	}
-	source := "refs/heads/" + branch
 	if res.BaseIsInitiativeBranch {
 		// Refuses a base checked out in another work tree, in a dry run too.
 		if err := repo.CheckFastForwardFrom(ctx, base, source); err != nil {
@@ -278,7 +299,7 @@ func (r *MergeResult) deleteBranch(ctx context.Context, repo git.Repo, repositor
 }
 
 // recordMerged never fails the merge: an error becomes a warning.
-func (r *MergeResult) recordMerged(ctx context.Context, svc *service.Service, milestoneID int64, opts MergeOptions) {
+func (r *MergeResult) recordMerged(ctx context.Context, svc application.Application, milestoneID int64, opts MergeOptions) {
 	record, now := recorderFor(svc, opts.record, opts.Now)
 	done, err := record(ctx, milestoneID, now)
 	if err != nil {

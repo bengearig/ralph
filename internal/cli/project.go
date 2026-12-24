@@ -35,7 +35,7 @@ func (b *builder) projectShowCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.GetProject(ctx)
+				v, err := a.application.GetProject(ctx)
 				if err != nil {
 					return err
 				}
@@ -65,7 +65,7 @@ func (b *builder) repoListCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.GetProject(ctx)
+				v, err := a.application.GetProject(ctx)
 				if err != nil {
 					return err
 				}
@@ -87,7 +87,7 @@ func (b *builder) repoAddCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.AddRepository(ctx, service.RepositoryInput{
+				v, err := a.application.AddRepository(ctx, service.RepositoryInput{
 					Name: args[0], RemoteURL: remote, BaseBranch: branch, Primary: primary,
 				})
 				if err != nil {
@@ -130,7 +130,7 @@ func (b *builder) repoUpdateCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				v, err := a.svc.UpdateRepository(ctx, id, p)
+				v, err := a.application.UpdateRepository(ctx, id, p)
 				if err != nil {
 					return err
 				}
@@ -161,7 +161,7 @@ func (b *builder) repoRemoveCommand() *cobra.Command {
 				if err := confirm(a.rt, "Remove repository "+label+"?", yes); err != nil {
 					return err
 				}
-				if err := a.svc.RemoveRepository(ctx, id); err != nil {
+				if err := a.application.RemoveRepository(ctx, id); err != nil {
 					return err
 				}
 				if a.json {
@@ -187,7 +187,7 @@ func (b *builder) repoPrimaryCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				v, err := a.svc.SetPrimaryRepository(ctx, id)
+				v, err := a.application.SetPrimaryRepository(ctx, id)
 				if err != nil {
 					return err
 				}
@@ -199,7 +199,7 @@ func (b *builder) repoPrimaryCommand() *cobra.Command {
 
 // resolveRepo finds a repository by display ID, which wins, or else by name.
 func resolveRepo(ctx context.Context, a *app, arg string) (int64, error) {
-	p, err := a.svc.GetProject(ctx)
+	p, err := a.application.GetProject(ctx)
 	if err != nil {
 		return 0, err
 	}

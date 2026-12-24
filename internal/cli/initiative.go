@@ -49,7 +49,7 @@ func (b *builder) initiativeCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: args[0], Slug: slug, Brief: text, ParentCard: parentCard, Sprint: sprint})
+				v, err := a.application.CreateInitiative(ctx, service.InitiativeInput{Title: args[0], Slug: slug, Brief: text, ParentCard: parentCard, Sprint: sprint})
 				if err != nil {
 					return err
 				}
@@ -80,7 +80,7 @@ func (b *builder) initiativeListCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				fetch := func(ctx context.Context) ([]service.InitiativeView, error) {
-					views, err := a.svc.ListInitiatives(ctx, service.ListOptions{IncludeArchived: archived})
+					views, err := a.application.ListInitiatives(ctx, service.ListOptions{IncludeArchived: archived})
 					if views == nil {
 						views = []service.InitiativeView{}
 					}
@@ -155,11 +155,11 @@ func (b *builder) initiativeShowCommand() *cobra.Command {
 
 func fetchInitiative(a *app, id int64) func(context.Context) (initiativeDetail, error) {
 	return func(ctx context.Context) (initiativeDetail, error) {
-		v, err := a.svc.GetInitiative(ctx, id)
+		v, err := a.application.GetInitiative(ctx, id)
 		if err != nil {
 			return initiativeDetail{}, err
 		}
-		st, err := a.svc.Status(ctx, id, service.ListOptions{IncludeArchived: true})
+		st, err := a.application.Status(ctx, id, service.ListOptions{IncludeArchived: true})
 		if err != nil {
 			return initiativeDetail{}, err
 		}
@@ -250,7 +250,7 @@ func (b *builder) initiativeUpdateCommand() *cobra.Command {
 				return fmt.Errorf("%w: pass --title, --brief, --brief-file, --parent-card or --sprint", domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UpdateInitiative(ctx, id, patch)
+				v, err := a.application.UpdateInitiative(ctx, id, patch)
 				if err != nil {
 					return err
 				}
@@ -291,7 +291,7 @@ func (b *builder) initiativeArchiveCommand() *cobra.Command {
 				}
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.ArchiveInitiative(ctx, id, choice)
+				v, err := a.application.ArchiveInitiative(ctx, id, choice)
 				if err != nil {
 					return err
 				}
@@ -315,7 +315,7 @@ func (b *builder) initiativeUnarchiveCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UnarchiveInitiative(ctx, id)
+				v, err := a.application.UnarchiveInitiative(ctx, id)
 				if err != nil {
 					return err
 				}
@@ -339,7 +339,7 @@ func (b *builder) initiativeDeleteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return runDelete(ctx, a, domain.KindInitiative, id, opts, a.svc.DeleteInitiative)
+				return runDelete(ctx, a, domain.KindInitiative, id, opts, a.application.DeleteInitiative)
 			})
 		},
 	}
@@ -368,6 +368,9 @@ milestones and the base branch has the work of the others, they are recorded as
 merged before the branch is dropped, with --force too. A failure to do so keeps
 the branch, or with --force is only a warning.
 
+Initiative branches are kept in the primary repository only, so a connected clone
+of another one refuses (exit code 3).
+
 The milestones left unmerged are listed. Their branches build on one another, so
 a pull request for one of them includes earlier commits.
 
@@ -392,7 +395,7 @@ created.`, names.Binary),
 }
 
 func (a *app) dropInitiativeBranch(ctx context.Context, id int64, force bool) error {
-	res, err := basebranch.DropInitiativeBranch(ctx, a.svc, a.cfg, a.projectDir, id, force)
+	res, err := basebranch.DropInitiativeBranch(ctx, a.application, a.cfg, a.projectDir, id, force)
 	for _, w := range res.Warnings {
 		a.warn(w)
 	}

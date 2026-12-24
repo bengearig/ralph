@@ -18,9 +18,7 @@ var (
 
 func (s *server) taskRoutes() {
 	const all, one = "/tasks", "/tasks/{id}"
-	list := pageParams("initiative_id", "milestone_id", "include_archived")
-	list["statuses"] = repeatable
-	s.handleProject(http.MethodGet, all, domain.RoleRead, list, false, s.serviced(s.listTasks))
+	s.handleProject(http.MethodGet, all, domain.RoleRead, taskListParams(), false, s.serviced(s.listTasks("tasks")))
 	s.handleProject(http.MethodPost, all, domain.RoleWrite, nil, true, s.serviced(s.createTask))
 	s.handleProject(http.MethodGet, "/milestones/{id}/next-task", domain.RoleRead, nil, false, s.serviced(s.nextTask))
 	s.handleProject(http.MethodGet, one, domain.RoleRead, nil, false, s.serviced(tasks.read(s)))
@@ -36,8 +34,20 @@ func (s *server) taskRoutes() {
 			})))
 }
 
-func (s *server) listTasks(w http.ResponseWriter, r *http.Request, svc *service.Service) {
-	p, err := parsePage(r, "tasks")
+func taskListParams() queryParams {
+	params := pageParams("initiative_id", "milestone_id", "include_archived", "origin_ids")
+	params["statuses"] = repeatable
+	return params
+}
+
+func (s *server) listTasks(list string) serviceHandler {
+	return func(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+		s.writeTasks(w, r, svc, list)
+	}
+}
+
+func (s *server) writeTasks(w http.ResponseWriter, r *http.Request, svc *service.Service, list string) {
+	p, err := parsePage(r, list)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -71,7 +81,10 @@ func taskFilter(r *http.Request) (service.TaskFilter, error) {
 		}
 		f.Statuses = append(f.Statuses, status)
 	}
-	f.IncludeArchived, err = boolParam(r, "include_archived")
+	if f.IncludeArchived, err = boolParam(r, "include_archived"); err != nil {
+		return f, err
+	}
+	f.WithOriginIDs, err = boolParam(r, "origin_ids")
 	return f, err
 }
 

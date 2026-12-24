@@ -110,6 +110,7 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 	milestone := alpha + "/milestones/M-1"
 	task := alpha + "/tasks/T-1"
 	oneOff := alpha + "/tasks/T-2"
+	hidden := alpha + "/work/milestones/M-2"
 	document := alpha + "/documents/D-1"
 	routes := map[string]call{
 		"GET /v1/projects/{slug}/initiatives":         {alpha + "/initiatives", "", http.StatusOK},
@@ -163,36 +164,97 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"POST /v1/projects/{slug}/one-off-tasks/from-issue": {
 			alpha + "/one-off-tasks/from-issue", `{"issue":"o/r#1"}`, refused,
 		},
-		"GET /v1/projects/{slug}/initiatives/{id}/source":          {initiative + "/source", "", http.StatusOK},
-		"POST /v1/projects/{slug}/initiatives/{id}/source/check":   {initiative + "/source/check", "", refused},
-		"POST /v1/projects/{slug}/initiatives/{id}/source/accept":  {initiative + "/source/accept", "", refused},
-		"POST /v1/projects/{slug}/initiatives/{id}/source/refresh": {initiative + "/source/refresh", "", refused},
-		"GET /v1/projects/{slug}/tasks/{id}/source":                {oneOff + "/source", "", http.StatusOK},
-		"POST /v1/projects/{slug}/tasks/{id}/source/check":         {oneOff + "/source/check", "", refused},
-		"POST /v1/projects/{slug}/tasks/{id}/source/accept":        {oneOff + "/source/accept", "", refused},
-		"POST /v1/projects/{slug}/tasks/{id}/source/refresh":       {oneOff + "/source/refresh", "", refused},
-		"GET /v1/projects/{slug}/cards":                            {alpha + "/cards", "", http.StatusOK},
-		"GET /v1/projects/{slug}/initiatives/{id}/cards":           {initiative + "/cards", "", http.StatusOK},
-		"GET /v1/projects/{slug}/milestones/{id}/cards":            {milestone + "/cards", "", http.StatusOK},
-		"GET /v1/projects/{slug}/tasks/{id}/cards":                 {task + "/cards", "", http.StatusOK},
-		"POST /v1/projects/{slug}/card-jobs/sync":                  {alpha + "/card-jobs/sync", `{}`, refused},
-		"POST /v1/projects/{slug}/card-jobs/reconcile":             {alpha + "/card-jobs/reconcile", `{}`, refused},
-		"GET /v1/projects/{slug}/card-jobs":                        {alpha + "/card-jobs", "", http.StatusOK},
-		"GET /v1/projects/{slug}/card-jobs/{id}":                   {alpha + "/card-jobs/1", "", http.StatusOK},
-		healthRoute:                                                {"/v1/health", "", http.StatusOK},
-		openAPIRoute:                                               {"/v1/openapi.yaml", "", http.StatusOK},
-		"GET /v1/projects":                                         {"/v1/projects", "", http.StatusOK},
-		"POST /v1/projects":                                        {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
-		"GET /v1/admin/projects/{slug}":                            {"/v1/admin/projects/alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}":                                  {alpha, "", http.StatusOK},
-		"PATCH /v1/projects/{slug}":                                {alpha, `{"name":"Renamed"}`, refused},
-		"POST /v1/projects/{slug}/archive":                         {alpha + "/archive", "", http.StatusOK},
-		"POST /v1/projects/{slug}/unarchive":                       {alpha + "/unarchive", "", http.StatusOK},
-		"DELETE /v1/projects/{slug}":                               {alpha + "?confirm=alpha", "", http.StatusOK},
-		"GET /v1/projects/{slug}/probe":                            {alpha + "/probe", "", http.StatusNoContent},
-		"POST /v1/projects/{slug}/probe":                           {alpha + "/probe", "", refused},
-		"POST /v1/projects/{slug}/probe-admin":                     {alpha + "/probe-admin", "", refused},
-		"POST /v1/projects/{slug}/repositories":                    {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"GET /v1/projects/{slug}/initiatives/{id}/source":             {initiative + "/source", "", http.StatusOK},
+		"POST /v1/projects/{slug}/initiatives/{id}/source/check":      {initiative + "/source/check", "", refused},
+		"POST /v1/projects/{slug}/initiatives/{id}/source/accept":     {initiative + "/source/accept", "", refused},
+		"POST /v1/projects/{slug}/initiatives/{id}/source/refresh":    {initiative + "/source/refresh", "", refused},
+		"GET /v1/projects/{slug}/tasks/{id}/source":                   {oneOff + "/source", "", http.StatusOK},
+		"POST /v1/projects/{slug}/tasks/{id}/source/check":            {oneOff + "/source/check", "", refused},
+		"POST /v1/projects/{slug}/tasks/{id}/source/accept":           {oneOff + "/source/accept", "", refused},
+		"POST /v1/projects/{slug}/tasks/{id}/source/refresh":          {oneOff + "/source/refresh", "", refused},
+		"GET /v1/projects/{slug}/cards":                               {alpha + "/cards", "", http.StatusOK},
+		"GET /v1/projects/{slug}/initiatives/{id}/cards":              {initiative + "/cards", "", http.StatusOK},
+		"GET /v1/projects/{slug}/milestones/{id}/cards":               {milestone + "/cards", "", http.StatusOK},
+		"GET /v1/projects/{slug}/tasks/{id}/cards":                    {task + "/cards", "", http.StatusOK},
+		"POST /v1/projects/{slug}/card-jobs/sync":                     {alpha + "/card-jobs/sync", `{}`, refused},
+		"POST /v1/projects/{slug}/card-jobs/reconcile":                {alpha + "/card-jobs/reconcile", `{}`, refused},
+		"GET /v1/projects/{slug}/card-jobs":                           {alpha + "/card-jobs", "", http.StatusOK},
+		"GET /v1/projects/{slug}/card-jobs/{id}":                      {alpha + "/card-jobs/1", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/{id}":                           {alpha + "/work/T-2", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/initiatives/{id}":               {alpha + "/work/initiatives/I-2", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones":                     {alpha + "/work/milestones", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones/{id}":                {hidden, "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones/{id}/ref":            {hidden + "/ref", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones/{id}/next-task":      {alpha + "/work/milestones/M-1/next-task", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones/{id}/repository":     {hidden + "/repository", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones/{id}/initiative-git": {hidden + "/initiative-git", "", http.StatusOK},
+		"GET /v1/projects/{slug}/work/milestones/{id}/writable":       {hidden + "/writable", "", refused},
+		"GET /v1/projects/{slug}/work/tasks":                          {alpha + "/work/tasks", "", http.StatusOK},
+		"PUT /v1/projects/{slug}/work/milestones/{id}/git":            {hidden + "/git", `{"branch":"b","base_commit":"","head_commit":""}`, refused},
+		"PUT /v1/projects/{slug}/work/milestones/{id}/head":           {hidden + "/head", `{"head_commit":""}`, refused},
+		"PUT /v1/projects/{slug}/work/milestones/{id}/pull-request": {
+			hidden + "/pull-request", `{"provider":"github","namespace":"o","repository":"r","number":1}`, refused,
+		},
+		"DELETE /v1/projects/{slug}/work/milestones/{id}/pull-request": {hidden + "/pull-request", "", refused},
+		"PUT /v1/projects/{slug}/work/milestones/{id}/merged": {
+			hidden + "/merged", `{"merged_at":"2026-01-02T03:04:05Z"}`, refused,
+		},
+		"POST /v1/projects/{slug}/work/milestones/{id}/drift-resolution": {
+			hidden + "/drift-resolution", `{"expected":{"branch":"","base_commit":"","head_commit":""}}`, refused,
+		},
+		"GET /v1/projects/{slug}/claims": {alpha + "/claims", "", http.StatusOK},
+		"PUT /v1/projects/{slug}/work/milestones/{id}/claim": {
+			hidden + "/claim", `{"holder":"a","host":"h"}`, refused,
+		},
+		"DELETE /v1/projects/{slug}/work/milestones/{id}/claim":         {hidden + "/claim?holder=a", "", refused},
+		"PUT /v1/projects/{slug}/tasks/{id}/commit":                     {task + "/commit", `{"commit":""}`, refused},
+		"POST /v1/projects/{slug}/tasks/{id}/reopen":                    {task + "/reopen", `{"reason":"Lost."}`, refused},
+		"POST /v1/projects/{slug}/work/initiatives/{id}/source/check":   {alpha + "/work/initiatives/I-2/source/check", "", refused},
+		"POST /v1/projects/{slug}/work/initiatives/{id}/source/accept":  {alpha + "/work/initiatives/I-2/source/accept", "", refused},
+		"POST /v1/projects/{slug}/work/initiatives/{id}/source/refresh": {alpha + "/work/initiatives/I-2/source/refresh", "", refused},
+		"GET /v1/projects/{slug}/initiatives/{id}/git":                  {initiative + "/git", "", http.StatusOK},
+		"PUT /v1/projects/{slug}/initiatives/{id}/git":                  {initiative + "/git", `{"branch":"b","base_commit":"` + strings.Repeat("a", 40) + `"}`, refused},
+		"DELETE /v1/projects/{slug}/initiatives/{id}/git":               {initiative + "/git", "", refused},
+		"GET /v1/projects/{slug}/milestones/{id}/pull-request-link":     {milestone + "/pull-request-link", "", http.StatusOK},
+		"GET /v1/projects/{slug}/writable":                              {alpha + "/writable", "", refused},
+		"GET /v1/projects/{slug}/initiatives/{id}/writable":             {initiative + "/writable", "", refused},
+		"GET /v1/projects/{slug}/milestones/{id}/writable":              {milestone + "/writable", "", refused},
+		"GET /v1/projects/{slug}/initiatives/{id}/card-key":             {initiative + "/card-key", "", http.StatusOK},
+		"GET /v1/projects/{slug}/initiatives/{id}/card-request":         {initiative + "/card-request", "", http.StatusOK},
+		"GET /v1/projects/{slug}/milestones/{id}/card-key":              {milestone + "/card-key", "", http.StatusOK},
+		"GET /v1/projects/{slug}/milestones/{id}/card-request":          {milestone + "/card-request", "", http.StatusOK},
+		"GET /v1/projects/{slug}/tasks/{id}/card-key":                   {task + "/card-key", "", http.StatusOK},
+		"GET /v1/projects/{slug}/tasks/{id}/card-request":               {task + "/card-request", "", http.StatusOK},
+		"GET /v1/projects/{slug}/store-id":                              {alpha + "/store-id", "", http.StatusOK},
+		"GET /v1/projects/{slug}/sources/{id}":                          {alpha + "/sources/T-2", "", http.StatusOK},
+		"GET /v1/projects/{slug}/sources/initiatives":                   {alpha + "/sources/initiatives", "", http.StatusOK},
+		"GET /v1/projects/{slug}/sources/one-off-tasks":                 {alpha + "/sources/one-off-tasks", "", http.StatusOK},
+		"GET /v1/projects/{slug}/plan/files":                            {alpha + "/plan/files", "", http.StatusOK},
+		"GET /v1/projects/{slug}/imports":                               {alpha + "/imports", "", http.StatusOK},
+		"POST /v1/projects/{slug}/imports":                              {alpha + "/imports", `{"files":[]}`, refused},
+		"GET /v1/projects/{slug}/imports/record":                        {alpha + "/imports/record?path=a.md", "", http.StatusOK},
+		"POST /v1/projects/{slug}/imports/as-new":                       {alpha + "/imports/as-new", `{"files":[]}`, refused},
+		"POST /v1/projects/{slug}/imports/resolve":                      {alpha + "/imports/resolve", `{"path":"a.md","status":"done"}`, refused},
+		"POST /v1/projects/{slug}/imports/tasks": {
+			alpha + "/imports/tasks", `{"milestone_id":"M-1","title":"Old","status":"DONE","reason":"r"}`, refused,
+		},
+		healthRoute:                             {"/v1/health", "", http.StatusOK},
+		openAPIRoute:                            {"/v1/openapi.yaml", "", http.StatusOK},
+		"GET /v1/projects":                      {"/v1/projects", "", http.StatusOK},
+		"POST /v1/projects":                     {"/v1/projects", `{"name":"Beta"}`, http.StatusCreated},
+		"GET /v1/admin/projects/{slug}":         {"/v1/admin/projects/alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}":               {alpha, "", http.StatusOK},
+		"PATCH /v1/projects/{slug}":             {alpha, `{"name":"Renamed"}`, refused},
+		"POST /v1/projects/{slug}/archive":      {alpha + "/archive", "", http.StatusOK},
+		"POST /v1/projects/{slug}/unarchive":    {alpha + "/unarchive", "", http.StatusOK},
+		"DELETE /v1/projects/{slug}":            {alpha + "?confirm=alpha", "", http.StatusOK},
+		"GET /v1/projects/{slug}/probe":         {alpha + "/probe", "", http.StatusNoContent},
+		"POST /v1/projects/{slug}/probe":        {alpha + "/probe", "", refused},
+		"POST /v1/projects/{slug}/probe-admin":  {alpha + "/probe-admin", "", refused},
+		"POST /v1/projects/{slug}/repositories": {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"POST /v1/projects/{slug}/repositories/bind": {
+			alpha + "/repositories/bind", `{"name":"third","remote_url":"https://example.com/o/r"}`, http.StatusCreated,
+		},
 		"PATCH /v1/projects/{slug}/repositories/{id}": {
 			alpha + "/repositories/R-2", `{"base_branch":"trunk"}`, http.StatusOK,
 		},
@@ -270,11 +332,20 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 			w = f.do(http.MethodPost, alpha+"/webhooks",
 				`{"name":"hook","url":"https://example.invalid/hook","secret_env":"S"}`)
 			decoded[service.WebhookView](t, w, http.StatusCreated)
+			w = f.do(http.MethodPost, alpha+"/imports", `{"files":[{"path":"a.md","content":"A"}]}`)
+			decoded[queuedImportsView](t, w, http.StatusOK)
 			f.failDelivery("hook", 1)
 			f.linkSources()
 			job := taskmanager.Job{ProjectID: f.alpha.ID, Kind: taskmanager.JobSync}
 			if err := f.store.CreateCardJob(t.Context(), &job); err != nil {
 				t.Fatal(err)
+			}
+			// Only a DONE task can be reopened.
+			if strings.HasSuffix(pattern, "/reopen") {
+				for _, status := range []string{"IN_PROGRESS", "DONE"} {
+					w = f.do(http.MethodPost, task+"/status", `{"status":"`+status+`"}`)
+					decoded[service.TaskView](t, w, http.StatusOK)
+				}
 			}
 			f.archive("alpha")
 			method, _, _ := strings.Cut(pattern, " ")

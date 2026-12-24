@@ -583,3 +583,134 @@ func TestFastForwardBranchMissingRefs(t *testing.T) {
 		t.Error("want an error when the local branch is missing")
 	}
 }
+
+func TestRemoteURL(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	const url = "https://git.example.test/acme/widget.git"
+	mustRun(t, r, "remote", "add", "origin", url)
+	mustRun(t, r, "config", "url.https://mirror.example.test/.insteadOf", "mirror:")
+	mustRun(t, r, "remote", "add", "short", "mirror:acme/widget.git")
+	mustRun(t, r, "config", "remote.nourl.fetch", "+refs/heads/*:refs/remotes/nourl/*")
+
+	for remote, want := range map[string]string{"origin": url, "short": "https://mirror.example.test/acme/widget.git"} {
+		if got, err := r.RemoteURL(ctx, remote); err != nil || got != want {
+			t.Errorf("RemoteURL(%s) = %q, %v; want %q", remote, got, err, want)
+		}
+	}
+	for _, remote := range []string{"missing", "nourl"} {
+		if got, err := r.RemoteURL(ctx, remote); !errors.Is(err, ErrNoRemote) {
+			t.Errorf("RemoteURL(%s) = %q, %v; want ErrNoRemote", remote, got, err)
+		}
+	}
+}
+
+func TestRemoteHead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	newRemote(t, r)
+
+	if got, err := r.RemoteHead(ctx, "origin"); err != nil || got != "" {
+		t.Errorf("RemoteHead before it is known = %q, %v; want none", got, err)
+	}
+	mustRun(t, r, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/2")
+	if got, err := r.RemoteHead(ctx, "origin"); err != nil || got != "release/2" {
+		t.Errorf("RemoteHead = %q, %v; want release/2", got, err)
+	}
+}
+
+func TestRemoteHasBranch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	newRemote(t, r)
+	mustRun(t, r, "push", "--quiet", "origin", "main:refs/heads/ralph/x", "main:refs/heads/nested/refs/heads/y")
+
+	for branch, want := range map[string]bool{"ralph/x": true, "ralph": false, "x": false, "y": false} {
+		if got, err := r.RemoteHasBranch(ctx, "origin", branch); err != nil || got != want {
+			t.Errorf("RemoteHasBranch(%q) = %v, %v; want %v", branch, got, err, want)
+		}
+	}
+	if _, err := r.RemoteHasBranch(ctx, "nowhere", "ralph/x"); err == nil {
+		t.Error("an unknown remote succeeded")
+	}
+}
+
+func TestPushUnattendedSaysWhyARefWasRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	newRemote(t, r)
+	if err := r.CreateBranch(ctx, "ralph/x", "main"); err != nil {
+		t.Fatal(err)
+	}
+	addCommit(t, r, "x.txt")
+	if _, err := r.PushUnattended(ctx, "origin", "ralph/x"); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, r, "reset", "--quiet", "--hard", "HEAD~1")
+	addCommit(t, r, "other.txt")
+
+	_, err := r.PushUnattended(ctx, "origin", "ralph/x")
+
+	var ge *Error
+	if !errors.As(err, &ge) || !strings.Contains(ge.Msg, "[rejected]") {
+		t.Errorf("err = %v, want git's rejection", err)
+	}
+}
+
+func TestPushErrorHidesURLSecrets(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+
+	_, err := r.PushUnattended(context.Background(), "https://bot:s3cret@127.0.0.1:1/x.git?token=t0ken", "main")
+
+	if err == nil {
+		t.Fatal("the push succeeded")
+	}
+	if msg := err.Error(); strings.Contains(msg, "s3cret") || strings.Contains(msg, "t0ken") || !strings.Contains(msg, "[redacted]@127.0.0.1") {
+		t.Errorf("err = %s", msg)
+	}
+}
+
+func TestRedactURLs(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"fatal: unable to access 'https://u:p@ss@host/r.git/': refused": "fatal: unable to access 'https://[redacted]@host/r.git/': refused",
+		"ssh://token@host:22/r":                       "ssh://[redacted]@host:22/r",
+		"'https://host/r?access_token=abc' not found": "'https://host/r?[redacted]' not found",
+		"https://host/r, ask admin@example.com":       "https://host/r, ask admin@example.com",
+		"git@host:owner/r.git":                        "git@host:owner/r.git",
+	} {
+		if got := redactURLs(in); got != want {
+			t.Errorf("redactURLs(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPushedTo(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRepo(t)
+	newRemote(t, r)
+	if err := r.CreateBranch(ctx, "ralph/x", "main"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		if got, err := r.PushedTo(ctx, "origin", "ralph/x"); err != nil || got != want {
+			t.Errorf("PushedTo = %v, %v; want %v", got, err, want)
+		}
+	}
+	check(false)
+	// Upstream of another branch, as branch.autoSetupMerge leaves it.
+	mustRun(t, r, "config", "branch.ralph/x.remote", "origin")
+	mustRun(t, r, "config", "branch.ralph/x.merge", "refs/heads/main")
+	check(false)
+	if _, err := r.Push(ctx, "origin", "ralph/x"); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/loop"
@@ -124,7 +125,7 @@ func TestWaitingOnCachesChecks(t *testing.T) {
 	a := &app{rt: rt, cfg: &config.Config{}, projectDir: dir}
 	w := a.newWaitingChecker()
 	var calls atomic.Int32
-	w.check = func(_ context.Context, _ *service.Service, _ *config.Config, _ string, _ service.MilestoneView, id int64) (loop.DependencyFinding, error) {
+	w.check = func(_ context.Context, _ application.Application, _ *config.Config, _ string, _ service.MilestoneView, id int64) (loop.DependencyFinding, error) {
 		calls.Add(1)
 		return loop.DependencyFinding{ID: "M-1", State: loop.DependencyNotMerged, Reason: "r", Fix: "f"}, nil
 	}

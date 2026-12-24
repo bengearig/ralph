@@ -140,11 +140,11 @@ func TestPlanExportNoHiddenIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.st.GetTask(t.Context(), taskID)
+	task, err := a.local.st.GetTask(t.Context(), taskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := a.st.GetMilestone(t.Context(), task.MilestoneID)
+	m, err := a.local.st.GetMilestone(t.Context(), task.MilestoneID)
 	if err != nil {
 		t.Fatal(err)
 	}

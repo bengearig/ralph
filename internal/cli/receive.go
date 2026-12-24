@@ -51,7 +51,12 @@ func (b *builder) receiveCommand() *cobra.Command {
 	return cmd
 }
 
+// issueTracker is the tracker issues are read with. A connected clone has none,
+// as its server reads them.
 func (a *app) issueTracker() (issuetracker.Tracker, error) {
+	if connected(a.cfg) {
+		return nil, nil
+	}
 	if a.tracker != nil {
 		return a.tracker, nil
 	}
@@ -59,25 +64,17 @@ func (a *app) issueTracker() (issuetracker.Tracker, error) {
 }
 
 func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bool) error {
-	if err := a.svc.CheckReceive(asTask); err != nil {
+	if err := a.application.CheckReceive(asTask); err != nil {
 		return err
 	}
-	tracker, err := a.issueTracker()
-	if err != nil {
-		return err
-	}
-	ref, err := tracker.ParseRef(raw)
-	if err != nil {
-		return err
-	}
-	issue, err := tracker.Read(ctx, ref)
+	ref, issue, err := a.readIssue(ctx, raw)
 	if err != nil {
 		return err
 	}
 	if asTask {
 		return a.receiveIssueTask(ctx, ref, issue, noSession)
 	}
-	v, err := a.svc.CreateInitiativeFromIssue(ctx, issue)
+	v, err := a.application.CreateInitiativeFromIssue(ctx, issue)
 	if err != nil {
 		return err
 	}
@@ -85,7 +82,7 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bo
 	if err != nil {
 		return err
 	}
-	src, ok, err := a.svc.GetSource(ctx, id)
+	src, ok, err := a.application.GetSource(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -95,16 +92,56 @@ func (a *app) receiveIssue(ctx context.Context, raw string, noSession, asTask bo
 	if a.json {
 		return writeJSON(a.rt.Out, receiveResult{Initiative: v, Source: src})
 	}
+	if connected(a.cfg) {
+		ref, issue = linkedIssue(src)
+	}
 	return a.handOff(ctx, createdLine(v.ID, ref, issue), receivePrompt(v.ID), "initiative", v.ID, noSession)
 }
 
+// readIssue reads the issue raw names. In a connected clone the server reads
+// it, so the issue only names it and the ref is zero.
+func (a *app) readIssue(ctx context.Context, raw string) (issuetracker.Ref, issuetracker.Issue, error) {
+	var (
+		noRef issuetracker.Ref
+		none  issuetracker.Issue
+	)
+	if connected(a.cfg) {
+		return noRef, issuetracker.Issue{URL: raw}, nil
+	}
+	tracker, err := a.issueTracker()
+	if err != nil {
+		return noRef, none, err
+	}
+	ref, err := tracker.ParseRef(raw)
+	if err != nil {
+		return noRef, none, err
+	}
+	issue, err := tracker.Read(ctx, ref)
+	if err != nil {
+		return noRef, none, err
+	}
+	return ref, issue, nil
+}
+
+// linkedIssue is the issue of a source link, which does not say its state.
+func linkedIssue(src service.SourceView) (issuetracker.Ref, issuetracker.Issue) {
+	ref := issuetracker.Ref{Provider: src.Provider, Namespace: src.Namespace, Repository: src.Repository, Number: src.Number}
+	return ref, issuetracker.Issue{URL: src.URL}
+}
+
 func (a *app) receiveIssueTask(ctx context.Context, ref issuetracker.Ref, issue issuetracker.Issue, noSession bool) error {
-	v, err := a.svc.CreateOneOffFromIssue(ctx, issue)
+	v, err := a.application.CreateOneOffFromIssue(ctx, issue)
 	if err != nil {
 		return err
 	}
 	if a.json {
 		return writeJSON(a.rt.Out, v)
+	}
+	if connected(a.cfg) {
+		if v.Source == nil {
+			return errors.New("the new task has no source link")
+		}
+		ref, issue = linkedIssue(*v.Source)
 	}
 	return a.handOff(ctx, createdLine(v.ID, ref, issue), articulatePrompt(v.ID), "task", v.ID, noSession)
 }

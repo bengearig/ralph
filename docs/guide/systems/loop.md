@@ -23,7 +23,7 @@ ralph loop --initiative <initiative ID> --merge
 | `--milestone` | The milestone's tasks, on its branch. |
 | `--task` | A [one-off task](planning.md#one-off-tasks), on its own branch. For a task in a milestone, ralph names the milestone to run instead. |
 | `--initiative` | The next milestone that is ready, one per run. It stops at the first one that needs you, including a finished one that is not merged. |
-| `--initiative` with `--merge` | Every milestone in order, merging each into the [initiative's branch](../concepts.md#initiative-branches), until the initiative is complete or needs you. Nothing is pushed. |
+| `--initiative` with `--merge` | Every milestone in order, merging each into the [initiative's branch](../concepts.md#initiative-branches), until the initiative is complete or needs you. The initiative branch is not pushed. |
 
 To see what a run would do without changing anything, add `--dry-run`, and `--show-prompt` for the first session's
 prompt. A dry run reports unmerged dependencies and a stale base as warnings. It does not check the lock, your working
@@ -36,7 +36,7 @@ The loop checks, and prepares, in this order. A failed check ends the run.
 1. Your local base branch is not behind or diverged from the remote's. ralph fetches it to find out. See
    [`git.stale_base`](../configuration/git-and-pull-requests.md#remote-and-base-branch).
 2. Every [dependency](#dependencies) of the milestone is merged.
-3. There is an `IN_PROGRESS` or `TODO` task.
+3. There is an `IN_PROGRESS` or `TODO` task, or a commit still to [push](#pushing).
 4. No other loop holds the [lock](#the-lock).
 5. The milestone's branch is ready. A new one is created from the base branch, or from the initiative's branch when
    there is one. An existing one must pass the [drift](pull-requests.md#drift) check. Uncommitted changes are accepted
@@ -74,6 +74,17 @@ off, nothing is committed.
 If the commit fails, for example in a commit hook, the run ends and the task stays `DONE` without a commit. Fix the
 cause, commit the changes on the milestone's branch yourself, then
 [reconcile](pull-requests.md#reconcile) with `--accept`, before you run the loop again.
+
+### Pushing
+
+In a [connected clone](../operating/hosted-server.md), the loop pushes the milestone's or one-off's branch to
+[`git.remote`](../configuration/git-and-pull-requests.md#remote-and-base-branch) after each task commit, so another clone
+can carry on from it. It never forces, sets the branch's upstream and never prompts for credentials.
+[`remote.push_after_task`](../configuration/project-and-storage.md#remote) set to `false` turns this off. A local
+project's loop never pushes.
+
+A failed push keeps the commit and its record and ends the run needing you, with git's reason. Fix the cause and run the
+same milestone or task again: before any session it pushes what is left, even when there is nothing left to run.
 
 When the run ends, ralph switches back to the branch you started on. If there are uncommitted changes, it leaves you
 where they are and says so.
@@ -151,7 +162,7 @@ when a session ran.
 | Stop reason | When | Exit code |
 |---|---|---|
 | `completed` | The milestone is `DONE`. | 0 |
-| `needs_human` | The milestone is not `DONE` and nothing is left to run, or its branch could not be prepared without you. | 3 |
+| `needs_human` | The milestone is not `DONE` and nothing is left to run, or its branch could not be prepared or pushed without you. | 3 |
 | `iteration_limit` | [`loop.max_iterations`](../configuration/loop-and-agent.md#loop) sessions ran and a task is still waiting. Run again to continue. | 3 |
 | `interrupted` | You pressed Ctrl-C, or the process was told to stop. The task stays `IN_PROGRESS`, and the next run resumes it. | 130 |
 | `error` | Anything else: another loop holds the lock, git or the database failed, or a session could not reach ralph's tools. | 1 |
@@ -166,7 +177,7 @@ Some refusals come before the run starts, so they have no stop reason:
 |---|---|
 | Unmerged dependency | 3 |
 | Stale or diverged base, or a base that cannot be fetched | 3 |
-| Nothing to run: no `IN_PROGRESS` or `TODO` task, even if tasks are `BLOCKED` or `PROPOSED` | 1 |
+| Nothing to run or [push](#pushing): no `IN_PROGRESS` or `TODO` task, even if tasks are `BLOCKED` or `PROPOSED` | 1 |
 
 ### Exit codes
 

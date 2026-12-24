@@ -13,6 +13,7 @@ Every `ralph` command, with its usage and flags. Each command also prints this w
 
 - [ralph cards](cards.md): Work with the cards that mirror the plan in the task manager
 - [ralph config](config.md): Inspect how configuration is resolved
+- [ralph connect](connect.md): Connect this clone to a project on a hosted ralph
 - [ralph db](db.md): Administer a Postgres database
 - [ralph doc](doc.md): Manage documents
 - [ralph import](import.md): Queue files and directories for import as documents
@@ -29,6 +30,7 @@ Every `ralph` command, with its usage and flags. Each command also prints this w
 - [ralph process](process.md): Embed queued text and deliver recorded events
 - [ralph project](project.md): Show the project and manage its repositories
 - [ralph receive](receive.md): Create an initiative, or with --task a one-off, from an issue
+- [ralph remote](remote.md): Administer a server over its API
 - [ralph search](search.md): Search initiatives, milestones, tasks and documents
 - [ralph serve](serve.md): Serve the HTTP API
 - [ralph server](server.md): Administer a server's database

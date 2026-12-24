@@ -60,7 +60,7 @@ func TestCommitTaskCommitsAndRecords(t *testing.T) {
 	tv := b.taskView(t, "add login")
 	b.write(t, "login.go", "package login\n")
 	b.write(t, ".ralph/state", "x\n")
-	hash, err := commitTask(t.Context(), b.run(), tv)
+	hash, err := commitTask(t.Context(), b.run(), tv, &unreported{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestCommitTaskWithoutTrailer(t *testing.T) {
 	b.cfg.Git.CommitTrailer = false
 	tv := b.taskView(t, "add login")
 	b.write(t, "login.go", "package login\n")
-	if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+	if _, err := commitTask(t.Context(), b.run(), tv, &unreported{}); err != nil {
 		t.Fatal(err)
 	}
 	if body := gitCmd(t, b.dir, "log", "-1", "--format=%B"); strings.Contains(body, "Ralph-Task") {
@@ -107,7 +107,7 @@ func TestCommitTaskTemplate(t *testing.T) {
 	b.write(t, "login.go", "package login\n")
 	run := b.run()
 	run.plan.Milestone.Slug = "oidc-login"
-	if _, err := commitTask(t.Context(), run, tv); err != nil {
+	if _, err := commitTask(t.Context(), run, tv, &unreported{}); err != nil {
 		t.Fatal(err)
 	}
 	if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "feat(oidc-login): add login [T-1]" {
@@ -122,7 +122,7 @@ func TestCommitTaskWithoutCommitPerTask(t *testing.T) {
 	tv := b.taskView(t, "add login")
 	b.write(t, "login.go", "package login\n")
 	before := b.rev(t, "HEAD")
-	hash, err := commitTask(t.Context(), b.run(), tv)
+	hash, err := commitTask(t.Context(), b.run(), tv, &unreported{})
 	if err != nil || hash != "" {
 		t.Fatalf("commitTask = %q, %v; want nothing", hash, err)
 	}
@@ -142,7 +142,7 @@ func TestCommitTaskNothingToCommit(t *testing.T) {
 	b := newBranchEnv(t)
 	tv := b.taskView(t, "add login")
 	before := b.rev(t, "HEAD")
-	hash, err := commitTask(t.Context(), b.run(), tv)
+	hash, err := commitTask(t.Context(), b.run(), tv, &unreported{})
 	if err != nil || hash != "" {
 		t.Fatalf("commitTask = %q, %v; want empty and no error", hash, err)
 	}
@@ -167,7 +167,7 @@ func TestCommitHookFailureRecordsNothing(t *testing.T) {
 	tv := b.taskView(t, "add login")
 	b.write(t, "login.go", "package login\n")
 	before := b.rev(t, "HEAD")
-	hash, err := commitTask(t.Context(), b.run(), tv)
+	hash, err := commitTask(t.Context(), b.run(), tv, &unreported{})
 	if err == nil || !strings.Contains(err.Error(), "rejected by hook") {
 		t.Fatalf("commitTask = %q, %v; want the hook's failure", hash, err)
 	}
@@ -259,7 +259,7 @@ func TestRecordsHeadAfterUnfinishedIteration(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitFile(t, b.dir, "by-agent.txt")
-	recordHead(t.Context(), b.run())
+	_ = recordHead(t.Context(), b.run(), &unreported{})
 	if _, _, head := b.milestone(t); head != b.rev(t, "HEAD") {
 		t.Errorf("head = %q, want %q", head, b.rev(t, "HEAD"))
 	}
@@ -295,7 +295,7 @@ func TestCommitUsesCardKeyAndTrailer(t *testing.T) {
 	t.Run("with a card", func(t *testing.T) {
 		t.Parallel()
 		b, tv := setup(t, "ABC-12")
-		if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+		if _, err := commitTask(t.Context(), b.run(), tv, &unreported{}); err != nil {
 			t.Fatal(err)
 		}
 		if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "[ABC-12] T-1: add login" {
@@ -311,7 +311,7 @@ func TestCommitUsesCardKeyAndTrailer(t *testing.T) {
 		t.Parallel()
 		b, tv := setup(t, "ABC-12")
 		b.cfg.Git.CommitCardTrailer = false
-		if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+		if _, err := commitTask(t.Context(), b.run(), tv, &unreported{}); err != nil {
 			t.Fatal(err)
 		}
 		if body := gitCmd(t, b.dir, "log", "-1", "--format=%B"); strings.Contains(body, "Card:") {
@@ -322,7 +322,7 @@ func TestCommitUsesCardKeyAndTrailer(t *testing.T) {
 	t.Run("without a card", func(t *testing.T) {
 		t.Parallel()
 		b, tv := setup(t, "")
-		if _, err := commitTask(t.Context(), b.run(), tv); err != nil {
+		if _, err := commitTask(t.Context(), b.run(), tv, &unreported{}); err != nil {
 			t.Fatal(err)
 		}
 		if subject := gitCmd(t, b.dir, "log", "-1", "--format=%s"); subject != "T-1: add login" {
@@ -351,7 +351,7 @@ func TestCommitSubjectOneOff(t *testing.T) {
 	if err != nil || len(task) != 1 {
 		t.Fatalf("ListTasks = %v, %v", task, err)
 	}
-	hash, err := commitTask(t.Context(), run, task[0])
+	hash, err := commitTask(t.Context(), run, task[0], &unreported{})
 	if err != nil || hash == "" {
 		t.Fatalf("commitTask = %q, %v", hash, err)
 	}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -30,11 +31,31 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	}
 	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		writeError(w, r, http.StatusRequestEntityTooLarge, codeTooLarge,
-			fmt.Sprintf("request body is larger than %d bytes", tooLarge.Limit))
+			fmt.Sprintf("request body is larger than %d bytes (server.max_body_bytes)", tooLarge.Limit))
 		return false
 	}
 	writeError(w, r, http.StatusBadRequest, codeInvalid, err.Error())
 	return false
+}
+
+// peekBody reports whether the request has a body, leaving it to be read.
+func peekBody(r *http.Request) (bool, error) {
+	if r.Body == nil {
+		return false, nil
+	}
+	br := bufio.NewReader(r.Body)
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{br, r.Body}
+	switch _, err := br.Peek(1); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, io.EOF):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read request body: %w", err)
+	}
 }
 
 func readJSON(r *http.Request, dst any) error {

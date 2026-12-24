@@ -10,15 +10,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/executor"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/harness"
-	"github.com/bengearig/ralph/internal/looplock"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/remote"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
 )
 
 // Stop reasons reported in an Outcome.
@@ -34,7 +36,8 @@ const reasonRunes = 300
 
 // Runner executes loop plans, one fresh session per task.
 type Runner struct {
-	Service    *service.Service
+	Service    application.Application
+	Claims     application.Claims
 	Config     *config.Config
 	ProjectDir string
 	Executor   executor.Executor
@@ -91,19 +94,18 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 
 	milestoneID := plan.MilestoneID
 
-	lockPath := config.LoopLockPath(r.ProjectDir, r.Config)
-	var checkout string
-	if r.Config.Storage.Path != "" {
-		checkout = r.ProjectDir
-	}
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return out, fmt.Errorf("creating the loop lock's directory: %w", err)
-	}
-	lock, err := looplock.Acquire(lockPath, lockHolder(plan), looplock.InCheckout(checkout))
+	release, err := r.Claims.ClaimWork(ctx, service.Work{MilestoneID: milestoneID, DisplayID: plan.Milestone.ID, OneOff: plan.OneOff})
 	if err != nil {
+		if errors.Is(err, errs.ErrNeedsHuman) {
+			out.StopReason = StopNeedsHuman
+		}
 		return out, err
 	}
-	defer func() { _ = lock.Release() }()
+	defer func() {
+		if err := release(context.WithoutCancel(ctx)); err != nil {
+			f.printf("! releasing the claim: %v\n", err)
+		}
+	}()
 
 	ws, err := r.Executor.Open(ctx)
 	if err != nil {
@@ -119,16 +121,34 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 	}()
 
 	repo := ws.Repo()
+	// Before anything moves the branches the results are about.
+	box := newOutbox(r.Config, r.ProjectDir)
+	if err := r.replay(ctx, box, repo, plan, f); err != nil {
+		return out, stopped(ctx, &out, f, err)
+	}
+	if box != nil && len(plan.Tasks) == 0 {
+		m, err := r.Service.GetMilestone(ctx, milestoneID)
+		if err != nil {
+			return out, err
+		}
+		// Planned only to report, so there is no branch to work.
+		if m.Branch == "" || m.MergedAt != "" {
+			return out, ErrNothingToLoop
+		}
+	}
 	if start, ok := readStart(ctx, repo); ok {
 		defer restoreStart(ctx, repo, start, plan.Branch, f)
 	}
 
-	br := branchRun{plan: plan, repo: repo, svc: r.Service, cfg: r.Config, feed: f}
+	br := branchRun{plan: plan, repo: repo, svc: r.Service, cfg: r.Config, feed: f, box: box}
 	if err := prepareBranch(ctx, br); err != nil {
 		if errors.Is(err, errs.ErrNeedsHuman) {
 			out.StopReason = StopNeedsHuman
 		}
 		return out, err
+	}
+	if err := br.pushPending(ctx); err != nil {
+		return out, stopped(ctx, &out, f, err)
 	}
 
 	now := r.Now
@@ -198,22 +218,32 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 		stats := fmt.Sprintf("%d turns · %s", res.Turns, FormatCost(res.CostUSD))
 		r.collectSuggestions(ctx, taskID, task, &out, f)
 
+		kept := box.entry(plan, task.ID)
+
 		switch {
 		case errors.Is(err, harness.ErrToolsUnavailable):
-			recordHead(ctx, br)
+			_ = recordHead(ctx, br, kept)
+			// An unreachable server keeps the session's tools from starting.
+			if _, perr := r.Service.GetProject(ctx); perr != nil {
+				err = fmt.Errorf("%w; %w", err, perr)
+			}
 			f.printf("■ %s left IN_PROGRESS: %v\n", task.ID, err)
 			return out, err
 		case ctx.Err() != nil:
-			recordHead(ctx, br)
+			_ = recordHead(ctx, br, kept)
 			return out, interrupted(ctx, &out, f, task.ID+" left IN_PROGRESS, ")
 		}
 
-		after, err2 := r.finishSession(ctx, taskID, res, err)
+		after, read, err2 := r.finishSession(ctx, taskID, res, err)
 		if err2 != nil {
-			recordHead(ctx, br)
-			return out, err2
+			if !read && !errors.Is(err2, store.ErrNotFound) {
+				br.keepUnread(ctx, kept)
+			}
+			_ = recordHead(ctx, br, kept)
+			return out, br.unsent(err2, kept)
 		}
 		previous = nil
+		committed := false
 		if after.Status != string(domain.StatusDone) {
 			previous = &after
 		}
@@ -221,12 +251,13 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 		case domain.StatusDone:
 			f.printf("✓ %s DONE · %s\n", after.ID, stats)
 			out.Done = append(out.Done, after.ID)
-			hash, err := commitTask(ctx, br, after)
+			hash, err := commitTask(ctx, br, after, kept)
 			if err != nil {
-				recordHead(ctx, br)
-				return out, err
+				_ = recordHead(ctx, br, kept)
+				return out, br.unsent(err, kept)
 			}
 			if hash != "" {
+				committed = true
 				out.Commits = append(out.Commits, hash)
 			}
 		case domain.StatusTodo:
@@ -238,7 +269,14 @@ func (r Runner) Run(ctx context.Context, plan Plan) (Outcome, error) {
 		default:
 			f.printf("• %s is %s · %s\n", after.ID, after.Status, stats)
 		}
-		recordHead(ctx, br)
+		if err := recordHead(ctx, br, kept); errors.Is(err, remote.ErrUnreachable) {
+			return out, br.unsent(err, kept)
+		}
+		if committed && pushes(r.Config) {
+			if err := br.push(ctx); err != nil {
+				return out, stopped(ctx, &out, f, err)
+			}
+		}
 	}
 
 	if previous != nil {
@@ -343,14 +381,15 @@ func (r Runner) runSession(ctx context.Context, ws executor.Workspace, plan Plan
 
 // finishSession reloads the task after its session. A task still IN_PROGRESS
 // goes back to TODO, counting a failure; the service blocks it at the stall
-// threshold. runErr is the session's error, if any.
-func (r Runner) finishSession(ctx context.Context, taskID int64, res harness.Result, runErr error) (service.TaskView, error) {
-	after, err := r.Service.GetTask(ctx, taskID)
+// threshold. runErr is the session's error, if any. read reports whether the
+// task could be reloaded.
+func (r Runner) finishSession(ctx context.Context, taskID int64, res harness.Result, runErr error) (after service.TaskView, read bool, err error) {
+	after, err = r.Service.GetTask(ctx, taskID)
 	if err != nil {
-		return after, err
+		return after, false, err
 	}
 	if after.Status != string(domain.StatusInProgress) {
-		return after, nil
+		return after, true, nil
 	}
 	reason := ""
 	if runErr != nil {
@@ -358,7 +397,8 @@ func (r Runner) finishSession(ctx context.Context, taskID int64, res harness.Res
 	} else {
 		reason = sessionReason(res)
 	}
-	return r.Service.SetTaskStatus(ctx, taskID, domain.StatusTodo, domain.CleanText(reason))
+	after, err = r.Service.SetTaskStatus(ctx, taskID, domain.StatusTodo, domain.CleanText(reason))
+	return after, true, err
 }
 
 // collectRemaining records the milestone's BLOCKED and PROPOSED tasks in out
@@ -417,11 +457,4 @@ func sessionReason(res harness.Result) string {
 		why += ": " + s
 	}
 	return why
-}
-
-func lockHolder(plan Plan) string {
-	if plan.OneOff {
-		return "task " + plan.Milestone.ID
-	}
-	return "milestone " + plan.Milestone.ID
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -58,7 +59,9 @@ func (b *builder) initCommand() *cobra.Command {
 			"storage.allow_unsafe_path is true.\n\n" +
 			"With storage.driver postgres there is no database file: storage.postgres.project names the\n" +
 			"checkout's project, which is created in the database when it is missing. The database must have\n" +
-			"been prepared with " + names.Binary + " db migrate.",
+			"been prepared with " + names.Binary + " db migrate.\n\n" +
+			"In a connected clone (remote.url is set, see " + names.Binary + " connect) no database is made or opened, the\n" +
+			"files of this clone are ignored in .gitignore instead, and --force keeps config.yaml.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -82,19 +85,7 @@ func (b *builder) initCommand() *cobra.Command {
 			if asJSON {
 				return writeJSON(b.rt.Out, rows)
 			}
-			headers := []string{"PATH", "ACTION"}
-			withNote := slices.ContainsFunc(rows, func(r initRow) bool { return r.Note != "" })
-			if withNote {
-				headers = append(headers, "NOTE")
-			}
-			table := make([][]string, len(rows))
-			for i, r := range rows {
-				table[i] = []string{r.Path, r.Action}
-				if withNote {
-					table[i] = append(table[i], r.Note)
-				}
-			}
-			return writeTable(b.rt.Out, headers, table)
+			return writeInitRows(b.rt.Out, rows)
 		},
 	}
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "show what would change without writing anything")
@@ -103,6 +94,22 @@ func (b *builder) initCommand() *cobra.Command {
 	cmd.Flags().StringVar(&opts.ralphCommand, "ralph-command", names.Binary,
 		"command the harness runs to start the MCP server; use an absolute path if it is not on PATH")
 	return cmd
+}
+
+func writeInitRows(w io.Writer, rows []initRow) error {
+	headers := []string{"PATH", "ACTION"}
+	withNote := slices.ContainsFunc(rows, func(r initRow) bool { return r.Note != "" })
+	if withNote {
+		headers = append(headers, "NOTE")
+	}
+	table := make([][]string, len(rows))
+	for i, r := range rows {
+		table[i] = []string{r.Path, r.Action}
+		if withNote {
+			table[i] = append(table[i], r.Note)
+		}
+	}
+	return writeTable(w, headers, table)
 }
 
 func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o initOptions) ([]initRow, error) {
@@ -133,9 +140,12 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored := func(path string) bool {
 		return slices.Contains(existing.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	if ignored(cfgRow.Path) {
+	switch {
+	case ignored(cfgRow.Path):
 		cfgRow.Action, cfgRow.Note = label(actionUnchanged), ignoredNote
-	} else {
+	case force && connected(existing.Config):
+		cfgRow.Action, cfgRow.Note = label(actionUnchanged), "kept: it holds the connection to the server"
+	default:
 		if action, err = initConfigFile(cfgPath, force, dryRun); err != nil {
 			return nil, err
 		}
@@ -150,21 +160,26 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored = func(path string) bool {
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	storeOpts := rt.openOptions(dir, loaded.Config)
-	// After the config file, so a refused user has somewhere to set the override.
-	if err := storeopen.Check(storeOpts); err != nil {
-		return nil, err
-	}
-	if err := requireProjectSetting(loaded.Config); err != nil {
-		return nil, err
-	}
-	action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
-	if err != nil {
-		return nil, err
-	}
-	// A Postgres store has no database file to report.
-	if loaded.Config.Storage.Driver == config.StorageDriverSQLite {
-		rows = append(rows, initRow{Path: relPath(dir, config.StoragePath(dir, loaded.Config)), Action: label(action)})
+	// A connected clone has no database, only files of its own to ignore.
+	ignoreLines := cloneIgnoreLines
+	if !connected(loaded.Config) {
+		ignoreLines = []string{ignoreLine}
+		storeOpts := rt.openOptions(dir, loaded.Config)
+		// After the config file, so a refused user has somewhere to set the override.
+		if err := storeopen.Check(storeOpts); err != nil {
+			return nil, err
+		}
+		if err := requireProjectSetting(loaded.Config); err != nil {
+			return nil, err
+		}
+		action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
+		if err != nil {
+			return nil, err
+		}
+		// A Postgres store has no database file to report.
+		if loaded.Config.Storage.Driver == config.StorageDriverSQLite {
+			rows = append(rows, initRow{Path: relPath(dir, config.StoragePath(dir, loaded.Config)), Action: label(action)})
+		}
 	}
 
 	ignorePath := filepath.Join(dir, ".gitignore")
@@ -172,7 +187,7 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	if ignored(giRow.Path) {
 		giRow.Action, giRow.Note = label(actionUnchanged), ignoredNote
 	} else {
-		if action, err = initGitignore(ignorePath, dryRun); err != nil {
+		if action, err = initGitignore(ignorePath, dryRun, ignoreLines...); err != nil {
 			return nil, err
 		}
 		giRow.Action = label(action)
@@ -287,7 +302,8 @@ func initDatabase(ctx context.Context, o storeopen.Options, project string, dryR
 	return action, nil
 }
 
-func initGitignore(path string, dryRun bool) (string, error) {
+// initGitignore appends the lines the file at path does not have yet.
+func initGitignore(path string, dryRun bool, lines ...string) (string, error) {
 	have, err := os.ReadFile(path)
 	action := actionUpdated
 	switch {
@@ -296,13 +312,20 @@ func initGitignore(path string, dryRun bool) (string, error) {
 	case err != nil:
 		return "", err
 	}
+	present := map[string]bool{}
 	for _, line := range strings.Split(string(have), "\n") {
-		if strings.TrimSpace(line) == ignoreLine {
-			return actionUnchanged, nil
+		present[strings.TrimSpace(line)] = true
+	}
+	var add string
+	for _, line := range lines {
+		if !present[line] {
+			add += line + "\n"
 		}
 	}
+	if add == "" {
+		return actionUnchanged, nil
+	}
 	if !dryRun {
-		add := ignoreLine + "\n"
 		if len(have) > 0 && !bytes.HasSuffix(have, []byte("\n")) {
 			add = "\n" + add
 		}

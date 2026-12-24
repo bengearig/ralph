@@ -8,8 +8,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/executor"
 	"github.com/bengearig/ralph/internal/git"
@@ -19,7 +21,6 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/stalebase"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // newLoopHarness builds the loop's harness; tests replace it.
@@ -40,8 +41,8 @@ committing each task that reaches DONE. BLOCKED and PROPOSED tasks are skipped.
 The loop stops when nothing loopable remains or loop.max_iterations is reached.
 
 Exit codes: 0 when the milestone is done, 3 when a person is needed (BLOCKED or
-PROPOSED tasks, the iteration limit, an unmerged dependency or a stale base),
-1 on errors, 130 when interrupted. An interrupted run leaves its task
+PROPOSED tasks, the iteration limit, an unmerged dependency, a stale base or a
+failed push), 1 on errors, 130 when interrupted. An interrupted run leaves its task
 IN_PROGRESS; rerun to resume it. Progress goes to stderr and full transcripts
 to %s/runs/.
 
@@ -53,6 +54,47 @@ suggestions field. Nothing is created from them.
 The loop refuses while a milestone this one depends on is not merged, and
 while the local base branch is behind or diverged from its remote (git.stale_base
 sync fast-forwards a behind branch instead). --force skips both checks.
+
+One run works at a time in a project. In a connected clone the run also claims
+its milestone or one-off task on the server, and releases the claim when it
+ends; --initiative claims each milestone while it runs it. The loop refuses
+(exit code 3) work another clone has claimed, naming the principal, host and
+start time. A claim never lapses: a rerun in the same checkout takes its own
+back, and %[2]s loop release ends one left elsewhere. A dry run claims nothing
+and reports another clone's claim.
+
+The loop works only on milestones and one-off tasks of the work tree's
+repository: the project's primary one, or in a connected clone the one
+remote.repository names. It refuses one of another repository, naming it, and
+starts from its own repository's base branch. --initiative stops at such a
+milestone (exit code 3) unless it is recorded as merged, and a dependency in
+another repository counts as merged only when recorded so. Initiative branches
+are kept in the primary repository only, so a clone of another one refuses
+--merge (exit code 3) when there is a milestone to run or merge.
+
+Before working a milestone with a recorded branch, a connected clone fetches it
+from git.remote, creating the local branch or fast-forwarding it, never resetting
+it. It refuses (exit code 3) when the fetch fails, when the two have diverged,
+when the recorded head is found neither here nor on the remote (see
+remote.push_after_task), or when the branch is checked out with uncommitted
+changes; --force does not skip this.
+
+With remote.push_after_task true, the default, a connected clone pushes the
+milestone's or one-off's branch to git.remote after each task commit, never
+forced, and sets it as the upstream. A run first pushes what an earlier one left
+unpushed, even with nothing left to loop. A failed push keeps the commit and its
+record and stops the run (exit code 3) with git's reason. A local project's loop
+never pushes.
+
+A connected clone keeps what it has yet to report to the server in
+%[1]s/unreported.json. When the server cannot be reached the run stops (exit
+code 1), keeping the commit and counting no failure against the task. The next
+loop run in the checkout, of any milestone, reports it before new work, first
+committing the changes of a task that finished unseen. It refuses (exit code 3),
+keeping the file, when the server contradicts the result (the task reopened or
+cancelled, another commit or head recorded, the milestone deleted or claimed by
+another clone), when those changes are no longer as the task left them on the
+branch, or when the file is corrupt.
 
 In an initiative that has a branch, milestone branches start from it. Before
 starting a milestone with no work of its own, the loop fast-forwards that
@@ -75,8 +117,9 @@ initiative is complete or a milestone needs a person. It creates that branch
 run or merge, without checking it out, or adopts an unrecorded branch of that
 name that has no commits of its own. Creating it is refused (exit code 3) when
 a milestone belongs to a repository other than the primary one, or records a
-pull request that is not merged into the base branch. Nothing is pushed, the
-base branch is not merged into, and the starting branch stays checked out.
+pull request that is not merged into the base branch. The initiative branch is
+not pushed, the base branch is not merged into, and the starting branch stays
+checked out.
 loop.max_iterations applies to each milestone. --force never skips a merge
 refusal. With --json one document describes every step and the result;
 progress goes to stderr. --dry-run creates and records nothing. It exits 0 when
@@ -134,6 +177,7 @@ milestone is refused with the milestone to run instead.`, names.ProjectDir, name
 	f.BoolVar(&merge, "merge", false, "with --initiative, run and merge milestones into the initiative branch until it is complete")
 	cmd.MarkFlagsOneRequired("milestone", "initiative", "task")
 	cmd.MarkFlagsMutuallyExclusive("milestone", "initiative", "task")
+	cmd.AddCommand(b.loopReleaseCommand())
 	return cmd
 }
 
@@ -162,19 +206,24 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 		return loop.Outcome{}, err
 	}
 	plan, err := loop.Planner{
-		Service:      a.svc,
+		Service:      a.application,
 		Harness:      h,
 		Config:       a.cfg,
 		ProjectDir:   a.projectDir,
 		Force:        opts.force,
 		WarnOnly:     opts.dryRun,
-		Dependencies: loop.PlanDependencies(a.svc, a.cfg, a.projectDir),
+		Dependencies: loop.PlanDependencies(a.application, a.cfg, a.projectDir),
 	}.Plan(ctx, id)
 	if err != nil {
 		return loop.Outcome{}, err
 	}
 	plan.Warnings = append(baseWarnings, plan.Warnings...)
 	if opts.dryRun {
+		claimed, err := a.claimWarnings(ctx, id)
+		if err != nil {
+			return loop.Outcome{}, err
+		}
+		plan.Warnings = append(plan.Warnings, claimed...)
 		if a.json {
 			return loop.Outcome{}, writeJSON(a.rt.Out, plan)
 		}
@@ -187,7 +236,8 @@ func (a *app) loopMilestone(ctx context.Context, id int64, opts loopOptions) (lo
 		a.warn("harness.claude_code.permission_mode is " + bypassPermissionsMode + ": the agent can run anything unprompted; use only in a sandbox")
 	}
 	out, runErr := loop.Runner{
-		Service:    a.svc,
+		Service:    a.application,
+		Claims:     a.claims,
 		Config:     a.cfg,
 		ProjectDir: a.projectDir,
 		Executor:   executor.NewLocal(a.projectDir, h),
@@ -247,7 +297,7 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 		return err
 	}
 	opts.baseChecked = true
-	entries, err := loop.Overview(ctx, a.svc, a.cfg, a.projectDir, id, opts.force)
+	entries, err := loop.Overview(ctx, a.application, a.cfg, a.projectDir, id, opts.force)
 	if err != nil {
 		return err
 	}
@@ -284,10 +334,10 @@ func (a *app) loopInitiative(ctx context.Context, id int64, opts loopOptions) er
 	return err
 }
 
-// guardInitiativeBase applies the stale base guard to the repository of the
-// initiative's first milestone that is not cancelled.
+// guardInitiativeBase applies the stale base guard to the base branch of the
+// initiative's first milestone that is not cancelled and is in this repository.
 func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOptions) ([]string, error) {
-	ms, err := a.svc.ListMilestones(ctx, id, service.ListOptions{})
+	ms, err := a.application.ListMilestones(ctx, id, service.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -299,13 +349,17 @@ func (a *app) guardInitiativeBase(ctx context.Context, id int64, opts loopOption
 		if err != nil {
 			return nil, err
 		}
-		return a.guardBase(ctx, mID, opts)
+		warnings, err := a.guardBase(ctx, mID, opts)
+		if _, other := errors.AsType[*drift.OtherRepositoryError](err); other {
+			continue
+		}
+		return warnings, err
 	}
 	return nil, nil
 }
 
 func (a *app) printComplete(ctx context.Context, id int64, printf func(string, ...any) error) error {
-	i, err := a.svc.GetInitiative(ctx, id)
+	i, err := a.application.GetInitiative(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -322,7 +376,7 @@ func (a *app) printChain(ctx context.Context, id int64, opts loopOptions, entrie
 	var branch string
 	if opts.merge {
 		var err error
-		if branch, err = loop.ResolveInitiativeBranch(ctx, a.svc, a.cfg, id); err != nil {
+		if branch, err = loop.ResolveInitiativeBranch(ctx, a.application, a.cfg, id); err != nil {
 			return err
 		}
 		more, err := a.previewChainStep(ctx, id, step)
@@ -330,6 +384,17 @@ func (a *app) printChain(ctx context.Context, id int64, opts loopOptions, entrie
 			return err
 		}
 		warnings = append(warnings, more...)
+	}
+	if step.Entry != nil {
+		mID, err := parseID(domain.KindMilestone, step.Entry.Milestone)
+		if err != nil {
+			return err
+		}
+		claimed, err := a.claimWarnings(ctx, mID)
+		if err != nil {
+			return err
+		}
+		warnings = append(warnings, claimed...)
 	}
 	for _, w := range warnings {
 		a.warn(w)
@@ -371,7 +436,7 @@ func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainSte
 	if step.Action != loop.ActionRun && step.Action != loop.ActionMerge {
 		return nil, nil
 	}
-	_, err := loop.CheckInitiativeBranch(ctx, a.svc, a.cfg, a.projectDir, id)
+	_, err := loop.CheckInitiativeBranch(ctx, a.application, a.cfg, a.projectDir, id)
 	if errors.Is(err, errs.ErrNeedsHuman) {
 		return []string{"would refuse: " + strings.TrimPrefix(err.Error(), errs.ErrNeedsHuman.Error()+": ")}, nil
 	}
@@ -383,7 +448,7 @@ func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainSte
 		return nil, err
 	}
 	plan, err := loop.Planner{
-		Service:    a.svc,
+		Service:    a.application,
 		Config:     a.cfg,
 		ProjectDir: a.projectDir,
 		Force:      true,
@@ -393,6 +458,18 @@ func (a *app) previewChainStep(ctx context.Context, id int64, step loop.ChainSte
 		return nil, err
 	}
 	return []string{plan.CatchUp}, nil
+}
+
+// claimWarnings reports another clone's claim on the milestone, for a dry run.
+func (a *app) claimWarnings(ctx context.Context, milestoneID int64) ([]string, error) {
+	claims, err := application.ForeignClaims(ctx, a.application, a.cfg, a.projectDir)
+	if err != nil {
+		return nil, err
+	}
+	if c, ok := claims[milestoneID]; ok {
+		return []string{"would refuse: " + application.ClaimReason(c)}, nil
+	}
+	return nil, nil
 }
 
 // guardBase fetches the milestone's base branch and refuses, or in a dry run
@@ -405,12 +482,11 @@ func (a *app) guardBase(ctx context.Context, id int64, opts loopOptions) ([]stri
 		}
 		return nil, err
 	}
-	st := a.svc.Store()
-	m, err := st.GetMilestone(ctx, id)
+	current, err := drift.CurrentRepository(a.cfg)
 	if err != nil {
 		return nil, err
 	}
-	rec, err := store.MilestoneRepository(ctx, st, m)
+	rec, err := drift.CheckRepository(ctx, a.application, id, current)
 	if err != nil {
 		return nil, err
 	}

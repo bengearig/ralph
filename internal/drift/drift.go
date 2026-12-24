@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
@@ -53,7 +54,7 @@ const (
 
 // Input is what Check needs beyond the store.
 type Input struct {
-	Service *service.Service
+	Service application.Application
 	Repo    git.Repo
 	// MilestoneID is the milestone to check.
 	MilestoneID int64
@@ -78,6 +79,11 @@ type Input struct {
 	// Subjects renders the commit subject the loop gives a task; a commit
 	// matching it is the task's. Nil disables the subject matcher.
 	Subjects func(service.TaskView) []string
+	// Connected marks a clone of a hosted project, whose branches other clones
+	// also work on.
+	Connected bool
+
+	previewBranch, previewRef string
 }
 
 // OnRepositoryBase returns a copy of in that judges against the repository
@@ -239,14 +245,14 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 	if strings.TrimSpace(in.Remote) == "" {
 		return Report{}, fmt.Errorf("%w: drift needs a git remote", domain.ErrInvalid)
 	}
-	m, err := in.Service.GetMilestone(ctx, in.MilestoneID)
+	m, err := in.Service.WorkMilestone(ctx, in.MilestoneID)
 	if err != nil {
 		return Report{}, err
 	}
 	if branch != "" {
 		m.Branch = branch
 	}
-	tasks, err := in.Service.ListTasks(ctx, service.TaskFilter{MilestoneID: in.MilestoneID, IncludeArchived: true, Statuses: []domain.Status{domain.StatusDone}, WithOriginIDs: true})
+	tasks, err := in.Service.WorkTasks(ctx, service.TaskFilter{MilestoneID: in.MilestoneID, IncludeArchived: true, Statuses: []domain.Status{domain.StatusDone}, WithOriginIDs: true})
 	if err != nil {
 		return Report{}, err
 	}
@@ -289,7 +295,8 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 	recordedMerge := in.EmptyDoneMerged && m.Status == domain.MilestoneDone && m.MergedAt != "" &&
 		r.Recorded.HeadCommit != "" && r.Recorded.HeadCommit == r.Recorded.BaseCommit
 
-	exists, err := in.Repo.BranchExists(ctx, r.Branch)
+	tipRef := in.BranchRef(r.Branch)
+	exists, err := in.Repo.RefExists(ctx, tipRef)
 	if err != nil {
 		return Report{}, err
 	}
@@ -325,7 +332,7 @@ func checkBase(ctx context.Context, in Input, branch string) (Report, error) {
 		r.listMissing(tasks)
 		return r, nil
 	}
-	if r.Tip, err = in.Repo.RevParse(ctx, "refs/heads/"+r.Branch); err != nil {
+	if r.Tip, err = in.Repo.RevParse(ctx, tipRef); err != nil {
 		return Report{}, err
 	}
 	r.Unstarted = r.Recorded.HeadCommit != "" && r.Recorded.HeadCommit == r.Recorded.BaseCommit && len(tasks) == 0

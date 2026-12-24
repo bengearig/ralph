@@ -70,6 +70,10 @@ flowchart TD
     finish["Return to the starting branch, release the lock, and report, listing the run's suggestions"]
 ```
 
+In a connected clone with `remote.push_after_task` true, a run pushes the milestone branch before its first task if an earlier run left commits unpushed, and again after each task commit is recorded. A failed push stops the run for a person, keeping the commit. A run with no `TODO` task but an unpushed commit goes on to push it.
+
+A connected clone's run also claims the milestone on the server after taking the lock, and releases the claim when it ends. It reports what an earlier run could not before it prepares the branch. See [connected clones](../architecture.md#connected-clones).
+
 A run that ends early, such as an interrupted one or one whose session cannot reach ralph's tools, lists its suggestions too.
 
 ## Work a session finds
@@ -94,7 +98,7 @@ flowchart TD
 
 ## What a session may create
 
-The loop sets `RALPH_LOOP_SESSION` on each session's harness process, naming the store, the looped milestone and whether it is a one-off. The `ralph mcp` server and CLI commands that the session starts inherit it, and the service limits what they create in that store only. Other stores, such as one in a temporary repository, and processes outside a session are not limited.
+The loop sets `RALPH_LOOP_SESSION` on each session's harness process, naming the store, the looped milestone and whether it is a one-off. The `ralph mcp` server and CLI commands that the session starts inherit it, and the service, or in a connected clone the API client, limits what they create in that store only. Other stores, such as one in a temporary repository, and processes outside a session are not limited.
 
 ```mermaid
 flowchart TD
@@ -112,7 +116,7 @@ Converting a one-off into an initiative is refused too. Task updates and status 
 
 ## An initiative
 
-`ralph loop --initiative` runs one milestone per invocation. With `--merge` it carries on until the initiative is complete or something stops it. Nothing is pushed.
+`ralph loop --initiative` runs one milestone per invocation. With `--merge` it carries on until the initiative is complete or something stops it. The initiative branch is not pushed.
 
 ```mermaid
 flowchart TD

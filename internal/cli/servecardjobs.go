@@ -141,21 +141,19 @@ func (a *app) performCardJobSafely(ctx context.Context, job taskmanager.Job, sto
 // the report, when one was made, and the number of items in it that failed.
 func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-chan struct{}) (json.RawMessage, int, error) {
 	if job.Kind == taskmanager.JobSync || job.Params.Apply {
-		if err := a.svc.CheckProjectWritable(ctx); err != nil {
+		if err := a.application.CheckProjectWritable(ctx); err != nil {
 			return nil, 0, err
 		}
 	}
-	engine, err := a.newCardEngine()
-	if err != nil {
-		return nil, 0, err
-	}
+	var err error
 	var report any
 	var failed int
 	var made bool
 	switch job.Kind {
 	case taskmanager.JobSync:
-		r, rerr := (&cards.Syncer{Engine: engine, Lister: a.svc}).Sync(ctx, cards.SyncOptions{
-			InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived, Stop: stop,
+		r, rerr := a.cards.SyncCards(ctx, cards.SyncOptions{
+			InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived,
+			IncludeInSync: job.Params.IncludeInSync, Stop: stop,
 		})
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
 	case taskmanager.JobReconcile:
@@ -165,8 +163,7 @@ func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-ch
 				return nil, 0, fmt.Errorf("%w: created_after %q: %w", domain.ErrInvalid, job.Params.CreatedAfter, err)
 			}
 		}
-		reconciler := &cards.Reconciler{Engine: engine, Finder: a.svc, Elsewhere: a.svc.InAnotherProject}
-		r, rerr := reconciler.Reconcile(ctx, opts)
+		r, rerr := a.cards.ReconcileCards(ctx, opts)
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
 	default:
 		return nil, 0, fmt.Errorf("%w: unknown card job kind %q", domain.ErrInvalid, job.Kind)

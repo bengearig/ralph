@@ -185,6 +185,8 @@ func Populate(t *testing.T, st store.Store) {
 	must("EnqueueIndex", st.EnqueueIndex(ctx, first.ID, store.Owner{Kind: domain.KindTask, ID: task.ID}, databaseTime(19)))
 	must("ReplaceChunks", st.ReplaceChunks(ctx, store.Owner{Kind: domain.KindTask, ID: task.ID},
 		[]store.Chunk{{Text: "text", ContentHash: "h"}}))
+	_, err = st.ClaimMilestone(ctx, claimValue(task.MilestoneID, "clone"))
+	must("ClaimMilestone", err)
 }
 
 func databaseEvent(projectID, taskID int64) event.Event {

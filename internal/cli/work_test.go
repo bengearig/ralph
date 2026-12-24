@@ -67,10 +67,10 @@ func TestWorkHelperUsesImplicitServiceForOneOff(t *testing.T) {
 		t.Fatal("one-off returned the same app")
 	}
 	mid := domain.FormatID(domain.KindMilestone, w.MilestoneID)
-	if _, err := a.svc.GetMilestone(ctx, w.MilestoneID); !errors.Is(err, store.ErrNotFound) {
+	if _, err := a.local.svc.GetMilestone(ctx, w.MilestoneID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("plain service err = %v, want ErrNotFound for %s", err, mid)
 	}
-	if _, err := one.svc.GetMilestone(ctx, w.MilestoneID); err != nil {
+	if _, err := one.application.GetMilestone(ctx, w.MilestoneID); err != nil {
 		t.Errorf("implicit service: %v", err)
 	}
 

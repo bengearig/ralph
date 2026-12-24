@@ -129,7 +129,7 @@ func (a *app) runImport(ctx context.Context, dirs, files []string, asNew, noProg
 		opts.Progress = importProgress(rep, "importing files")
 		outcomes, err := func() ([]service.AsNewOutcome, error) {
 			defer rep.Finish()
-			return a.svc.ImportAsNew(ctx, toImport, opts)
+			return a.application.ImportAsNew(ctx, toImport, opts)
 		}()
 		if err != nil {
 			return err
@@ -163,7 +163,7 @@ func (a *app) runImport(ctx context.Context, dirs, files []string, asNew, noProg
 	rep := a.newReporter(noProgress)
 	outcomes, err := func() ([]service.ImportOutcome, error) {
 		defer rep.Finish()
-		return a.svc.QueueImports(ctx, toImport, importProgress(rep, "queueing files"))
+		return a.application.QueueImports(ctx, toImport, importProgress(rep, "queueing files"))
 	}()
 	if err != nil {
 		return err
@@ -174,7 +174,7 @@ func (a *app) runImport(ctx context.Context, dirs, files []string, asNew, noProg
 	if a.json {
 		return writeJSON(a.rt.Out, importQueueResult{Queued: outcomes, Skipped: skipped, Warnings: warnings})
 	}
-	pending, err := a.svc.ListImports(ctx, []domain.ImportStatus{domain.ImportPending})
+	pending, err := a.application.ListImports(ctx, []domain.ImportStatus{domain.ImportPending})
 	if err != nil {
 		return err
 	}

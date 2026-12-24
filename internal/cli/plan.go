@@ -38,7 +38,9 @@ func (b *builder) planExportCommand() *cobra.Command {
 		Short: "Write the plan into the plan files",
 		Long: "Write the plan into the plan directory, one file per resource, and record what was written as the\n" +
 			"base for later imports. A file that holds a change the database has not imported is not replaced:\n" +
-			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.",
+			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.\n\n" +
+			"A connected clone writes the server's plan and records no base, as it does not import: files that\n" +
+			"differ are replaced or removed, with or without --force.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
@@ -54,7 +56,7 @@ func (b *builder) planExportCommand() *cobra.Command {
 
 func (a *app) planExport(ctx context.Context, opts plansync.ExportOptions) error {
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Export(ctx, a.st, a.project.Project.ID, dir, opts)
+	report, err := plansync.ExportFrom(ctx, a.planFiles.PlanFiles, a.planBase, dir, opts)
 	if err != nil {
 		return err
 	}
@@ -77,8 +79,9 @@ func (b *builder) planImportCommand() *cobra.Command {
 	var opts plansync.ImportOptions
 	var sides []string
 	cmd := &cobra.Command{
-		Use:   "import [--take theirs|ours ID]...",
-		Short: "Merge the plan files into the database",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "import [--take theirs|ours ID]...",
+		Short:       "Merge the plan files into the database",
 		Long: "Merge the plan files into the database, one field at a time, against what was last synced. It never\n" +
 			"writes the files. What changed on both sides is left as a conflict while everything else is applied,\n" +
 			"and the command exits 3. Settle a conflict with --take and the side and ID, as in\n" +
@@ -119,15 +122,19 @@ func pairTakes(opts *plansync.ImportOptions, sides, ids []string) error {
 }
 
 func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error {
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Import(ctx, a.st, a.svc, a.project.Project.ID, dir, opts)
+	report, err := plansync.Import(ctx, local.st, local.svc, local.project.Project.ID, dir, opts)
 	if err != nil {
 		return err
 	}
 	if a.json {
 		err = writeJSON(a.rt.Out, report)
 	} else {
-		err = a.writePlanImport(ctx, report)
+		err = a.writePlanImport(ctx, local, report)
 	}
 	if err != nil {
 		return err
@@ -138,13 +145,13 @@ func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error
 	return nil
 }
 
-func (a *app) writePlanImport(ctx context.Context, r plansync.ImportReport) error {
+func (a *app) writePlanImport(ctx context.Context, local *localBackend, r plansync.ImportReport) error {
 	if err := plansync.RenderImport(a.rt.Out, r, a.displayPlanDir(r.Dir)); err != nil {
 		return err
 	}
 	next := plansync.NextSteps(r)
 	if next == "" && !r.DryRun {
-		status, err := plansync.Status(ctx, a.st, a.project.Project.ID, r.Dir)
+		status, err := plansync.Status(ctx, local.st, local.project.Project.ID, r.Dir)
 		if err != nil {
 			return err
 		}
@@ -159,8 +166,9 @@ func (a *app) writePlanImport(ctx context.Context, r plansync.ImportReport) erro
 func (b *builder) planStatusCommand() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
-		Use:   "status",
-		Short: "Report how the plan files and the database differ",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "status",
+		Short:       "Report how the plan files and the database differ",
 		Long: "Report what is to be exported to the plan files, what is to be imported from them, and what changed\n" +
 			"on both sides since the last sync. It writes nothing. With --check it exits 3 unless everything is\n" +
 			"in sync and the plan directory holds a plan.",
@@ -176,7 +184,11 @@ func (b *builder) planStatusCommand() *cobra.Command {
 }
 
 func (a *app) planStatus(ctx context.Context, check bool) error {
-	report, err := plansync.Status(ctx, a.st, a.project.Project.ID, config.PlanDir(a.projectDir, a.cfg))
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
+	report, err := plansync.Status(ctx, local.st, local.project.Project.ID, config.PlanDir(a.projectDir, a.cfg))
 	if err != nil {
 		return err
 	}
@@ -236,8 +248,9 @@ func (a *app) writePlanStatus(r plansync.StatusReport) error {
 func (b *builder) planRebuildCommand() *cobra.Command {
 	var opts plansync.RebuildOptions
 	cmd := &cobra.Command{
-		Use:   "rebuild",
-		Short: "Load the plan files into an empty database",
+		Annotations: map[string]string{annotationNotConnected: "true"},
+		Use:         "rebuild",
+		Short:       "Load the plan files into an empty database",
 		Long: "Load the plan files into this project, which must hold no plan, keeping the display IDs the ID files\n" +
 			"record. Bind any non-primary repository the plan uses first. A slug that two files share gets a suffix,\n" +
 			"with a warning, and files whose dependencies form a cycle are refused. The load is compared with the\n" +
@@ -255,8 +268,12 @@ func (b *builder) planRebuildCommand() *cobra.Command {
 }
 
 func (a *app) planRebuild(ctx context.Context, opts plansync.RebuildOptions) error {
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Rebuild(ctx, a.st, a.project.Project.ID, a.project.Repository.ID, dir, opts)
+	report, err := plansync.Rebuild(ctx, local.st, local.project.Project.ID, local.project.Repository.ID, dir, opts)
 	if err != nil {
 		return err
 	}

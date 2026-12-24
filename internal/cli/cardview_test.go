@@ -34,7 +34,7 @@ func saveRecord(t *testing.T, a *app, kind domain.Kind, key, lastError string) {
 	if key != "" {
 		rec.URL = "https://example.atlassian.net/browse/" + key
 	}
-	if err := a.st.SaveCard(t.Context(), rec); err != nil {
+	if err := a.local.st.SaveCard(t.Context(), rec); err != nil {
 		t.Fatal(err)
 	}
 }

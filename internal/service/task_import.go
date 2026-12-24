@@ -26,7 +26,7 @@ type ImportTaskInput struct {
 // without a description and acceptance criteria. An unknown milestone is
 // store.ErrNotFound and one of an archived initiative is ErrArchived.
 func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView, error) {
-	if err := s.refuseTaskInLoop(in.MilestoneID); err != nil {
+	if err := s.loopScope.RefuseTask(in.MilestoneID); err != nil {
 		return TaskView{}, err
 	}
 	in.Title = strings.TrimSpace(in.Title)
@@ -45,6 +45,9 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 	}
 	if in.Position < 0 {
 		return TaskView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
+	}
+	if in.MilestoneID == 0 {
+		return TaskView{}, errNoMilestone()
 	}
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -92,7 +95,7 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 			return err
 		}
 		view = taskView(t, []domain.TaskNote{n}, false, mi.Implicit)
-		if view.Source, err = tx.oneOffSource(ctx, t, mi.Implicit); err != nil {
+		if err := tx.fillOneOff(ctx, &view, t); err != nil {
 			return err
 		}
 		if err := tx.record(ctx, event.TaskCreated, domain.KindTask, t.ID, view, event.Change{}); err != nil {

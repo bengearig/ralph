@@ -195,6 +195,7 @@ type milestoneCreateIn struct {
 	Position     int      `json:"position,omitempty" jsonschema:"order within the initiative; defaults to last"`
 	Slug         string   `json:"slug,omitempty" jsonschema:"optional slug, used in the branch name; derived from title when omitted"`
 	DependsOn    []string `json:"depends_on,omitempty" jsonschema:"IDs of milestones this one depends on, for example M-15; may be in other initiatives; cycles are refused"`
+	Repository   string   `json:"repository,omitempty" jsonschema:"name of the bound repository the milestone belongs to; omit for the primary repository"`
 }
 
 func (t *tools) milestoneCreate(ctx context.Context, _ *mcp.CallToolRequest, in milestoneCreateIn) (*mcp.CallToolResult, service.MilestoneView, error) {
@@ -207,7 +208,7 @@ func (t *tools) milestoneCreate(ctx context.Context, _ *mcp.CallToolRequest, in 
 		return nil, service.MilestoneView{}, err
 	}
 	v, err := t.svc.CreateMilestone(ctx, service.MilestoneInput{
-		InitiativeID: iID, Title: in.Title, Description: in.Description, Position: in.Position, Slug: in.Slug, DependsOn: deps,
+		InitiativeID: iID, Title: in.Title, Description: in.Description, Position: in.Position, Slug: in.Slug, DependsOn: deps, Repository: in.Repository,
 	})
 	return nil, v, toolError(err)
 }
@@ -290,6 +291,7 @@ type milestoneUpdateIn struct {
 	Description *string   `json:"description,omitempty" jsonschema:"new description"`
 	Position    *int      `json:"position,omitempty" jsonschema:"new position, at least 1"`
 	DependsOn   *[]string `json:"depends_on,omitempty" jsonschema:"IDs of milestones this one depends on, for example M-15; omit to leave unchanged, [] to clear, otherwise replaces the whole set; may be in other initiatives; cycles are refused"`
+	Repository  *string   `json:"repository,omitempty" jsonschema:"name of the bound repository the milestone belongs to; omit to leave unchanged, empty for the primary; refused once the milestone has a recorded branch, commit or pull request"`
 }
 
 func (t *tools) milestoneUpdate(ctx context.Context, _ *mcp.CallToolRequest, in milestoneUpdateIn) (*mcp.CallToolResult, service.MilestoneView, error) {
@@ -305,7 +307,7 @@ func (t *tools) milestoneUpdate(ctx context.Context, _ *mcp.CallToolRequest, in 
 		}
 		deps = &ids
 	}
-	v, err := t.svc.UpdateMilestone(ctx, id, service.MilestonePatch{Title: in.Title, Description: in.Description, Position: in.Position, DependsOn: deps})
+	v, err := t.svc.UpdateMilestone(ctx, id, service.MilestonePatch{Title: in.Title, Description: in.Description, Position: in.Position, DependsOn: deps, Repository: in.Repository})
 	return nil, v, toolError(err)
 }
 
@@ -352,7 +354,7 @@ func (t *tools) registerPlanning(s *mcp.Server) error {
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_get", Annotations: readOnly("Get milestone"),
 		Description: "Get a milestone with its tasks in loop order. waiting_on lists the dependencies that are not yet satisfied and why; it is omitted when there are none or when git cannot be checked."}, t.milestoneGet)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_update", Annotations: write("Update milestone"),
-		Description: "Edit a milestone's title, description, position, or dependencies. Omitted fields are unchanged. depends_on replaces the whole set (milestones may be in other initiatives; cycles are refused); an empty array clears it."}, t.milestoneUpdate)
+		Description: "Edit a milestone's title, description, position, repository, or dependencies. Omitted fields are unchanged. depends_on replaces the whole set (milestones may be in other initiatives; cycles are refused); an empty array clears it."}, t.milestoneUpdate)
 	mcp.AddTool(s, &mcp.Tool{Name: "milestone_delete", Annotations: destructive("Delete milestone"),
 		Description: deletePolicy + forcePolicy + "Cascades to the milestone's tasks and their notes. " +
 			"Refused without force when the milestone has tasks, and while a loop is running on it."}, t.milestoneDelete)

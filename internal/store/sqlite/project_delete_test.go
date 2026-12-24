@@ -171,6 +171,10 @@ func fillProject(t *testing.T, s *Store, project domain.Project, principal domai
 	}
 	must(s.CreateCardJob(ctx, &taskmanager.Job{ProjectID: project.ID, Kind: taskmanager.JobSync, RequestedBy: principal.ID}))
 	must(s.SetGrant(ctx, &domain.Grant{PrincipalID: principal.ID, ProjectID: project.ID, Role: domain.RoleWrite}))
+	_, err := s.ClaimMilestone(ctx, domain.MilestoneClaim{
+		MilestoneID: first.ID, Holder: "clone", Host: "laptop", Work: "M-1", PrincipalID: principal.ID,
+	})
+	must(err)
 }
 
 func TestDeleteProjectLeavesNoRowBehind(t *testing.T) {

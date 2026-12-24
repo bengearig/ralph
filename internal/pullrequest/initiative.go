@@ -2,10 +2,12 @@ package pullrequest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -80,7 +82,7 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 		return res, fmt.Errorf("%w: %s has no initiative branch to open a pull request from; %s loop --initiative %s --merge creates one",
 			errs.ErrNeedsHuman, i.ID, names.Binary, i.ID)
 	}
-	primary, err := primaryRepository(ctx, svc)
+	primary, err := primaryRepository(ctx, svc, cfg)
 	if err != nil {
 		return res, err
 	}
@@ -109,7 +111,7 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 	}
 	res.BaseWarnings = base.Warnings
 
-	ms, err := splitMilestones(ctx, d, initiativeID, i.Branch)
+	ms, err := splitMilestones(ctx, d, initiativeID, i.Branch, opts.DryRun)
 	if err != nil {
 		return res, err
 	}
@@ -143,6 +145,11 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 	if !opts.Force {
 		reasons = append(reasons, ms.reasons...)
 		local, err := localReasons(ctx, repo, config.LoopLockPath(d.ProjectDir, cfg), i.Branch)
+		if err == nil {
+			var claimed []string
+			claimed, err = initiativeClaimReasons(ctx, d, initiativeID)
+			local = append(claimed, local...)
+		}
 		switch {
 		case err != nil && !opts.DryRun:
 			return res, err
@@ -256,23 +263,20 @@ func OpenInitiative(ctx context.Context, d Deps, initiativeID int64, opts Option
 	return res, nil
 }
 
-func primaryRepository(ctx context.Context, svc *service.Service) (service.RepositoryView, error) {
-	p, err := svc.GetProject(ctx)
-	if err != nil {
-		return service.RepositoryView{}, err
+// primaryRepository is the repository of an initiative's pull request, which
+// only its own work tree can open.
+func primaryRepository(ctx context.Context, svc application.Application, cfg *config.Config) (service.RepositoryView, error) {
+	r, err := drift.InitiativeRepository(ctx, svc, cfg)
+	if err == nil && strings.TrimSpace(r.BaseBranch) == "" {
+		err = fmt.Errorf("%w: the project has no primary repository with a base branch", domain.ErrInvalid)
 	}
-	for _, r := range p.Repositories {
-		if r.Primary && strings.TrimSpace(r.BaseBranch) != "" {
-			return r, nil
-		}
-	}
-	return service.RepositoryView{}, fmt.Errorf("%w: the project has no primary repository with a base branch", domain.ErrInvalid)
+	return r, err
 }
 
 // splitMilestones judges each milestone against the repository base and the
 // local initiative branch. Cancelled milestones and those already in the
 // repository base are in neither list.
-func splitMilestones(ctx context.Context, d Deps, initiativeID int64, branch string) (initiativeMilestones, error) {
+func splitMilestones(ctx context.Context, d Deps, initiativeID int64, branch string, dryRun bool) (initiativeMilestones, error) {
 	var out initiativeMilestones
 	ms, err := d.Service.ListMilestones(ctx, initiativeID, service.ListOptions{})
 	if err != nil {
@@ -306,6 +310,13 @@ func splitMilestones(ctx context.Context, d Deps, initiativeID int64, branch str
 			continue
 		}
 		in.BaseRef = "refs/heads/" + branch
+		if _, err := in.Fetch(ctx, drift.FetchPreview); err != nil {
+			if _, refused := errors.AsType[*drift.BranchError](err); !refused && !dryRun {
+				return out, err
+			}
+			unfinished(m, "is DONE, but its branch cannot be judged: %v", err)
+			continue
+		}
 		r, err := drift.Check(ctx, in)
 		if err != nil {
 			return out, err
@@ -367,6 +378,21 @@ func localReasons(ctx context.Context, repo git.Repo, lockPath, branch string) (
 	return out, nil
 }
 
+// initiativeClaimReasons is claimReasons of the initiative's milestones.
+func initiativeClaimReasons(ctx context.Context, d Deps, initiativeID int64) ([]string, error) {
+	ms, err := d.Service.ListMilestones(ctx, initiativeID, service.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(ms))
+	for i, m := range ms {
+		if ids[i], err = domain.ParseID(domain.KindMilestone, m.ID); err != nil {
+			return nil, err
+		}
+	}
+	return claimReasons(ctx, d, ids...)
+}
+
 // externalDependencies returns the messages for the unsatisfied dependencies
 // the milestones have on other initiatives.
 func externalDependencies(ctx context.Context, d Deps, initiative string, ms []service.MilestoneView) ([]string, error) {
@@ -402,9 +428,26 @@ type Unlinked struct {
 	PullRequest service.PullRequestView `json:"pull_request"`
 }
 
+// Unlink clears a milestone's recorded pull request and returns it. A connected
+// clone refuses a milestone of another repository.
+func Unlink(ctx context.Context, svc application.Application, cfg *config.Config, milestoneID int64) (domain.PullRequestRecord, error) {
+	current, err := drift.CurrentRepository(cfg)
+	if err != nil {
+		return domain.PullRequestRecord{}, err
+	}
+	// A local project's unlink needs no work tree, so it takes any repository.
+	if current != drift.PrimaryRepository {
+		if _, err := drift.CheckRepository(ctx, svc, milestoneID, current); err != nil {
+			return domain.PullRequestRecord{}, err
+		}
+	}
+	return svc.ClearMilestonePullRequest(ctx, milestoneID)
+}
+
 // UnlinkInitiative clears the pull request from the initiative's milestones
-// that are not recorded as merged. On error it returns those already cleared.
-func UnlinkInitiative(ctx context.Context, svc *service.Service, initiativeID int64) ([]Unlinked, error) {
+// that are not recorded as merged, in a connected clone only from those of its
+// repository. On error it returns those already cleared.
+func UnlinkInitiative(ctx context.Context, svc application.Application, cfg *config.Config, initiativeID int64) ([]Unlinked, error) {
 	out := []Unlinked{}
 	if err := svc.CheckInitiativeWritable(ctx, initiativeID); err != nil {
 		return out, err
@@ -421,7 +464,10 @@ func UnlinkInitiative(ctx context.Context, svc *service.Service, initiativeID in
 		if err != nil {
 			return out, err
 		}
-		removed, err := svc.ClearMilestonePullRequest(ctx, id)
+		removed, err := Unlink(ctx, svc, cfg, id)
+		if _, other := errors.AsType[*drift.OtherRepositoryError](err); other {
+			continue
+		}
 		if err != nil {
 			return out, err
 		}

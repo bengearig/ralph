@@ -141,10 +141,10 @@ func TestOpenApp(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = a.Close() }()
-		if want := filepath.Base(rt.WorkDir); a.project.Project.Name != want {
-			t.Errorf("project name = %q, want %q", a.project.Project.Name, want)
+		if want := filepath.Base(rt.WorkDir); a.local.project.Project.Name != want {
+			t.Errorf("project name = %q, want %q", a.local.project.Project.Name, want)
 		}
-		if _, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Brief", Brief: "Do the work"}); err != nil {
+		if _, err := a.local.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Brief", Brief: "Do the work"}); err != nil {
 			t.Errorf("CreateInitiative: %v", err)
 		}
 		a2, err := openApp(ctx, rt, globalFlags(t, rt))
@@ -152,8 +152,8 @@ func TestOpenApp(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = a2.Close() }()
-		if a2.project.Project.ID != a.project.Project.ID {
-			t.Errorf("second project ID = %d, want %d", a2.project.Project.ID, a.project.Project.ID)
+		if a2.local.project.Project.ID != a.local.project.Project.ID {
+			t.Errorf("second project ID = %d, want %d", a2.local.project.Project.ID, a.local.project.Project.ID)
 		}
 	})
 
@@ -172,8 +172,8 @@ func TestOpenApp(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = a.Close() }()
-		if a.project.Project.Name != "Custom" {
-			t.Errorf("project name = %q, want Custom", a.project.Project.Name)
+		if a.local.project.Project.Name != "Custom" {
+			t.Errorf("project name = %q, want Custom", a.local.project.Project.Name)
 		}
 	})
 }
@@ -188,7 +188,7 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	ini, err := a.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Brief", Brief: "Do the work"})
+	ini, err := a.local.svc.CreateInitiative(ctx, service.InitiativeInput{Title: "Brief", Brief: "Do the work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ms, err := a.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: iniID, Title: "Milestone"})
+	ms, err := a.local.svc.CreateMilestone(ctx, service.MilestoneInput{InitiativeID: iniID, Title: "Milestone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.svc.CreateTask(ctx, service.TaskInput{MilestoneID: msID, Title: "Task"})
+	task, err := a.local.svc.CreateTask(ctx, service.TaskInput{MilestoneID: msID, Title: "Task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,16 +217,16 @@ func TestOpenAppGuardsWhileLoopRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.svc.DeleteTask(ctx, taskID, false); !errors.Is(err, looplock.ErrLoopRunning) {
+	if _, err := a.local.svc.DeleteTask(ctx, taskID, false); !errors.Is(err, looplock.ErrLoopRunning) {
 		t.Fatalf("DeleteTask while locked = %v, want ErrLoopRunning", err)
 	}
-	if _, err := a.svc.GetTask(ctx, taskID); err != nil {
+	if _, err := a.local.svc.GetTask(ctx, taskID); err != nil {
 		t.Errorf("task gone after refused delete: %v", err)
 	}
 	if err := lock.Release(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.svc.DeleteTask(ctx, taskID, false); err != nil {
+	if _, err := a.local.svc.DeleteTask(ctx, taskID, false); err != nil {
 		t.Errorf("DeleteTask after release: %v", err)
 	}
 }

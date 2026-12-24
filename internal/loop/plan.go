@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -16,7 +17,6 @@ import (
 	"github.com/bengearig/ralph/internal/harness"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // ErrNothingToLoop means the milestone has no IN_PROGRESS or TODO tasks.
@@ -60,7 +60,7 @@ type Plan struct {
 
 // Planner builds loop plans.
 type Planner struct {
-	Service    *service.Service
+	Service    application.Application
 	Config     *config.Config
 	ProjectDir string
 	// Harness is used only to show the command.
@@ -79,6 +79,14 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		return Plan{}, err
 	}
 	work, err := p.Service.WorkOf(ctx, milestoneID)
+	if err != nil {
+		return Plan{}, err
+	}
+	current, err := drift.CurrentRepository(p.Config)
+	if err != nil {
+		return Plan{}, err
+	}
+	repo, err := drift.CheckRepository(ctx, p.Service, milestoneID, current)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -121,25 +129,12 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		return Plan{}, err
 	}
 
-	mID, err := domain.ParseID(domain.KindMilestone, m.ID)
-	if err != nil {
-		return Plan{}, err
-	}
-	st := p.Service.Store()
-	dm, err := st.GetMilestone(ctx, mID)
-	if err != nil {
-		return Plan{}, err
-	}
-	repo, err := store.MilestoneRepository(ctx, st, dm)
-	if err != nil {
-		return Plan{}, err
-	}
-	initiative, err := st.GetInitiative(ctx, dm.InitiativeID)
+	initiative, err := drift.InitiativeGit(ctx, p.Service, milestoneID, repo)
 	if err != nil {
 		return Plan{}, err
 	}
 	plan.BaseBranch = drift.EffectiveBase(initiative, repo)
-	plan.InitiativeBranch = initiative.Git.Branch
+	plan.InitiativeBranch = initiative.Branch
 
 	res, err := cfg.ResolveStep(config.StepLoop)
 	if err != nil {
@@ -148,6 +143,17 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 	plan.Harness, plan.Model = res.Harness, res.Model
 	if p.Harness != nil {
 		plan.Command = p.Harness.Command(harness.Request{Step: string(config.StepLoop), Model: res.Model, WorkDir: p.ProjectDir})
+	}
+
+	box := newOutbox(cfg, p.ProjectDir)
+	kept, keptErr := box.load()
+	if p.WarnOnly {
+		switch {
+		case keptErr != nil:
+			plan.Warnings = append(plan.Warnings, "would refuse: "+strings.TrimPrefix(keptErr.Error(), errs.ErrNeedsHuman.Error()+": "))
+		case len(kept) > 0:
+			plan.Warnings = append(plan.Warnings, "the run would first report the results in "+box.path)
+		}
 	}
 
 	all, err := p.Service.ListTasks(ctx, service.TaskFilter{MilestoneID: milestoneID})
@@ -180,7 +186,16 @@ func (p Planner) Plan(ctx context.Context, milestoneID int64) (Plan, error) {
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d loopable tasks exceed loop.max_iterations (%d)", len(plan.Tasks), plan.MaxIterations))
 	}
 	if len(plan.Tasks) == 0 {
-		if p.WarnOnly {
+		pending, err := p.unpushed(ctx, m)
+		if err != nil {
+			return Plan{}, err
+		}
+		if pending && p.WarnOnly {
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("the run would push %s to %s", m.Branch, cfg.Git.Remote))
+		}
+		// A run with nothing to loop still retries a push that failed and
+		// reports what an earlier one could not; Run explains a bad file.
+		if pending || len(kept) > 0 || keptErr != nil || p.WarnOnly {
 			return plan, nil
 		}
 		if work.OneOff && len(all) == 1 {

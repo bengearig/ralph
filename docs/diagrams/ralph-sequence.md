@@ -1,6 +1,6 @@
 # RALPH sequence
 
-The whole method on the happy path, for local use, with a pull request per milestone or one for an initiative, and for a hosted deployment. Kickbacks are not shown.
+The whole method on the happy path, for local use, with a pull request per milestone or one for an initiative, and from a clone connected to a hosted ralph. Kickbacks are not shown.
 
 ## Local
 
@@ -110,51 +110,104 @@ sequenceDiagram
     A->>S: Clear the initiative's branch record
 ```
 
-## Hosted
+## Connected clone
 
-Remote mode and MCP over HTTP are planned and not built.
+The person, the harness, the checkout and the loop are on their own machine, and the plan is on the server. The harness
+starts the same stdio `ralph mcp` as in local use, which calls the API. MCP over HTTP is planned and not built. The
+[connected clones](../architecture.md#connected-clones) section describes approval, claims, pushing and unreported
+results.
 
 ```mermaid
 sequenceDiagram
     actor P as Person
     participant H as Agent harness
-    participant L as CLI or stdio MCP in remote mode (planned)
-    participant API as API server (HTTP MCP planned)
+    participant M as Stdio ralph mcp
+    participant L as ralph CLI and loop
+    participant API as API server
     participant Au as Identity and access
     participant A as Application services
     participant S as Store: SQLite or Postgres
     participant G as Local git
+    participant Rm as Git remote
     participant R as Pull request host
+
+    Note over P,R: Connect
+    P->>L: ralph connect with the server URL and project
+    L->>P: Approve sending the key to this server?
+    P->>L: Yes
+    L->>API: Bind the repository of the git remote
+    API->>A: Find or add the repository
+    A->>S: Read or write the binding
+    L->>L: Write the remote settings and record the approval
 
     Note over P,R: Receive and Articulate
     P->>H: Brief
-    H->>API: MCP tool call with an API key (planned)
+    H->>M: MCP tool call over stdio
+    M->>API: Request with the API key and Ralph-Version
     API->>Au: Authenticate the key
     Au-->>API: The principal and its project access
     API->>A: Run the use case for the project
     A->>S: Write rows scoped to the project
-    A-->>H: Structured result (planned)
+    API-->>M: Result
+    M-->>H: Tool result
     H->>P: Questions, then answers, repeated for each task
 
     Note over P,R: Loop
     P->>L: ralph loop for a milestone
     L->>API: Read the milestone and its TODO tasks
-    L->>G: Create the milestone branch from the base
-    loop For each TODO task in order
-        L->>API: Mark the task IN_PROGRESS
-        L->>H: Start a fresh headless session with the task
-        H->>API: Read the task and documents over HTTP MCP (planned)
-        H->>G: Edit files and run the tests
-        L->>G: Commit with the task trailer
-        L->>API: Record the commit and mark the task DONE
+    L->>L: Take the clone's loop lock
+    L->>API: Claim the milestone
+    alt Another clone holds the claim
+        API-->>L: Refused, naming the holder
+        L-->>P: Stop for a person
+    else Claimed
+        opt An earlier run kept a result it could not report
+            L->>API: Report it
+        end
+        opt The milestone has a recorded branch
+            L->>Rm: Fetch the branch
+        end
+        L->>G: Create the milestone branch, or bring it up to date
+        opt An earlier run left commits unpushed, and remote.push_after_task
+            L->>Rm: Push the branch
+        end
+        loop For each TODO task in order
+            L->>API: Mark the task IN_PROGRESS
+            L->>H: Start a fresh headless session with the task
+            H->>M: Read the task and documents over stdio
+            M->>API: Read them
+            H->>G: Edit files and run the tests
+            H->>M: Record notes and mark the task DONE
+            M->>API: Save them
+            L->>L: Keep the result in .ralph/unreported.json
+            L->>G: Commit with the task trailer
+            L->>API: Record the commit and the branch head
+            break The server cannot be reached
+                L-->>P: Stop, the next run reports the result
+            end
+            L->>L: Clear the kept result
+            opt remote.push_after_task
+                L->>Rm: Push the branch, never forced
+            end
+        end
+        L->>API: Release the claim
     end
 
     Note over P,R: Pull request
     P->>L: ralph pr create for the milestone
-    L->>G: Push the branch
+    L->>API: Read the milestone and the claims
+    L->>Rm: Fetch the branch
+    L->>G: Check readiness and drift
+    L->>Rm: Push the branch
     L->>R: Open the pull request
     L->>API: Record the pull request
 
     Note over P,R: Human review
     P->>R: Review and merge
+
+    Note over P,R: After the merge
+    P->>L: ralph sync
+    L->>Rm: Fetch the repository base
+    L->>G: Fast-forward the repository base
+    L->>API: Record the milestone as merged
 ```

@@ -45,9 +45,9 @@ func (b *builder) processStatusCommand() *cobra.Command {
 those have failed, then one line for each failed item, newest first, up to
 ` + fmt.Sprint(statusFailedLimit) + `. A failed item whose next attempt is still ahead is marked waiting;
 "process --once --retry-now" retries it at once. Failed items do not fail the
-command.`,
+command. A connected clone refuses it: the server does this work.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationNotConnected: refusedServerDoes, annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				st, err := a.processStatus(ctx)
@@ -61,20 +61,24 @@ command.`,
 }
 
 func (a *app) processStatus(ctx context.Context) (processStatus, error) {
-	pid := a.project.Project.ID
-	counts, err := a.st.CountDeliveries(ctx, pid)
+	local, err := a.localOnly()
 	if err != nil {
 		return processStatus{}, err
 	}
-	deliveries, err := a.st.ListDeliveries(ctx, pid, event.DeliveryFilter{OnlyFailed: true, Limit: statusFailedLimit})
+	pid := local.project.Project.ID
+	counts, err := local.st.CountDeliveries(ctx, pid)
 	if err != nil {
 		return processStatus{}, err
 	}
-	failedIndex, err := a.st.ListIndexItems(ctx, pid, true, 0)
+	deliveries, err := local.st.ListDeliveries(ctx, pid, event.DeliveryFilter{OnlyFailed: true, Limit: statusFailedLimit})
 	if err != nil {
 		return processStatus{}, err
 	}
-	queuedIndex, err := a.st.CountIndexQueue(ctx, pid)
+	failedIndex, err := local.st.ListIndexItems(ctx, pid, true, 0)
+	if err != nil {
+		return processStatus{}, err
+	}
+	queuedIndex, err := local.st.CountIndexQueue(ctx, pid)
 	if err != nil {
 		return processStatus{}, err
 	}

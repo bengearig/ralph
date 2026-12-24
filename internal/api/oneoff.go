@@ -13,7 +13,7 @@ func (s *server) oneOffRoutes() {
 	s.handleProject(http.MethodGet, all, domain.RoleRead, pageParams("include_archived"), false,
 		s.serviced(s.listOneOffTasks))
 	s.handleProject(http.MethodPost, all, domain.RoleWrite, nil, true, s.serviced(s.createOneOffTask))
-	s.handleProject(http.MethodPost, "/tasks/{id}/convert", domain.RoleWrite, nil, false,
+	s.handleProject(http.MethodPost, "/tasks/{id}/convert", domain.RoleWrite, nil, true,
 		s.serviced(s.convertOneOffTask))
 }
 
@@ -41,6 +41,7 @@ func (s *server) createOneOffTask(w http.ResponseWriter, r *http.Request, svc *s
 		Title              string `json:"title"`
 		Description        string `json:"description"`
 		AcceptanceCriteria string `json:"acceptance_criteria"`
+		Repository         string `json:"repository"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -51,6 +52,7 @@ func (s *server) createOneOffTask(w http.ResponseWriter, r *http.Request, svc *s
 	}
 	in := service.OneOffInput{
 		Title: body.Title, Description: body.Description, AcceptanceCriteria: body.AcceptanceCriteria,
+		Repository: body.Repository,
 	}
 	tasks.create(s, w, r, svc, func(tx *service.Service) (string, error) {
 		v, err := tx.CreateOneOff(r.Context(), in)
@@ -64,7 +66,20 @@ func (s *server) convertOneOffTask(w http.ResponseWriter, r *http.Request, svc *
 		s.fail(w, r, err)
 		return
 	}
-	v, err := svc.ConvertOneOff(r.Context(), id)
+	// The body is optional, unlike that of other routes that take one.
+	var body struct {
+		Repository *string `json:"repository"`
+	}
+	hasBody, err := peekBody(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if hasBody && !decodeJSON(w, r, &body) {
+		return
+	}
+	in := service.ConvertInput{Repository: body.Repository}
+	v, err := svc.ConvertOneOff(r.Context(), id, in)
 	if err != nil {
 		s.fail(w, r, err)
 		return

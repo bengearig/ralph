@@ -11,13 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/harness"
 	"github.com/bengearig/ralph/internal/loop"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/service"
 )
 
 // chainBranch is the initiative branch of I-1, "Plan".
@@ -617,7 +617,7 @@ func TestLoopMergeProgressGuard(t *testing.T) {
 		t.Fatalf("loop: %v\n%s", err, e.errOut)
 	}
 	b := newBuilder(e.rt)
-	b.chainOverview = func(context.Context, *service.Service, *config.Config, string, int64, bool) ([]loop.ChainEntry, error) {
+	b.chainOverview = func(context.Context, application.Application, *config.Config, string, int64, bool) ([]loop.ChainEntry, error) {
 		return []loop.ChainEntry{{Milestone: "M-1", Disposition: loop.DispositionDoneUnmerged}}, nil
 	}
 	e.out.Reset()

@@ -29,6 +29,7 @@ import (
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/version"
 )
 
 func loadDescription(t *testing.T) *openapi3.T {
@@ -361,6 +362,8 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 	c.ok(ok, patch, alpha, `{"name":"Alpha"}`)
 	c.ok(created, post, alpha+"/repositories", `{"name":"main","remote_url":"https://example.com/o/r.git","base_branch":"main"}`)
 	c.ok(created, post, alpha+"/repositories", `{"name":"extra","primary":false}`)
+	c.ok(ok, post, alpha+"/repositories/bind", `{"name":"other","remote_url":"git@example.com:o/r"}`)
+	c.ok(created, post, alpha+"/repositories/bind", `{"name":"other","remote_url":"git@example.com:o/other"}`)
 	c.ok(ok, patch, alpha+"/repositories/R-2", `{"base_branch":"trunk","name":null}`)
 	c.ok(ok, post, alpha+"/repositories/R-2/primary", "")
 	c.ok(ok, get, alpha, "")
@@ -438,6 +441,29 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 	c.ok(ok, get, alpha+"/milestones/"+first.ID+"/cards", "")
 	c.ok(ok, get, taskPath+"/cards", "")
 
+	for _, of := range []string{alpha + "/initiatives/" + in.ID, alpha + "/milestones/" + first.ID, taskPath} {
+		c.ok(ok, get, of+"/card-key", "")
+		c.ok(ok, get, of+"/card-request", "")
+	}
+	c.ok(ok, get, alpha+"/store-id", "")
+	c.ok(empty, get, alpha+"/writable", "")
+	c.ok(empty, get, alpha+"/initiatives/"+in.ID+"/writable", "")
+	c.ok(empty, get, alpha+"/milestones/"+first.ID+"/writable", "")
+	gitPath := alpha + "/initiatives/" + in.ID + "/git"
+	c.ok(ok, http.MethodPut, gitPath, `{"branch":"shop","base_commit":"`+strings.Repeat("a", 40)+`"}`)
+	c.ok(ok, get, gitPath, "")
+	c.ok(empty, del, gitPath, "")
+	linkPath := alpha + "/milestones/" + first.ID + "/pull-request-link"
+	c.ok(ok, get, linkPath, "")
+	_, firstNumber := parseDisplayID(t, first.ID)
+	if err := f.store.SetMilestonePullRequest(t.Context(), firstNumber,
+		domain.PullRequestRecord{Provider: "github", Namespace: "o", Repository: "r", Number: 1},
+	); err != nil {
+		t.Fatal(err)
+	}
+	c.ok(ok, get, linkPath, "")
+	c.ok(ok, get, alpha+"/plan/files?taken=a&taken=b", "")
+
 	job := decodeAs[service.CardJobView](c, c.ok(accepted, post, alpha+"/card-jobs/sync",
 		`{"initiative_id":"`+in.ID+`","include_archived":true}`))
 	c.ok(accepted, post, alpha+"/card-jobs/reconcile", `{"created_after":"2030-01-02","apply":true}`)
@@ -469,6 +495,39 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 		`{"title":"Fix","description":"d","acceptance_criteria":"c"}`))
 	c.ok(ok, get, alpha+"/one-off-tasks", "")
 	c.ok(ok, get, alpha+"/status", "")
+	work := decodeAs[workView](c, c.ok(ok, get, alpha+"/work/"+oneOff.ID, ""))
+	hidden := alpha + "/work/milestones/" + work.MilestoneID
+	c.ok(ok, get, alpha+"/work/"+first.ID, "")
+	c.ok(ok, get, alpha+"/work/milestones?limit=1", "")
+	for _, suffix := range []string{"", "/ref", "/next-task", "/repository", "/initiative-git"} {
+		c.ok(ok, get, hidden+suffix, "")
+	}
+	c.ok(empty, get, hidden+"/writable", "")
+	c.ok(ok, get, alpha+"/work/tasks?origin_ids=true&statuses=TODO&milestone_id="+work.MilestoneID, "")
+	commit := strings.Repeat("c", 40)
+	record := `{"branch":"fix","base_commit":"` + commit + `","head_commit":""}`
+	c.ok(ok, http.MethodPut, hidden+"/git", record)
+	c.ok(ok, http.MethodPut, hidden+"/head", `{"head_commit":"`+commit+`"}`)
+	c.ok(ok, http.MethodPut, alpha+"/tasks/"+oneOff.ID+"/commit", `{"commit":"`+commit+`"}`)
+	c.ok(ok, http.MethodPut, hidden+"/pull-request",
+		`{"provider":"github","namespace":"o","repository":"r","number":2}`)
+	c.ok(ok, del, hidden+"/pull-request", "")
+	c.ok(ok, del, hidden+"/pull-request", "")
+	c.ok(ok, http.MethodPut, hidden+"/claim", `{"holder":"clone","host":"laptop"}`)
+	c.ok(ok, get, alpha+"/claims?limit=1", "")
+	c.ok(ok, del, hidden+"/claim?holder=clone", "")
+	c.ok(ok, del, hidden+"/claim?force=true", "")
+	c.ok(ok, post, hidden+"/drift-resolution",
+		`{"expected":{"branch":"fix","base_commit":"`+commit+`","head_commit":"`+commit+`"},"record":`+record+
+			`,"reopen":[],"commits":[{"task_id":"`+oneOff.ID+`","commit":"","note":"Lost."}]}`)
+	c.ok(ok, http.MethodPut, hidden+"/merged", `{"merged_at":"2026-01-02T03:04:05Z"}`)
+	_, fixNumber := parseDisplayID(t, oneOff.ID)
+	for _, to := range []domain.Status{domain.StatusInProgress, domain.StatusDone} {
+		if _, err := f.svc(f.alpha).SetTaskStatus(t.Context(), fixNumber, to, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ok(ok, post, alpha+"/tasks/"+oneOff.ID+"/reopen", `{"reason":"Lost."}`)
 	c.ok(ok, post, alpha+"/tasks/"+oneOff.ID+"/convert", "")
 
 	received := decodeAs[service.InitiativeView](c, c.ok(created, post, alpha+"/initiatives/from-issue", `{"issue":"o/r#1"}`))
@@ -485,6 +544,27 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 		issue(n, "Changed again", "Again.")
 		c.ok(ok, post, source+"/refresh", "")
 	}
+	target := decodeAs[sourceTargetView](c, c.ok(ok, get, alpha+"/sources/"+bug.ID, ""))
+	c.ok(ok, get, alpha+"/sources/initiatives?limit=1", "")
+	c.ok(ok, get, alpha+"/sources/one-off-tasks", "")
+	workSource := alpha + "/work/initiatives/" + target.InitiativeID
+	c.ok(ok, get, workSource, "")
+	c.ok(ok, post, workSource+"/source/check", "")
+	issue(2, "Changed once more", "More.")
+	c.ok(ok, post, workSource+"/source/accept", "")
+	issue(2, "Changed at last", "Last.")
+	c.ok(ok, post, workSource+"/source/refresh", "")
+
+	files := `{"files":[{"path":"docs/a.md","content":"# A"},{"path":"docs/b.md","content":""}]}`
+	c.ok(ok, post, alpha+"/imports", files)
+	c.ok(ok, post, alpha+"/imports/resolve", `{"path":"docs/a.md","status":"done","note":"n",`+
+		`"links":[{"document":"`+doc.ID+`","relation":"updated"}]}`)
+	c.ok(ok, get, alpha+"/imports?statuses=done&statuses=pending&limit=1", "")
+	c.ok(ok, get, alpha+"/imports/record?path=docs%2Fa.md", "")
+	c.ok(ok, post, alpha+"/imports/as-new",
+		`{"files":[{"path":"docs/c.md","content":"C"}],"kind":"note","initiative_id":"`+in.ID+`","again":true}`)
+	c.ok(created, post, alpha+"/imports/tasks", `{"milestone_id":"`+first.ID+`","title":"Old","description":"d",`+
+		`"acceptance_criteria":"c","status":"DONE","reason":"Finished.","source":"TODO.md","position":0}`)
 
 	c.ok(ok, del, taskPath+"?dry_run=true&force=true", "")
 	c.ok(ok, del, taskPath+"?force=true", "")
@@ -557,7 +637,12 @@ func TestEveryErrorCodeMatchesItsSchema(t *testing.T) {
 	want(codeDocumentChoiceRequired, root, http.MethodPost, initiatives+"/"+in.ID+"/archive", `{}`)
 	want(codeLastAdmin, root, http.MethodPost, "/v1/keys/"+f.rootKey.Prefix+"/revoke", "")
 	want(codeConflict, root, http.MethodPost, "/v1/projects", `{"name":"Alpha","slug":"alpha"}`)
+	claim := "/v1/projects/alpha/work/milestones/" + milestone.ID + "/claim"
+	c.ok(http.StatusOK, http.MethodPut, claim, `{"holder":"a","host":"laptop"}`)
+	want(codeClaimed, root, http.MethodPut, claim, `{"holder":"b","host":"desktop"}`)
+	c.ok(http.StatusOK, http.MethodDelete, claim+"?force=true", "")
 	want(codeVersionMismatch, root, http.MethodPatch, initiatives+"/"+in.ID, `{}`, ifMatchHeader, `"stale"`)
+	want(codeVersionMismatch, root, http.MethodPatch, initiatives+"/"+in.ID, `{}`, version.Header, "v0.0.0")
 	want(codeTooLarge, root, http.MethodPost, initiatives,
 		`{"title":"`+strings.Repeat("x", int(f.server.maxBodyBytes))+`"}`)
 	for code, err := range map[string]error{
@@ -585,7 +670,7 @@ func TestEveryErrorCodeMatchesItsSchema(t *testing.T) {
 }
 
 var (
-	accessLine = regexp.MustCompile(`^Access: (none|read|write|admin|admin\+write)\.(\n|$)`)
+	accessLine = regexp.MustCompile(`^Access: (none|read|read/write|write|admin|admin\+write)\.(\n|$)`)
 	pathParam  = regexp.MustCompile(`\{[a-z_]+\}`)
 )
 
@@ -694,7 +779,7 @@ func checkAccess(c *contract, f *planFixture, method, target string, op *openapi
 		t.Errorf("access %q with security %v", access, op.Security)
 	}
 	admin := access == "admin" || access == "admin+write"
-	project := access == "read" || access == "write" || access == "admin+write"
+	project := access == "read" || access == "read/write" || access == "write" || access == "admin+write"
 	for _, caller := range []struct {
 		name  string
 		grant domain.Role
@@ -784,8 +869,9 @@ func checkAccepted(
 	if schema == nil {
 		return
 	}
-	if !op.RequestBody.Value.Required {
-		t.Error("the request body is not marked required")
+	// Convert took no body at first, so within v1 it may still be left out.
+	if optional := op.OperationID == "convertOneOffTask"; op.RequestBody.Value.Required == optional {
+		t.Errorf("the request body is marked required: %t, want %t", op.RequestBody.Value.Required, !optional)
 	}
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		_, described := schema.Properties[name]
@@ -795,9 +881,15 @@ func checkAccepted(
 		}
 	}
 	for _, missing := range schema.Required {
-		body := map[string]string{}
+		body := map[string]any{}
 		for _, name := range schema.Required {
-			if name != missing {
+			switch property := schema.Properties[name].Value; {
+			case name == missing:
+			case property.Type.Is("integer"):
+				body[name] = 1
+			case property.AllOf != nil:
+				body[name] = map[string]any{}
+			default:
 				body[name] = "x"
 			}
 		}
@@ -810,7 +902,8 @@ func checkAccepted(
 func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 	t.Parallel()
 	types := map[string]any{
-		"Error": errorBody{}, "ErrorDetail": errorDetail{}, "Health": healthView{}, "OriginID": service.OriginIDView{},
+		"Error": errorBody{}, "ErrorDetail": errorDetail{},
+		"DocumentChoice": documentChoiceDetail{}, "DocumentSummary": service.DocumentSummary{}, "Health": healthView{}, "OriginID": service.OriginIDView{},
 		"Card": service.CardView{}, "PullRequest": service.PullRequestView{}, "Initiative": service.InitiativeView{},
 		"Milestone": service.MilestoneView{}, "Task": service.TaskView{}, "Note": service.NoteView{},
 		"Document": service.DocumentView{}, "ConvertedOneOffTask": service.ConvertedOneOff{},
@@ -832,6 +925,16 @@ func TestSchemasHaveTheFieldsOfTheirTypes(t *testing.T) {
 		"CardJobPage": page[service.CardJobView]{}, "ProjectPage": page[service.ProjectView]{},
 		"PrincipalPage": page[identity.Principal]{}, "KeyPage": page[identity.Key]{},
 		"GrantPage": page[identity.Grant]{},
+		"Work":      workView{}, "WorkRef": workRefView{}, "InitiativeGit": initiativeGitView{},
+		"PullRequestLink": pullRequestLinkView{}, "MilestonePullRequestLink": milestonePullRequestLink{},
+		"CardKey": cardKeyView{}, "CardRequest": cardRequestView{}, "CardParent": cardParentView{},
+		"StoreID": storeIDView{}, "SourceTarget": sourceTargetView{}, "SourceTargetPage": page[sourceTargetView]{},
+		"PlanFile": planFileView{}, "PlanFiles": planFilesView{},
+		"PullRequestRemoval": pullRequestRemovalView{}, "MilestoneMerge": milestoneMergeView{},
+		"Claim": service.ClaimView{}, "ClaimPage": page[service.ClaimView]{}, "ClaimRelease": claimReleaseView{},
+		"Import": service.ImportView{}, "ImportPage": page[service.ImportView]{}, "ImportLink": service.ImportLinkView{},
+		"ImportOutcome": service.ImportOutcome{}, "QueuedImports": queuedImportsView{},
+		"AsNewOutcome": service.AsNewOutcome{}, "ImportedFiles": importedView{},
 	}
 	schemas := loadDescription(t).Components.Schemas
 	for name, ref := range schemas {
@@ -898,7 +1001,15 @@ func TestDescribedValues(t *testing.T) {
 		"DriftState": {
 			service.DriftNone, service.DriftFlagged, service.DriftStillFlagged, service.DriftCleared,
 		},
-		"EventType": names(event.Types()),
+		"EventType":      names(event.Types()),
+		"ImportStatus":   names(domain.ImportStatuses()),
+		"ImportRelation": names(domain.ImportRelations()),
+		"ImportOutcomeKind": {
+			service.OutcomeNew, service.OutcomeChanged, service.OutcomeUnchanged, service.OutcomeQueued,
+		},
+		"AsNewOutcomeKind": {
+			service.AsNewCreated, service.AsNewSkipped, service.AsNewRefused, service.AsNewFailed,
+		},
 	}
 	for name, want := range values {
 		var got []string

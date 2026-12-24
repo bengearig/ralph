@@ -128,7 +128,7 @@ func TestOneOffIssueEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	es, err := a.st.ListEvents(ctx, a.project.Project.ID, event.Filter{})
+	es, err := a.local.st.ListEvents(ctx, a.local.project.Project.ID, event.Filter{})
 	if err != nil || len(es) == 0 {
 		t.Fatalf("events = %d, %v", len(es), err)
 	}

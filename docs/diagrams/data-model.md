@@ -159,6 +159,15 @@ erDiagram
         datetime claimed_until
     }
 
+    MILESTONE_CLAIM {
+        int milestone_id PK, FK
+        string holder "the claiming clone's ID"
+        string host "name of the holder's machine"
+        string work "ID of what is run: the milestone, or a one-off task"
+        int principal_id FK "principal"
+        datetime started_at
+    }
+
     %% Integrations
     %% PLAN_SYNC_BASE is local to a clone and never exported.
     PLAN_SYNC_BASE {
@@ -355,6 +364,8 @@ erDiagram
     PRINCIPAL ||--o{ PROJECT_ACCESS : "holds"
     PRINCIPAL |o--o{ EVENT : "is the actor of"
     PRINCIPAL |o--o{ CARD_JOB : "requested"
+    MILESTONE ||--o| MILESTONE_CLAIM : "is claimed by"
+    PRINCIPAL |o--o{ MILESTONE_CLAIM : "claimed"
     ORGANIZATION |o--o{ PROJECT : "future: owns"
     USER_ACCOUNT |o--o{ PRINCIPAL : "future: acts as"
     ORGANIZATION ||--o{ ORGANIZATION_MEMBER : "future: has"
@@ -366,12 +377,16 @@ erDiagram
 - Core planning: PROJECT, REPOSITORY, INITIATIVE, MILESTONE, MILESTONE_DEPENDENCY, TASK, TASK_NOTE, DOCUMENT, IMPORT_RECORD, IMPORT_LINK, STORE_META. The git records are columns of INITIATIVE, MILESTONE and TASK; the pull request record is columns of MILESTONE.
 - Search: CHUNK, with its full-text table `chunks_fts` in SQLite (a full-text index on the `words` column and no FTS table in Postgres), and INDEX_INBOX.
 - Integrations: CARD, INITIATIVE_SOURCE, EVENT, EVENT_CONSUMER, EVENT_DELIVERY, WEBHOOK_SUBSCRIPTION, WEBHOOK_DELIVERY.
-- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS, CARD_JOB. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
+- Hosted: PRINCIPAL, API_KEY, PROJECT_ACCESS, CARD_JOB, MILESTONE_CLAIM. They exist only in a server database and are not part of exported plan files. The admin right is on the principal, and principals are never deleted.
 - Future: USER_ACCOUNT, ORGANIZATION, ORGANIZATION_MEMBER, and the organization_id and user_account_id columns that point to them.
 
 Table names are the entity names in lower case and plural, such as `task_notes` and `api_keys`, except for IMPORT_RECORD (`imports`), IMPORT_LINK (`import_documents`), and STORE_META, PROJECT_ACCESS, PLAN_SYNC_BASE and INDEX_INBOX, which are named as written in lower case. The Postgres schema also has a table that records its version.
 
 Dotted relationships connect an entity to rows that name it by kind and ID, so they carry no foreign key.
+
+### Claims
+
+A MILESTONE_CLAIM says which clone is running a milestone, or the one-off task whose hidden milestone it is, and there is at most one for each milestone. It has no expiry, records no event and is not part of exported plan files. The holder is an ID that the clone keeps in its untracked `.ralph/clone_id`, not in the database. A local project makes no claims and uses the loop lock instead.
 
 ### Deleting a project
 

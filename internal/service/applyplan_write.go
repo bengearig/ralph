@@ -196,7 +196,7 @@ func (a *planApplier) makeOrdinary(stableID string) error {
 	for _, m := range a.milestonesOf(i.ID) {
 		for _, t := range a.tasksOf(m.ID) {
 			if a.tx.loopGuard != nil {
-				if err := a.tx.loopGuard(a.ctx, "convert", domain.FormatID(domain.KindTask, t.ID), []int64{m.ID}); err != nil {
+				if err := a.tx.loopGuard(a.ctx, a.tx.store, "convert", domain.FormatID(domain.KindTask, t.ID), []int64{m.ID}); err != nil {
 					return err
 				}
 			}

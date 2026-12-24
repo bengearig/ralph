@@ -13,7 +13,7 @@ var milestones = resource[service.MilestoneView]{domain.KindMilestone, (*service
 func (s *server) milestoneRoutes() {
 	const all, one = "/milestones", "/milestones/{id}"
 	s.handleProject(http.MethodGet, all, domain.RoleRead, pageParams("initiative_id", "include_archived"), false,
-		s.serviced(s.listMilestones))
+		s.serviced(s.listMilestones("milestones")))
 	s.handleProject(http.MethodPost, all, domain.RoleWrite, nil, true, s.serviced(s.createMilestone))
 	s.handleProject(http.MethodGet, one, domain.RoleRead, nil, false, s.serviced(milestones.read(s)))
 	s.handleProject(http.MethodPatch, one, domain.RoleWrite, nil, true, s.serviced(s.updateMilestone), acceptsIfMatch)
@@ -21,8 +21,14 @@ func (s *server) milestoneRoutes() {
 		s.serviced(milestones.remove(s, (*service.Service).DeleteMilestone)), acceptsIfMatch)
 }
 
-func (s *server) listMilestones(w http.ResponseWriter, r *http.Request, svc *service.Service) {
-	p, err := parsePage(r, "milestones")
+func (s *server) listMilestones(list string) serviceHandler {
+	return func(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+		s.writeMilestones(w, r, svc, list)
+	}
+}
+
+func (s *server) writeMilestones(w http.ResponseWriter, r *http.Request, svc *service.Service, list string) {
+	p, err := parsePage(r, list)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -53,6 +59,7 @@ func (s *server) createMilestone(w http.ResponseWriter, r *http.Request, svc *se
 		Description  string   `json:"description"`
 		Position     int      `json:"position"`
 		DependsOn    []bodyID `json:"depends_on"`
+		Repository   string   `json:"repository"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -65,7 +72,9 @@ func (s *server) createMilestone(w http.ResponseWriter, r *http.Request, svc *se
 		s.fail(w, r, errRequired("title"))
 		return
 	}
-	in := service.MilestoneInput{Title: body.Title, Description: body.Description, Position: body.Position}
+	in := service.MilestoneInput{
+		Title: body.Title, Description: body.Description, Position: body.Position, Repository: body.Repository,
+	}
 	if body.Slug != nil {
 		if in.Slug = *body.Slug; in.Slug == "" {
 			s.fail(w, r, fmt.Errorf("%w: slug must not be empty", domain.ErrInvalid))
@@ -93,11 +102,14 @@ func (s *server) updateMilestone(w http.ResponseWriter, r *http.Request, svc *se
 		Description *string   `json:"description"`
 		Position    *int      `json:"position"`
 		DependsOn   *[]bodyID `json:"depends_on"`
+		Repository  *string   `json:"repository"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	patch := service.MilestonePatch{Title: body.Title, Description: body.Description, Position: body.Position}
+	patch := service.MilestonePatch{
+		Title: body.Title, Description: body.Description, Position: body.Position, Repository: body.Repository,
+	}
 	if body.DependsOn != nil {
 		ids, err := parseBodyIDs(domain.KindMilestone, *body.DependsOn)
 		if err != nil {

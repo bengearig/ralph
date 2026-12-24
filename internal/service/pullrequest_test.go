@@ -54,6 +54,20 @@ func TestRecordMilestonePullRequest(t *testing.T) {
 	}
 }
 
+func TestRecordSamePullRequestAgain(t *testing.T) {
+	t.Parallel()
+	e := newGitEnv(t)
+	ctx := t.Context()
+	mustCreate(t, e.svc.RecordMilestonePullRequest(ctx, e.milestone, prRecord(7)))
+	events := len(eventsOf(t, e.st, e.svc.projectID))
+	padded := prRecord(7)
+	padded.Provider = " " + padded.Provider + " "
+	mustCreate(t, e.svc.RecordMilestonePullRequest(ctx, e.milestone, padded))
+	if got := len(eventsOf(t, e.st, e.svc.projectID)); got != events {
+		t.Errorf("repeat recorded %d events", got-events)
+	}
+}
+
 func TestRecordPullRequestValidation(t *testing.T) {
 	t.Parallel()
 	e := newGitEnv(t)

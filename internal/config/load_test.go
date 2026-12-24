@@ -235,7 +235,7 @@ func TestYAMLRendersEffectiveConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    processor: true\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    driver: sqlite\n    path: \"\"\n    postgres:\n        project: \"\"\n        url_env: RALPH_POSTGRES_URL\n        vector_dimensions:\n            - 768\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
+	want := "embeddings:\n    chunk:\n        max_chars: 2000\n        overlap_chars: 200\n    ollama:\n        base_url: http://localhost:11434\n        document_prefix: auto\n        model: nomic-embed-text\n        query_prefix: auto\n    provider: ollama\n    timeout: 30s\ngit:\n    branch_template: ralph/{{.Milestone.Slug}}\n    commit_card_trailer: false\n    commit_template: '{{.Task.ID}}: {{.Task.Title}}'\n    commit_trailer: true\n    initiative_branch_template: ralph/initiative/{{.Initiative.Slug}}\n    remote: origin\n    stale_base: refuse\nharness:\n    claude_code:\n        binary: claude\n        extra_args: []\n        max_budget_usd: 0\n        model: \"\"\n        permission_mode: auto\n    default: claude_code\nimport:\n    max_file_bytes: 1048576\ninit:\n    ignore: []\n    update: auto\nissue_tracker:\n    github:\n        token_env: RALPH_GITHUB_TOKEN\n    provider: none\n    timeout: 30s\n    write_back: true\nlog:\n    format: json\n    level: info\nloop:\n    commit_per_task: true\n    max_iterations: 50\n    prompt_template: \"\"\n    stall_threshold: 3\nplan:\n    dir: .ralph/plan\npr:\n    bitbucket_cloud:\n        auth: basic\n        email_env: RALPH_BITBUCKET_EMAIL\n        repo_slug: \"\"\n        token_env: RALPH_BITBUCKET_TOKEN\n        workspace: \"\"\n    draft: true\n    github:\n        owner: \"\"\n        repo: \"\"\n        token_env: RALPH_GITHUB_TOKEN\n    provider: \"\"\n    timeout: 30s\nprocessor:\n    auto: true\n    auto_timeout: 5s\n    interval: 5s\nproject:\n    name: \"\"\nreceive:\n    confirm_outline: false\nremote:\n    key_env: RALPH_API_KEY\n    project: \"\"\n    push_after_task: true\n    repository: \"\"\n    timeout: 30s\n    url: \"\"\nsearch:\n    limit: 10\nserver:\n    idle_timeout: 120s\n    listen: 127.0.0.1:8080\n    max_body_bytes: 4194304\n    processor: true\n    read_header_timeout: 10s\n    read_timeout: 30s\n    shutdown_timeout: 15s\n    write_timeout: 60s\nsteps:\n    loop:\n        harness: \"\"\n        model: \"\"\nstorage:\n    allow_unsafe_path: false\n    driver: sqlite\n    path: \"\"\n    postgres:\n        project: \"\"\n        url_env: RALPH_POSTGRES_URL\n        vector_dimensions:\n            - 768\ntask_manager:\n    card_kinds:\n        - initiative\n        - milestone\n    jira:\n        assign_on_start: false\n        base_url: \"\"\n        canceled_status: \"\"\n        email_env: RALPH_JIRA_EMAIL\n        issue_types:\n            initiative: Epic\n            milestone: Task\n            task: Sub-task\n        labels: []\n        original_estimate:\n            initiative: \"\"\n            milestone: \"\"\n            task: \"\"\n        project_key: \"\"\n        sprint:\n            board: 0\n            when: created\n        status_map:\n            DONE:\n                - Done\n            IN_PROGRESS:\n                - In Progress\n            TODO:\n                - To Do\n        token_env: RALPH_JIRA_TOKEN\n    provider: none\n    store_id: \"\"\n    timeout: 30s\nui:\n    progress: auto\n"
 	if string(out) != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
@@ -972,5 +972,138 @@ func TestServerSettings(t *testing.T) {
 		if _, err := load(t, "server:\n  "+key+": true\n"); err == nil || !strings.Contains(err.Error(), `unknown setting "server.`+key+`"`) {
 			t.Errorf("%s: err = %v, want it rejected as unknown", key, err)
 		}
+	}
+}
+
+func TestRemoteSettings(t *testing.T) {
+	t.Parallel()
+	load := func(t *testing.T, file string, environ ...string) (*Loaded, error) {
+		t.Helper()
+		src := Sources{Environ: environ}
+		if file != "" {
+			src.ProjectFile = writeFile(t, t.TempDir(), "config.yaml", file)
+		}
+		return Load(src)
+	}
+
+	l, err := load(t, "")
+	want := RemoteConfig{KeyEnv: "RALPH_API_KEY", PushAfterTask: true, Timeout: 30 * time.Second}
+	if err != nil || l.Config.Remote != want {
+		t.Fatalf("defaults = %+v, %v; want %+v", l, err, want)
+	}
+
+	file := "remote:\n  url: https://ralph.example/api\n  project: alpha\n  key_env: MY_KEY\n  repository: web\n  push_after_task: false\n  timeout: 5s\n"
+	l, err = load(t, file)
+	want = RemoteConfig{URL: "https://ralph.example/api", Project: "alpha", KeyEnv: "MY_KEY", Repository: "web", Timeout: 5 * time.Second}
+	if err != nil || l.Config.Remote != want {
+		t.Fatalf("file = %+v, %v; want %+v", l, err, want)
+	}
+
+	l, err = load(t, file, "RALPH_REMOTE__URL=http://localhost:8080", "RALPH_REMOTE__PROJECT=beta",
+		"RALPH_REMOTE__KEY_ENV=OTHER", "RALPH_REMOTE__REPOSITORY=api", "RALPH_REMOTE__PUSH_AFTER_TASK=true",
+		"RALPH_REMOTE__TIMEOUT=1m", "RALPH_API_KEY=secret-value")
+	want = RemoteConfig{URL: "http://localhost:8080", Project: "beta", KeyEnv: "OTHER", Repository: "api", PushAfterTask: true, Timeout: time.Minute}
+	if err != nil || l.Config.Remote != want {
+		t.Fatalf("environment = %+v, %v; want %+v", l, err, want)
+	}
+	shown, err := l.YAML()
+	if err != nil || strings.Contains(string(shown), "secret-value") {
+		t.Errorf("shown settings = %s, %v", shown, err)
+	}
+	if !strings.Contains(string(Template()), "\n#   key_env: RALPH_API_KEY\n") {
+		t.Error("the config template does not list remote.key_env")
+	}
+}
+
+func TestRemoteValidation(t *testing.T) {
+	t.Parallel()
+	const httpsRule, partsRule, absoluteRule = "must use https", "credentials, a query or a fragment", "absolute http or https URL"
+	const remote = "remote:\n  project: alpha\n  url: "
+	for name, tc := range map[string]struct {
+		file string
+		want []string
+	}{
+		"https":                {remote + "https://ralph.example:8443/base/", nil},
+		"localhost":            {remote + "http://localhost", nil},
+		"IPv4 loopback":        {remote + "http://127.1.2.3:80", nil},
+		"IPv6 loopback":        {remote + "http://[::1]:8080", nil},
+		"unconnected":          {"remote:\n  key_env: \"\"\n", nil},
+		"plain http":           {remote + "http://ralph.example", []string{"remote.url", httpsRule}},
+		"private address":      {remote + "http://192.168.1.2", []string{"remote.url", httpsRule}},
+		"unspecified address":  {remote + "http://0.0.0.0", []string{"remote.url", httpsRule}},
+		"loopback prefix":      {remote + "http://127.0.0.1.example", []string{"remote.url", httpsRule}},
+		"localhost suffix":     {remote + "http://localhost.example", []string{"remote.url", httpsRule}},
+		"relative":             {remote + "ralph.example/api", []string{"remote.url", absoluteRule}},
+		"scheme relative":      {remote + "//ralph.example", []string{"remote.url", absoluteRule}},
+		"opaque":               {remote + "\"https:ralph.example\"", []string{"remote.url", absoluteRule}},
+		"other scheme":         {remote + "ssh://ralph.example", []string{"remote.url", absoluteRule}},
+		"port without host":    {remote + "\"https://:443\"", []string{"remote.url", absoluteRule}},
+		"blank":                {remote + "\"  \"", []string{"remote.url", absoluteRule}},
+		"unparsable":           {remote + "\"https://user:hunter2@[\"", []string{"remote.url", absoluteRule}},
+		"password":             {remote + "https://user:hunter2@ralph.example", []string{"remote.url", partsRule}},
+		"user":                 {remote + "https://hunter2@ralph.example", []string{"remote.url", partsRule}},
+		"query":                {remote + "https://ralph.example?token=hunter2", []string{"remote.url", partsRule}},
+		"empty query":          {remote + "\"https://ralph.example?\"", []string{"remote.url", partsRule}},
+		"fragment":             {remote + "\"https://ralph.example#hunter2\"", []string{"remote.url", partsRule}},
+		"empty fragment":       {remote + "\"https://ralph.example#\"", []string{"remote.url", partsRule}},
+		"no project":           {"remote:\n  url: https://ralph.example\n", []string{"remote.project: must be set"}},
+		"project not a slug":   {"remote:\n  project: My App\n", []string{"remote.project", `"My App"`}},
+		"no key variable":      {remote + "https://ralph.example\n  key_env: \"\"\n", []string{"remote.key_env"}},
+		"blank key variable":   {remote + "https://ralph.example\n  key_env: \" \"\n", []string{"remote.key_env"}},
+		"assignment as a name": {remote + "https://ralph.example\n  key_env: KEY=hunter2\n", []string{"remote.key_env"}},
+		"zero timeout":         {"remote:\n  timeout: 0s\n", []string{"remote.timeout"}},
+		"negative timeout":     {"remote:\n  timeout: -1s\n", []string{"remote.timeout"}},
+		"several": {"remote:\n  url: http://ralph.example\n  key_env: \"\"\n  timeout: 0s\n",
+			[]string{"remote.url", "remote.project", "remote.key_env", "remote.timeout"}},
+		"unknown key": {"remote:\n  key: hunter2\n", []string{`unknown setting "remote.key"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := Load(Sources{ProjectFile: writeFile(t, t.TempDir(), "config.yaml", tc.file+"\n")})
+			if len(tc.want) == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("no error")
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %v, want mention of %s", err, want)
+				}
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("err = %v repeats a secret", err)
+			}
+		})
+	}
+}
+
+func TestRemoteURLNotInGlobalFile(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"set":    "remote:\n  url: https://ralph.example\n",
+		"empty":  "remote:\n  url: \"\"\n",
+		"dotted": "remote.url: https://ralph.example\n",
+	} {
+		global := writeFile(t, t.TempDir(), "config.yaml", body)
+		project := writeFile(t, t.TempDir(), "config.yaml", "remote:\n  url: https://ralph.example\n  project: alpha\n")
+		_, err := Load(Sources{GlobalFile: global, ProjectFile: project})
+		if err == nil || !strings.HasPrefix(err.Error(), "global config: ") || !strings.Contains(err.Error(), global+": remote.url cannot be set") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+
+	global := writeFile(t, t.TempDir(), "config.yaml", "remote:\n  timeout: 5s\n  key_env: MINE\n")
+	l, err := Load(Sources{GlobalFile: global})
+	if err != nil || l.Config.Remote.Timeout != 5*time.Second || l.Config.Remote.KeyEnv != "MINE" {
+		t.Errorf("other remote keys in the global file: %+v, %v", l, err)
+	}
+
+	extra := writeFile(t, t.TempDir(), "extra.yaml", "remote:\n  url: https://ralph.example\n  project: alpha\n")
+	if l, err = Load(Sources{ExtraFile: extra}); err != nil || l.Config.Remote.URL == "" {
+		t.Errorf("the extra file: %+v, %v", l, err)
 	}
 }

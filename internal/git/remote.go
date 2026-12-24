@@ -19,6 +19,16 @@ type PushResult struct {
 // as the upstream, whichever branch is checked out. It never forces: a remote
 // that has diverged fails with git's rejection as a *Error.
 func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, error) {
+	return r.push(ctx, nil, remote, branch)
+}
+
+// PushUnattended is Push for a run nobody watches: it never prompts for
+// credentials.
+func (r Repo) PushUnattended(ctx context.Context, remote, branch string) (PushResult, error) {
+	return r.push(ctx, []string{"GIT_TERMINAL_PROMPT=0"}, remote, branch)
+}
+
+func (r Repo) push(ctx context.Context, env []string, remote, branch string) (PushResult, error) {
 	if remote == "" {
 		return PushResult{}, errors.New("git: push needs a remote")
 	}
@@ -27,8 +37,17 @@ func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, erro
 	}
 	ref := "refs/heads/" + branch
 	args := []string{"push", "--porcelain", "--set-upstream", remote, ref + ":" + ref}
-	out, err := r.runRaw(ctx, args...)
+	out, err := r.runInputEnv(ctx, nil, env, args...)
 	if err != nil {
+		// --porcelain puts why a ref was refused on stdout, not stderr.
+		var ge *Error
+		if errors.As(err, &ge) {
+			for _, line := range strings.Split(out, "\n") {
+				if status, ok := strings.CutPrefix(line, "!\t"); ok {
+					ge.Msg += "\n" + redactURLs(strings.ReplaceAll(status, "\t", " "))
+				}
+			}
+		}
 		return PushResult{}, err
 	}
 	res := PushResult{Remote: remote, Branch: branch}
@@ -45,13 +64,47 @@ func (r Repo) Push(ctx context.Context, remote, branch string) (PushResult, erro
 		case ' ', '*':
 			found, res.Pushed = true, true
 		default:
-			return PushResult{}, &Error{Args: args, Msg: "unexpected push status: " + strings.TrimSpace(line), Err: errors.New("unexpected push status")}
+			return PushResult{}, &Error{Args: args, Msg: "unexpected push status: " + redactURLs(strings.TrimSpace(line)), Err: errors.New("unexpected push status")}
 		}
 	}
 	if !found {
-		return PushResult{}, &Error{Args: args, Msg: "unrecognized push output: " + strings.TrimSpace(out), Err: errors.New("unrecognized push output")}
+		return PushResult{}, &Error{Args: args, Msg: "unrecognized push output: " + redactURLs(strings.TrimSpace(out)), Err: errors.New("unrecognized push output")}
 	}
 	return res, nil
+}
+
+// PushedTo reports whether the local branch was pushed to, or set to track, the
+// same-named branch on remote.
+func (r Repo) PushedTo(ctx context.Context, remote, branch string) (bool, error) {
+	for key, want := range map[string]string{"remote": remote, "merge": "refs/heads/" + branch} {
+		got, err := r.run(ctx, "config", "--get", "branch."+branch+"."+key)
+		if err != nil {
+			if exitCode(err) == 1 {
+				return false, nil
+			}
+			return false, err
+		}
+		if got != want {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// RemoteHasBranch asks the remote whether it has the branch. Like FetchBranch
+// it never prompts for credentials.
+func (r Repo) RemoteHasBranch(ctx context.Context, remote, branch string) (bool, error) {
+	ref := "refs/heads/" + branch
+	out, err := r.runInputEnv(ctx, nil, []string{"GIT_TERMINAL_PROMPT=0"}, "ls-remote", "--heads", "--", remote, ref)
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if _, name, ok := strings.Cut(line, "\t"); ok && name == ref {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // FetchBranch updates refs/remotes/<remote>/<branch> from the remote and
@@ -69,6 +122,45 @@ func (r Repo) FetchBranch(ctx context.Context, remote, branch string) error {
 	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remote + "/" + branch
 	_, err := r.runInputEnv(ctx, nil, []string{"GIT_TERMINAL_PROMPT=0"}, "fetch", "--quiet", "--no-tags", "--", remote, refspec)
 	return err
+}
+
+// ErrNoRemote is returned by RemoteURL for a remote that is unknown or has no URL.
+var ErrNoRemote = errors.New("no such remote")
+
+// RemoteURL returns the URL git fetches the remote from, with url.*.insteadOf
+// settings applied.
+func (r Repo) RemoteURL(ctx context.Context, remote string) (string, error) {
+	out, err := r.runInputEnv(ctx, nil, []string{"LC_ALL=C"}, "remote", "get-url", "--", remote)
+	if err != nil {
+		var ge *Error
+		if errors.As(err, &ge) && (exitCode(err) == 2 || strings.Contains(ge.Msg, "No such remote")) {
+			return "", fmt.Errorf("%w: %s", ErrNoRemote, remote)
+		}
+		return "", err
+	}
+	// A remote without a URL is answered with its own name.
+	if url := strings.TrimSpace(out); url != remote {
+		return url, nil
+	}
+	return "", fmt.Errorf("%w: %s", ErrNoRemote, remote)
+}
+
+// RemoteHead returns the branch the remote's HEAD pointed at when git last
+// recorded it, or "" when it has not. It asks the remote nothing.
+func (r Repo) RemoteHead(ctx context.Context, remote string) (string, error) {
+	prefix := "refs/remotes/" + remote + "/"
+	out, err := r.run(ctx, "symbolic-ref", "--quiet", prefix+"HEAD")
+	if err != nil {
+		if exitCode(err) == 1 {
+			return "", nil
+		}
+		return "", err
+	}
+	branch, ok := strings.CutPrefix(out, prefix)
+	if !ok {
+		return "", nil
+	}
+	return branch, nil
 }
 
 // BaseState is how a local branch relates to its remote-tracking branch.

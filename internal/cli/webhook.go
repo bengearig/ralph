@@ -40,7 +40,7 @@ func (b *builder) webhookAddCommand() *cobra.Command {
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.AddWebhook(ctx, service.AddWebhookInput{
+				v, err := a.application.AddWebhook(ctx, service.AddWebhookInput{
 					Name: args[0], URL: args[1], SecretEnv: secretEnv, EventTypes: events,
 				})
 				if err != nil {
@@ -49,7 +49,8 @@ func (b *builder) webhookAddCommand() *cobra.Command {
 				if err := a.writeWebhook(v); err != nil {
 					return err
 				}
-				if secret, ok := a.lookupEnv(v.SecretEnv); !ok || secret == "" {
+				// A connected clone's webhooks are signed with the server's environment.
+				if secret, ok := a.lookupEnv(v.SecretEnv); !connected(a.cfg) && (!ok || secret == "") {
 					_, err = fmt.Fprintf(a.rt.Err, "warning: environment variable %s is not set; deliveries will fail until it is set\n", v.SecretEnv)
 				}
 				return err
@@ -70,7 +71,7 @@ func (b *builder) webhookListCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				views, err := a.svc.ListWebhooks(ctx)
+				views, err := a.application.ListWebhooks(ctx)
 				if err != nil {
 					return err
 				}
@@ -95,7 +96,7 @@ func (b *builder) webhookRemoveCommand() *cobra.Command {
 				if err := confirm(a.rt, "Remove webhook "+name+"?", yes); err != nil {
 					return err
 				}
-				if err := a.svc.RemoveWebhook(ctx, name); err != nil {
+				if err := a.application.RemoveWebhook(ctx, name); err != nil {
 					return err
 				}
 				if a.json {
@@ -117,7 +118,7 @@ func (b *builder) webhookSetActiveCommand(use, short string, active bool) *cobra
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.SetWebhookActive(ctx, args[0], active)
+				v, err := a.application.SetWebhookActive(ctx, args[0], active)
 				if err != nil {
 					return err
 				}
@@ -141,7 +142,7 @@ func (b *builder) webhookDeliveriesCommand() *cobra.Command {
 				if len(args) == 1 {
 					name = args[0]
 				}
-				views, err := a.svc.ListWebhookDeliveries(ctx, name, failed, limit)
+				views, err := a.application.ListWebhookDeliveries(ctx, name, failed, limit)
 				if err != nil {
 					return err
 				}
@@ -195,7 +196,7 @@ func (b *builder) webhookTestCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				res, err := a.svc.PingWebhook(ctx, args[0], a.sender, a.lookupEnv)
+				res, err := a.application.PingWebhook(ctx, args[0], a.sender, a.lookupEnv)
 				if err != nil {
 					return err
 				}

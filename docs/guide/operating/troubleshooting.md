@@ -256,6 +256,20 @@ belongs to repository "<name>", which is not the project's primary repository
 [several repositories](../journeys/use-several-repositories.md#what-works-for-another-repository).
 
 ```text
+belongs to repository "<name>", but this clone is of repository "<other>"
+```
+
+**Cause:** a connected clone works only on its own repository. **Fix:** run the command in a clone of the repository
+the message names; see [several repositories](../journeys/use-several-repositories.md#in-a-connected-clone).
+
+```text
+remote.repository "<name>" is not a repository of the project on the server
+```
+
+**Cause:** the repository was renamed or removed on the server. **Fix:** run
+[`ralph connect`](../reference/cli/connect.md) again.
+
+```text
 pr.provider is not set; set it to one of: <providers>
 ```
 

@@ -5,19 +5,19 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/gitnaming"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // EffectiveBase is the initiative's branch when it records one, else the
 // repository's base branch.
-func EffectiveBase(i domain.Initiative, repo domain.Repository) string {
-	if i.Git.Branch != "" {
-		return i.Git.Branch
+func EffectiveBase(g domain.InitiativeGit, repo service.RepositoryView) string {
+	if g.Branch != "" {
+		return g.Branch
 	}
 	return repo.BaseBranch
 }
@@ -25,32 +25,34 @@ func EffectiveBase(i domain.Initiative, repo domain.Repository) string {
 // NewInput builds the Input for a milestone of the project whose work tree
 // holds projectDir. It returns store.ErrNotFound for another project's
 // milestone and an error wrapping domain.ErrInvalid for a milestone outside
-// the project's primary repository or a repository without a base branch.
-func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
+// the work tree's repository or a repository without a base branch.
+func NewInput(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
+	// Refuses a one-off's hidden milestone unless svc can see it.
 	if _, err := svc.GetMilestone(ctx, milestoneID); err != nil {
 		return Input{}, err
 	}
+	return NewWorkInput(ctx, svc, cfg, projectDir, milestoneID)
+}
+
+// NewWorkInput is NewInput for a milestone the caller found among all work, so
+// it may be a one-off's hidden one.
+func NewWorkInput(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) (Input, error) {
 	w, err := svc.WorkOf(ctx, milestoneID)
 	if err != nil {
 		return Input{}, err
 	}
-	st := svc.Store()
-	m, err := st.GetMilestone(ctx, milestoneID)
+	current, err := CurrentRepository(cfg)
 	if err != nil {
 		return Input{}, err
 	}
-	repo, err := store.MilestoneRepository(ctx, st, m)
+	repo, err := CheckRepository(ctx, svc, milestoneID, current)
 	if err != nil {
 		return Input{}, err
-	}
-	if !repo.Primary {
-		return Input{}, fmt.Errorf("%w: %s belongs to repository %q, which is not the project's primary repository; git commands work on the project's own work tree only",
-			domain.ErrInvalid, w.DisplayID, repo.Name)
 	}
 	if strings.TrimSpace(repo.BaseBranch) == "" {
 		return Input{}, fmt.Errorf("%w: repository %q has no base branch", domain.ErrInvalid, repo.Name)
 	}
-	initiative, err := st.GetInitiative(ctx, m.InitiativeID)
+	initiative, err := InitiativeGit(ctx, svc, milestoneID, repo)
 	if err != nil {
 		return Input{}, err
 	}
@@ -76,6 +78,7 @@ func NewInput(ctx context.Context, svc *service.Service, cfg *config.Config, pro
 		// A one-off has no milestone to count as merged.
 		EmptyDoneMerged: cfg.Loop.CommitPerTask && !w.OneOff,
 		Remote:          cfg.Git.Remote,
+		Connected:       cfg.Remote.URL != "",
 		TemplateBranch:  branch,
 		Subjects: func(t service.TaskView) []string {
 			return subjects(gitnaming.LookupTask(ctx, svc, gitnaming.TaskRef{ID: t.ID, Title: t.Title}))

@@ -225,6 +225,22 @@ type Store interface {
 	// milestone references the repository or it is the project's primary.
 	DeleteRepository(ctx context.Context, id int64) error
 
+	// ClaimMilestone stores the claim, replacing one of the same holder, unless
+	// another holder has the milestone. Either way it returns the claim the
+	// milestone then has, with the principal's name. A zero StartedAt is set
+	// from the store clock. A missing milestone or principal returns
+	// ErrNotFound.
+	ClaimMilestone(ctx context.Context, c domain.MilestoneClaim) (domain.MilestoneClaim, error)
+	// GetMilestoneClaim returns the milestone's claim, or ErrNotFound when it
+	// has none.
+	GetMilestoneClaim(ctx context.Context, milestoneID int64) (domain.MilestoneClaim, error)
+	// ListMilestoneClaims returns the claims on the project's milestones in
+	// ascending milestone ID order. The result is never nil.
+	ListMilestoneClaims(ctx context.Context, projectID int64) ([]domain.MilestoneClaim, error)
+	// DeleteMilestoneClaim removes the milestone's claim, or returns ErrNotFound
+	// when it has none. Deleting the milestone removes it too.
+	DeleteMilestoneClaim(ctx context.Context, milestoneID int64) error
+
 	// CreateInitiative stores an initiative; the slug is unique in the project.
 	CreateInitiative(ctx context.Context, i *domain.Initiative) error
 	// GetInitiative returns the initiative with the ID.

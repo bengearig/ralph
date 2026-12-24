@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
@@ -62,7 +63,7 @@ func DependencyMessages(dependent string, fs []DependencyFinding) []string {
 
 // DependencyCheck reports whether each of a milestone's dependencies is
 // satisfied, in ascending ID order. Git is touched only for DONE dependencies.
-func DependencyCheck(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) ([]DependencyFinding, error) {
+func DependencyCheck(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) ([]DependencyFinding, error) {
 	m, err := svc.GetMilestone(ctx, milestoneID)
 	if err != nil {
 		return nil, err
@@ -94,7 +95,7 @@ func DependencyCheck(ctx context.Context, svc *service.Service, cfg *config.Conf
 
 // CheckDependency reports whether the milestone with the given ID is
 // satisfied as a dependency of dependent. Git is touched only when it is DONE.
-func CheckDependency(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (DependencyFinding, error) {
+func CheckDependency(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, dependent service.MilestoneView, id int64) (DependencyFinding, error) {
 	dm, err := svc.GetMilestone(ctx, id)
 	if err != nil {
 		return DependencyFinding{}, err
@@ -125,6 +126,9 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 		f.Fix = fmt.Sprintf("%s loop --milestone %s", names.Binary, dm.ID)
 	default:
 		in, err := input(ctx)
+		if other, ok := errors.AsType[*drift.OtherRepositoryError](err); ok {
+			return classifyElsewhere(f, dm, other), nil
+		}
 		if err != nil {
 			return f, err
 		}
@@ -178,6 +182,25 @@ func ClassifyDependency(ctx context.Context, dependent, dm service.MilestoneView
 	return f, nil
 }
 
+// classifyElsewhere judges a DONE dependency of another repository, which git
+// here cannot check, by its merge record.
+func classifyElsewhere(f DependencyFinding, dm service.MilestoneView, other *drift.OtherRepositoryError) DependencyFinding {
+	if dm.MergedAt != "" {
+		f.Satisfied, f.State = true, DependencySatisfied
+		return f
+	}
+	f.State = DependencyUnknown
+	if other.Current == drift.PrimaryRepository {
+		f.Reason = fmt.Sprintf("is in repository %q, which this work tree cannot check", other.Repository)
+		f.Fix = "once it is merged there, use --force"
+		return f
+	}
+	f.Reason = fmt.Sprintf("is in repository %q and not recorded as merged", other.Repository)
+	f.Fix = fmt.Sprintf("in a clone of %q, run %s milestone merge %s, or %[2]s sync once its pull request is merged",
+		other.Repository, names.Binary, dm.ID)
+	return f
+}
+
 // mergedIntoInitiativeBranch reports whether the milestone is merged into its
 // initiative's branch. A branch that no longer exists holds nothing.
 func mergedIntoInitiativeBranch(ctx context.Context, in drift.Input) (bool, error) {
@@ -224,7 +247,7 @@ func DependencyRefusal(messages []string) error {
 
 // UnmetDependencies returns the messages for a milestone's unsatisfied
 // dependencies.
-func UnmetDependencies(ctx context.Context, svc *service.Service, cfg *config.Config, projectDir string, milestoneID int64) ([]string, error) {
+func UnmetDependencies(ctx context.Context, svc application.Application, cfg *config.Config, projectDir string, milestoneID int64) ([]string, error) {
 	m, err := svc.GetMilestone(ctx, milestoneID)
 	if err != nil {
 		return nil, err
@@ -238,7 +261,7 @@ func UnmetDependencies(ctx context.Context, svc *service.Service, cfg *config.Co
 
 // PlanDependencies binds UnmetDependencies to its arguments, for
 // Planner.Dependencies.
-func PlanDependencies(svc *service.Service, cfg *config.Config, projectDir string) func(ctx context.Context, milestoneID int64) ([]string, error) {
+func PlanDependencies(svc application.Application, cfg *config.Config, projectDir string) func(ctx context.Context, milestoneID int64) ([]string, error) {
 	return func(ctx context.Context, milestoneID int64) ([]string, error) {
 		return UnmetDependencies(ctx, svc, cfg, projectDir, milestoneID)
 	}

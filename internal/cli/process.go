@@ -34,9 +34,11 @@ stays queued and does not fail the command; a store error does.
 
 "process status" shows what is queued and what failed.
 
-Other commands make a pass of their own first unless processor.auto is false.`,
+Other commands make a pass of their own first unless processor.auto is false.
+
+A connected clone refuses it: the server does this work.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{annotationSkipAuto: "true"},
+		Annotations: map[string]string{annotationNotConnected: refusedServerDoes, annotationSkipAuto: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				return a.process(ctx, once, processor.PassOptions{RetryNow: retryNow})
@@ -51,8 +53,12 @@ Other commands make a pass of their own first unless processor.auto is false.`,
 }
 
 func (a *app) process(ctx context.Context, once bool, opts processor.PassOptions) error {
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
 	if once {
-		res, err := a.proc.Once(ctx, opts)
+		res, err := local.proc.Once(ctx, opts)
 		if werr := a.writePass(res); werr != nil {
 			return werr
 		}
@@ -64,7 +70,7 @@ func (a *app) process(ctx context.Context, once bool, opts processor.PassOptions
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var failure error
-	err := a.proc.Run(runCtx, a.cfg.Processor.Interval, opts, func(res processor.Result, err error) {
+	err = local.proc.Run(runCtx, a.cfg.Processor.Interval, opts, func(res processor.Result, err error) {
 		if err != nil {
 			failure = err
 			cancel()

@@ -40,7 +40,7 @@ func (b *builder) taskCreateCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateTask(ctx, service.TaskInput{
+				v, err := a.application.CreateTask(ctx, service.TaskInput{
 					MilestoneID: milestone, Title: args[1], Description: description,
 					AcceptanceCriteria: criteria, Position: position,
 				})
@@ -59,7 +59,7 @@ func (b *builder) taskCreateCommand() *cobra.Command {
 }
 
 func (b *builder) taskQuickCommand() *cobra.Command {
-	var description, criteria string
+	var description, criteria, repository string
 	cmd := &cobra.Command{
 		Use:   "quick <title>",
 		Short: "Create a one-off task",
@@ -69,8 +69,8 @@ func (b *builder) taskQuickCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.CreateOneOff(ctx, service.OneOffInput{
-					Title: args[0], Description: description, AcceptanceCriteria: criteria,
+				v, err := a.application.CreateOneOff(ctx, service.OneOffInput{
+					Title: args[0], Description: description, AcceptanceCriteria: criteria, Repository: repository,
 				})
 				if err != nil {
 					return err
@@ -82,11 +82,13 @@ func (b *builder) taskQuickCommand() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&description, "description", "", "what to do and how")
 	f.StringVar(&criteria, "criteria", "", "acceptance criteria: how to tell it is done")
+	f.StringVar(&repository, "repo", "", "repository the task belongs to, by name (default: the primary)")
 	return cmd
 }
 
 func (b *builder) taskConvertCommand() *cobra.Command {
-	return &cobra.Command{
+	var repository string
+	cmd := &cobra.Command{
 		Use:   "convert <id>",
 		Short: "Turn a one-off task into an initiative",
 		Long: "Turn a one-off task into an initiative. The one-off's hidden initiative and milestone become real " +
@@ -100,8 +102,12 @@ func (b *builder) taskConvertCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var in service.ConvertInput
+			if cmd.Flags().Changed("repo") {
+				in.Repository = &repository
+			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.ConvertOneOff(ctx, id)
+				v, err := a.application.ConvertOneOff(ctx, id, in)
 				if err != nil {
 					return err
 				}
@@ -112,16 +118,23 @@ func (b *builder) taskConvertCommand() *cobra.Command {
 			})
 		},
 	}
+	cmd.Flags().StringVar(&repository, "repo", "",
+		`repository the milestone belongs to, by name ("" means the primary; default: the task's)`)
+	return cmd
 }
 
 func renderConverted(w io.Writer, v service.ConvertedOneOff) error {
 	if err := renderTask(w, v.Task); err != nil {
 		return err
 	}
+	milestone := v.Milestone.Title
+	if v.Milestone.Repository != "" {
+		milestone += " (repository " + v.Milestone.Repository + ")"
+	}
 	_, err := fmt.Fprintf(w, "\nInitiative: %s %s\nMilestone: %s %s\n"+
 		"Rename: ralph initiative update %s --title ..., ralph milestone update %s --title ...; "+
 		"add work: ralph milestone create %s <title>.\n",
-		v.Initiative.ID, v.Initiative.Title, v.Milestone.ID, v.Milestone.Title,
+		v.Initiative.ID, v.Initiative.Title, v.Milestone.ID, milestone,
 		v.Initiative.ID, v.Milestone.ID, v.Initiative.ID)
 	return err
 }
@@ -173,7 +186,7 @@ func (b *builder) taskListCommand() *cobra.Command {
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
 				fetch := func(ctx context.Context) ([]service.TaskView, error) {
-					views, err := a.svc.ListTasks(ctx, filter)
+					views, err := a.application.ListTasks(ctx, filter)
 					if views == nil {
 						views = []service.TaskView{}
 					}
@@ -205,7 +218,7 @@ func (b *builder) taskNextCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.NextTask(ctx, milestone)
+				v, err := a.application.NextTask(ctx, milestone)
 				if err != nil {
 					return err
 				}
@@ -256,7 +269,7 @@ func (b *builder) taskShowCommand() *cobra.Command {
 }
 
 func fetchTask(a *app, id int64) func(context.Context) (service.TaskView, error) {
-	return func(ctx context.Context) (service.TaskView, error) { return a.svc.GetTask(ctx, id) }
+	return func(ctx context.Context) (service.TaskView, error) { return a.application.GetTask(ctx, id) }
 }
 
 func taskState(v service.TaskView) watch.State {
@@ -299,7 +312,7 @@ func (b *builder) taskUpdateCommand() *cobra.Command {
 				return fmt.Errorf("%w: pass at least one of --title, --description, --criteria or --position", domain.ErrInvalid)
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.UpdateTask(ctx, id, patch)
+				v, err := a.application.UpdateTask(ctx, id, patch)
 				if err != nil {
 					return err
 				}
@@ -333,7 +346,7 @@ func (b *builder) taskStatusCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.SetTaskStatus(ctx, id, to, reason)
+				v, err := a.application.SetTaskStatus(ctx, id, to, reason)
 				if err != nil {
 					return err
 				}
@@ -366,7 +379,7 @@ func (b *builder) taskNoteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				v, err := a.svc.AddTaskNote(ctx, id, k, args[1])
+				v, err := a.application.AddTaskNote(ctx, id, k, args[1])
 				if err != nil {
 					return err
 				}
@@ -393,7 +406,7 @@ func (b *builder) taskDeleteCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				return runDelete(ctx, a, domain.KindTask, id, opts, a.svc.DeleteTask)
+				return runDelete(ctx, a, domain.KindTask, id, opts, a.application.DeleteTask)
 			})
 		},
 	}
@@ -430,6 +443,9 @@ func taskPairs(v service.TaskView) []keyValue {
 	)
 	if v.OneOff {
 		pairs = append(pairs, keyValue{"One-off", "yes"})
+	}
+	if v.Repository != "" {
+		pairs = append(pairs, keyValue{"Repository", v.Repository})
 	}
 	if v.FailureCount > 0 {
 		pairs = append(pairs, keyValue{"Failures", fmt.Sprint(v.FailureCount)})

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,10 +15,12 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/appservice"
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	_ "github.com/bengearig/ralph/internal/issuetracker/github" // registers the github issue tracker
 	"github.com/bengearig/ralph/internal/loop"
@@ -28,26 +32,54 @@ import (
 	"github.com/bengearig/ralph/internal/search"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/postgres"
+	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/storecheck"
 	"github.com/bengearig/ralph/internal/storeopen"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/version"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 	"github.com/bengearig/ralph/internal/writeback"
 )
 
-// app is an opened project: its store, its service and its configuration.
+// Runtime carries everything a command needs from the process.
+type Runtime struct {
+	In  io.Reader
+	Out io.Writer
+	Err io.Writer
+	// Environ is in os.Environ form.
+	Environ []string
+	WorkDir string
+	// ConfigDir returns the user configuration directory.
+	ConfigDir func() (string, error)
+	// IsTerminal reports whether r is an interactive terminal; nil checks for a character device.
+	IsTerminal func(r io.Reader) bool
+	// ErrIsTerminal reports whether standard error is an interactive terminal.
+	ErrIsTerminal bool
+	// OutIsTerminal reports whether standard output is an interactive terminal.
+	OutIsTerminal bool
+	// OutSize returns the size of the output terminal; ok is false when unknown. A nil function means unknown.
+	OutSize func() (width, height int, ok bool)
+	// StoreOptions are applied to every SQLite store a command opens. Production leaves it empty.
+	StoreOptions []sqlite.Option
+	// PostgresOptions is StoreOptions for a PostgreSQL store.
+	PostgresOptions []postgres.Option
+	// DetectFileSystem replaces the detection of the database's file system; production leaves it nil.
+	DetectFileSystem fscheck.Detector
+	// NewAPIHandler builds the handler serve runs; nil means api.New, as in production.
+	NewAPIHandler func(api.Options) http.Handler
+}
+
+// app is an opened project: its backend and its configuration.
 type app struct {
-	svc        *service.Service
-	st         store.Store
-	project    store.ImplicitProject
+	backend
 	projectDir string
 	cfg        *config.Config
 	rt         Runtime
 	log        *slog.Logger
 	json       bool
 	watchClock watch.Clock
-	proc       *processor.Processor
 	notifiers  []notifier.Notifier
 	// sender posts webhooks; tests replace it.
 	sender *webhook.Sender
@@ -64,6 +96,13 @@ type app struct {
 	// chainOverview reads an initiative's state for loop --merge; tests
 	// replace it.
 	chainOverview chainOverviewFunc
+	// buildVersion is the build a server must match; zero means version.Get.
+	buildVersion version.Info
+	// unready is why a connected clone has no backend, or nil.
+	unready error
+	// cardPoll and cardPatience time the wait for a server's card job; zero
+	// means the client's defaults. Tests set them.
+	cardPoll, cardPatience time.Duration
 }
 
 // findProjectDir returns the nearest directory, starting at flag or else the working directory, that holds names.ProjectDir.
@@ -103,7 +142,8 @@ type notFoundError struct{ msg string }
 func (e notFoundError) Error() string { return e.msg }
 func (e notFoundError) Unwrap() error { return store.ErrNotFound }
 
-// openApp discovers the project, loads its configuration and opens its store. The caller closes the app.
+// openApp discovers the project, loads its configuration and opens its store, or
+// in a connected clone the client of its server. The caller closes the app.
 func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appOption) (*app, error) {
 	flagDir, err := flags.GetString("project-dir")
 	if err != nil {
@@ -122,6 +162,14 @@ func openApp(ctx context.Context, rt Runtime, flags *pflag.FlagSet, opts ...appO
 		return nil, err
 	}
 	cfg := loaded.Config
+	if connected(cfg) {
+		a := newApp(rt, projectDir, cfg, newLogger(rt.Err, cfg.Log), opts)
+		a.json = asJSON
+		if err := a.useRemote(); err != nil {
+			return nil, err
+		}
+		return a, nil
+	}
 	if err := requireProjectSetting(cfg); err != nil {
 		return nil, err
 	}
@@ -198,20 +246,27 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 		return nil, err
 	}
 	svcOpts.ProjectID = project.Project.ID
-	svcOpts.LoopGuard = looplock.NewGuard(config.LoopLockPath(projectDir, cfg))
+	svcOpts.LoopGuard = service.WithoutStore(looplock.NewGuard(config.LoopLockPath(projectDir, cfg)))
 	svcOpts.TakenStoreIDs = takenStoreIDs(projectDir, cfg)
 	svc, err := service.New(st, svcOpts)
 	if err != nil {
 		return nil, err
 	}
-	a := &app{svc: svc, st: st, project: project, projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
-	for _, o := range opts {
-		o(a)
-	}
-	if a.proc, err = a.newProcessor(svcOpts.Index); err != nil {
+	a := newApp(rt, projectDir, cfg, log, opts)
+	a.useLocal(svc, st, project)
+	if a.local.proc, err = a.newProcessor(svcOpts.Index); err != nil {
 		return nil, err
 	}
 	return a, nil
+}
+
+// newApp returns an app that has no backend yet.
+func newApp(rt Runtime, projectDir string, cfg *config.Config, log *slog.Logger, opts []appOption) *app {
+	a := &app{projectDir: projectDir, cfg: cfg, rt: rt, log: log, sender: webhook.NewSender()}
+	for _, o := range opts {
+		o(a)
+	}
+	return a
 }
 
 // newProcessor builds the processor of the app's project over its notifiers,
@@ -230,8 +285,8 @@ func (a *app) newProcessor(index *search.Index) (*processor.Processor, error) {
 		indexer = index
 	}
 	return processor.New(processor.Options{
-		Store:     a.st,
-		ProjectID: a.project.Project.ID,
+		Store:     a.local.st,
+		ProjectID: a.local.project.Project.ID,
 		Handlers:  handlers,
 		Indexer:   indexer,
 		Clock:     func() time.Time { return time.Now().UTC() },
@@ -298,6 +353,14 @@ func withWriteBackTracker(f func() (issuetracker.Tracker, error)) appOption {
 	}
 }
 
+func withBuildVersion(v version.Info) appOption {
+	return func(a *app) { a.buildVersion = v }
+}
+
+func withCardWait(poll, patience time.Duration) appOption {
+	return func(a *app) { a.cardPoll, a.cardPatience = poll, patience }
+}
+
 func withHarnessLookup(f harnessLookup) appOption {
 	return func(a *app) { a.lookupHarness = f }
 }
@@ -313,8 +376,8 @@ func withSender(s *webhook.Sender) appOption {
 // notifierList returns the app's notifiers; it is the one place a notifier is added.
 func (a *app) notifierList() ([]notifier.Notifier, error) {
 	hooks, err := webhook.New(webhook.Notifier{
-		Store:     a.st,
-		ProjectID: a.project.Project.ID,
+		Store:     a.local.st,
+		ProjectID: a.local.project.Project.ID,
 		Sender:    a.sender,
 		Env:       a.lookupEnv,
 	})
@@ -324,8 +387,8 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	list := []notifier.Notifier{hooks}
 	if a.cfg.TaskManager.Provider != config.TaskManagerNone {
 		cn, err := cards.New(cards.Notifier{
-			Store:        a.st,
-			Source:       a.svc,
+			Store:        a.local.st,
+			Source:       a.application,
 			ProviderName: a.cfg.TaskManager.Provider,
 			Provider:     a.cardProviderFunc(),
 			Config:       a.cfg.TaskManager,
@@ -338,8 +401,8 @@ func (a *app) notifierList() ([]notifier.Notifier, error) {
 	}
 	if a.cfg.IssueTracker.WritesBack() {
 		wn, err := writeback.New(writeback.Notifier{
-			Store:   a.st,
-			Source:  a.svc.WithImplicit(),
+			Store:   a.local.st,
+			Source:  a.implicit,
 			Tracker: a.writeBackTrackerFunc(),
 		})
 		if err != nil {
@@ -398,14 +461,20 @@ func lookupEnviron(environ []string, name string) (string, bool) {
 	return "", false
 }
 
-// Close releases the store.
-func (a *app) Close() error { return a.st.Close() }
+// Close releases the store; a connected clone has none.
+func (a *app) Close() error {
+	if a.local == nil {
+		return nil
+	}
+	return a.local.st.Close()
+}
 
 // appOptions are the builder's replacements for the parts of an app.
 func (b *builder) appOptions() []appOption {
 	return []appOption{
 		withNotifiers(b.notifiers), withSender(b.sender), withCardProvider(b.cardProvider), withTracker(b.tracker),
-		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness),
+		withWriteBackTracker(b.writeBackTracker), withHarnessLookup(b.lookupHarness), withBuildVersion(b.buildVersion),
+		withCardWait(b.cardPoll, b.cardPatience),
 	}
 }
 
@@ -414,6 +483,9 @@ func (b *builder) withApp(cmd *cobra.Command, fn func(ctx context.Context, a *ap
 	a, err := openApp(cmd.Context(), b.rt, cmd.Flags(), b.appOptions()...)
 	if err != nil {
 		return err
+	}
+	if a.unready != nil && cmd.Annotations[annotationAllowUnready] == "" {
+		return errors.Join(a.unready, a.Close())
 	}
 	a.watchClock = b.watchClock
 	a.chainOverview = b.chainOverview
@@ -428,10 +500,14 @@ const annotationSkipAuto = "ralph.skip_auto_process"
 
 // autoProcess makes one pass bounded by processor.auto_timeout; a failure only warns.
 func (a *app) autoProcess(ctx context.Context) {
+	local, err := a.localOnly()
+	if err != nil {
+		return
+	}
 	timeout := a.cfg.Processor.AutoTimeout
 	pctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	res, err := a.proc.Once(pctx, processor.PassOptions{})
+	res, err := local.proc.Once(pctx, processor.PassOptions{})
 	switch {
 	case err == nil:
 	case errors.Is(pctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:

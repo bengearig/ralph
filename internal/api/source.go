@@ -35,6 +35,22 @@ func (s *server) sourceRoutes() {
 		handle(http.MethodPost, "/accept", domain.RoleWrite, s.acceptSource)
 		handle(http.MethodPost, "/refresh", domain.RoleWrite, s.refreshSource)
 	}
+	for _, of := range []struct {
+		action string
+		h      sourceHandler
+	}{
+		{"/check", s.checkSource},
+		{"/accept", s.acceptSource},
+		{"/refresh", s.refreshSource},
+	} {
+		s.handleProject(http.MethodPost, "/work/initiatives/{id}/source"+of.action, domain.RoleWrite, nil, false,
+			s.serviced(implicitly(s.sourced(domain.KindInitiative, of.h))))
+	}
+	s.handleProject(http.MethodGet, "/sources/initiatives", domain.RoleRead, pageParams("include_archived"), false,
+		s.serviced(s.listSourceInitiatives))
+	s.handleProject(http.MethodGet, "/sources/one-off-tasks", domain.RoleRead, pageParams(), false,
+		s.serviced(s.listSourceOneOffs))
+	s.handleProject(http.MethodGet, "/sources/{id}", domain.RoleRead, nil, false, s.serviced(s.resolveSource))
 }
 
 func (s *server) sourced(kind domain.Kind, h sourceHandler) serviceHandler {
@@ -178,3 +194,72 @@ func (s *server) refreshSource(w http.ResponseWriter, r *http.Request, svc *serv
 	}
 	s.writeJSON(w, r, http.StatusOK, res)
 }
+
+// sourceTargetView is service.SourceTarget.
+type sourceTargetView struct {
+	InitiativeID string `json:"initiative_id"`
+	TaskID       string `json:"task_id,omitempty"`
+	Display      string `json:"display"`
+}
+
+func newSourceTargetView(t service.SourceTarget) sourceTargetView {
+	v := sourceTargetView{InitiativeID: domain.FormatID(domain.KindInitiative, t.InitiativeID), Display: t.Display}
+	if t.TaskID != 0 {
+		v.TaskID = domain.FormatID(domain.KindTask, t.TaskID)
+	}
+	return v
+}
+
+func (s *server) resolveSource(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+	target, err := svc.ResolveSource(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeJSON(w, r, http.StatusOK, newSourceTargetView(target))
+}
+
+func (s *server) listSourceInitiatives(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+	p, err := parsePage(r, "source-initiatives")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	archived, err := boolParam(r, "include_archived")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ids, err := svc.SourceInitiatives(r.Context(), service.ListOptions{IncludeArchived: archived})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	views := make([]sourceTargetView, 0, len(ids))
+	for _, id := range ids {
+		views = append(views, newSourceTargetView(service.SourceTarget{
+			InitiativeID: id, Display: domain.FormatID(domain.KindInitiative, id),
+		}))
+	}
+	writePage(s, w, r, p, views, sourceTargetKey)
+}
+
+func (s *server) listSourceOneOffs(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+	p, err := parsePage(r, "source-one-off-tasks")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	targets, err := svc.SourceOneOffs(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	views := make([]sourceTargetView, 0, len(targets))
+	for _, t := range targets {
+		views = append(views, newSourceTargetView(t))
+	}
+	writePage(s, w, r, p, views, sourceTargetKey)
+}
+
+func sourceTargetKey(v sourceTargetView) string { return v.Display }

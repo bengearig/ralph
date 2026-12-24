@@ -1,6 +1,6 @@
 ---
 title: ralph db
-order: 3
+order: 4
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -35,8 +35,8 @@ and IDs, stable IDs and times are kept.
 The Postgres database must be migrated (run "ralph db migrate" with storage.driver postgres) and hold
 no project or other data. The copy is verified before it is committed, and nothing is copied if anything
 differs. The SQLite database is not changed, beyond the upgrade that opening it can apply, and no
-configuration is edited. Events, delivery state, the plan sync base, the search index and unfinished card
-jobs are left behind.
+configuration is edited. Events, delivery state, the plan sync base, the search index, milestone claims
+and unfinished card jobs are left behind.
 
 When the source is a server's database, stop "ralph serve" first: writes made during the copy are not
 carried. The copy is refused while a loop holds the lock. Inside a project, its settings apply.

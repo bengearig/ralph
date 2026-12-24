@@ -438,7 +438,9 @@ func TestRecordHead(t *testing.T) {
 	}
 	commitFile(t, b.dir, "work.txt")
 	tip := b.rev(t, "HEAD")
-	recordHead(t.Context(), b.run())
+	if err := recordHead(t.Context(), b.run(), &unreported{}); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, head := b.milestone(t); head != tip {
 		t.Errorf("head = %q, want %q", head, tip)
 	}
@@ -450,7 +452,9 @@ func TestRecordHead(t *testing.T) {
 func TestRecordHeadFailureIsReported(t *testing.T) {
 	t.Parallel()
 	b := newBranchEnv(t)
-	recordHead(t.Context(), b.run())
+	if err := recordHead(t.Context(), b.run(), &unreported{}); err == nil {
+		t.Error("no error")
+	}
 	if !strings.Contains(b.out.String(), "■ could not record head: ") {
 		t.Errorf("feed:\n%s", b.out.String())
 	}

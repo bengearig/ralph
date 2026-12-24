@@ -20,7 +20,7 @@ type Service struct {
 	projectID      int64
 	actor          Actor
 	stallThreshold int
-	loopGuard      func(ctx context.Context, action, target string, milestoneIDs []int64) error
+	loopGuard      LoopGuard
 	index          *search.Index
 	searchLimit    int
 	now            func() time.Time
@@ -61,7 +61,7 @@ type Options struct {
 	StallThreshold int
 	// LoopGuard is called before archive, unarchive and delete of anything that
 	// touches milestones; nil means no guard.
-	LoopGuard func(ctx context.Context, action, target string, milestoneIDs []int64) error
+	LoopGuard LoopGuard
 	// Index chunks and embeds text on every write; nil turns indexing off.
 	Index *search.Index
 	// SearchLimit is the number of hits a search returns when it names no

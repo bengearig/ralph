@@ -31,11 +31,11 @@ func linkOneOff(t *testing.T, e *planEnv, taskID string, number int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.st.GetTask(ctx, tid)
+	task, err := a.local.st.GetTask(ctx, tid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := a.st.GetMilestone(ctx, task.MilestoneID)
+	m, err := a.local.st.GetMilestone(ctx, task.MilestoneID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func linkOneOff(t *testing.T, e *planEnv, taskID string, number int) {
 		Revision:     issue.Revision,
 		CheckedAt:    sourceClock,
 	}
-	if err := a.st.CreateInitiativeSource(ctx, &src); err != nil {
+	if err := a.local.st.CreateInitiativeSource(ctx, &src); err != nil {
 		t.Fatal(err)
 	}
 }

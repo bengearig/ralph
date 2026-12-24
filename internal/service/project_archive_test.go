@@ -125,7 +125,9 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"CreateOneOff": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.CreateOneOff(ctx, OneOffInput{Title: "New"}))
 	},
-	"ConvertOneOff": func(ctx context.Context, w planWorld) error { return ignore(w.svc.ConvertOneOff(ctx, w.oneOff)) },
+	"ConvertOneOff": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ConvertOneOff(ctx, w.oneOff, ConvertInput{}))
+	},
 	"UpdateTask": func(ctx context.Context, w planWorld) error {
 		title := "Renamed"
 		return ignore(w.svc.UpdateTask(ctx, w.task, TaskPatch{Title: &title}))
@@ -195,8 +197,23 @@ var projectWrites = map[string]func(context.Context, planWorld) error{
 	"ClearMilestonePullRequest": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ClearMilestonePullRequest(ctx, w.milestone))
 	},
+	"ApplyDriftResolution": func(ctx context.Context, w planWorld) error {
+		return w.svc.ApplyDriftResolution(ctx, w.milestone, DriftResolution{
+			Expected: domain.MilestoneGit{Branch: "ralph/m"},
+			Record:   &domain.MilestoneGit{Branch: "other"},
+		})
+	},
 	"RecordMilestoneMerged": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.RecordMilestoneMerged(ctx, w.milestone, time.Now()))
+	},
+	"ClaimMilestone": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ClaimMilestone(ctx, w.milestone, ClaimInput{Holder: "clone", Host: "laptop"}))
+	},
+	"ReleaseClaim": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ReleaseClaim(ctx, w.milestone, "clone"))
+	},
+	"ForceReleaseClaim": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.ForceReleaseClaim(ctx, w.milestone))
 	},
 	"QueueImports": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.QueueImports(ctx, []ImportFile{{Path: "new.md", Content: "new"}}, nil))
@@ -324,6 +341,24 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 		return ignore(w.svc.ResolveWork(ctx, domain.FormatID(domain.KindMilestone, w.milestone)))
 	},
 	"WorkOf": func(ctx context.Context, w planWorld) error { return ignore(w.svc.WorkOf(ctx, w.milestone)) },
+	"WorkMilestone": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.WorkMilestone(ctx, w.milestone))
+	},
+	"WorkMilestones": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.WorkMilestones(ctx, w.initiative, ListOptions{}))
+	},
+	"WorkTasks": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.WorkTasks(ctx, TaskFilter{MilestoneID: w.milestone}))
+	},
+	"MilestoneRepository": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.MilestoneRepository(ctx, w.milestone))
+	},
+	"InitiativeGit": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.InitiativeGit(ctx, w.initiative))
+	},
+	"MilestoneInitiativeGit": func(ctx context.Context, w planWorld) error {
+		return ignore(w.svc.MilestoneInitiativeGit(ctx, w.milestone))
+	},
 	"InitiativeOf": func(ctx context.Context, w planWorld) error {
 		events, err := w.svc.store.ListEvents(ctx, w.svc.projectID, event.Filter{Limit: 1})
 		if err != nil {
@@ -355,6 +390,7 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"InAnotherProject": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.InAnotherProject(ctx, domain.KindTask, w.task))
 	},
+	"ListClaims": func(ctx context.Context, w planWorld) error { return ignore(w.svc.ListClaims(ctx)) },
 	"ListCardRecords": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.ListCardRecords(ctx, ""))
 	},
@@ -373,6 +409,10 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	},
 	"AddRepository": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.AddRepository(ctx, RepositoryInput{Name: "third"}))
+	},
+	"BindRepository": func(ctx context.Context, w planWorld) error {
+		_, _, err := w.svc.BindRepository(ctx, BindInput{Name: "bound", RemoteURL: "https://example.com/o/r", MayChange: true})
+		return err
 	},
 	"UpdateRepository": func(ctx context.Context, w planWorld) error {
 		branch := "trunk"

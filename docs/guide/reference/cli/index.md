@@ -1,6 +1,6 @@
 ---
 title: ralph index
-order: 6
+order: 7
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -16,6 +16,8 @@ ralph index [flags]
 ```
 
 Embed the chunks written while the embedding provider was down, or after the model changed. With --rebuild, first rewrite every chunk from the current text.
+
+A connected clone refuses it: the server does this work.
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|

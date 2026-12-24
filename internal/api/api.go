@@ -13,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/identity"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/version"
 	"github.com/bengearig/ralph/internal/webhook"
 )
 
@@ -46,6 +47,8 @@ type Options struct {
 	// Tracker builds the tracker that issues are read from, for each request
 	// that needs one. Nil means no tracker is configured.
 	Tracker func() (issuetracker.Tracker, error)
+	// Version is the build that clients must match. Zero means version.Get.
+	Version version.Info
 }
 
 type server struct {
@@ -60,6 +63,7 @@ type server struct {
 	sender         *webhook.Sender
 	env            func(name string) (string, bool)
 	tracker        func() (issuetracker.Tracker, error)
+	version        version.Info
 	mux            *http.ServeMux
 	// patterns are the registered routes, so that tests can require each to be
 	// accounted for.
@@ -86,6 +90,7 @@ func newServer(opts Options) *server {
 		sender:         opts.Sender,
 		env:            opts.Env,
 		tracker:        opts.Tracker,
+		version:        opts.Version,
 		mux:            http.NewServeMux(),
 	}
 	if s.log == nil {
@@ -106,6 +111,9 @@ func newServer(opts Options) *server {
 	if s.tracker == nil {
 		s.tracker = noTracker
 	}
+	if s.version == (version.Info{}) {
+		s.version = version.Get()
+	}
 	s.register(healthRoute, s.health)
 	s.handle(openAPIRoute, nil, false, s.openAPI)
 	s.projectRoutes()
@@ -125,6 +133,11 @@ func newServer(opts Options) *server {
 	s.sourceRoutes()
 	s.cardRoutes()
 	s.cardJobRoutes()
+	s.workRoutes()
+	s.gitRoutes()
+	s.claimRoutes()
+	s.planRoutes()
+	s.importRoutes()
 	return s
 }
 
@@ -135,7 +148,7 @@ func noTracker() (issuetracker.Tracker, error) {
 }
 
 func (s *server) handler() http.Handler {
-	return s.withRequestID(s.withAccessLog(s.withRecovery(s.withBodyLimit(s.withAuthentication(http.HandlerFunc(s.route))))))
+	return s.withRequestID(s.withAccessLog(s.withRecovery(s.withBodyLimit(s.withAuthentication(s.withClientVersion(http.HandlerFunc(s.route)))))))
 }
 
 type healthView struct {

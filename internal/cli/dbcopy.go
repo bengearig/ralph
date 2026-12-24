@@ -30,8 +30,8 @@ func (b *builder) dbCopyCommand() *cobra.Command {
 			"The Postgres database must be migrated (run \"" + names.Binary + " db migrate\" with storage.driver postgres) and hold\n" +
 			"no project or other data. The copy is verified before it is committed, and nothing is copied if anything\n" +
 			"differs. The SQLite database is not changed, beyond the upgrade that opening it can apply, and no\n" +
-			"configuration is edited. Events, delivery state, the plan sync base, the search index and unfinished card\n" +
-			"jobs are left behind.\n\n" +
+			"configuration is edited. Events, delivery state, the plan sync base, the search index, milestone claims\n" +
+			"and unfinished card jobs are left behind.\n\n" +
 			"When the source is a server's database, stop \"" + names.Binary + " serve\" first: writes made during the copy are not\n" +
 			"carried. The copy is refused while a loop holds the lock. Inside a project, its settings apply.",
 		Args: cobra.NoArgs,

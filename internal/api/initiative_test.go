@@ -415,6 +415,17 @@ func TestArchiveInitiativeDocumentChoice(t *testing.T) {
 				if !strings.Contains(detail.Message, design.ID) || !strings.Contains(detail.Message, note.ID) {
 					t.Errorf("message = %q", detail.Message)
 				}
+				want := &documentChoiceDetail{
+					Initiative: id,
+					Documents: []service.DocumentSummary{
+						{ID: design.ID, Kind: design.Kind, Title: design.Title},
+						{ID: note.ID, Kind: note.Kind, Title: note.Title},
+					},
+					Suggested: []service.DocumentSummary{{ID: design.ID, Kind: design.Kind, Title: design.Title}},
+				}
+				if !reflect.DeepEqual(detail.DocumentChoice, want) {
+					t.Errorf("document_choice = %+v, want %+v", detail.DocumentChoice, want)
+				}
 			}
 			if got := f.state(); got != before {
 				t.Errorf("a refused archive changed %s to %s", before, got)

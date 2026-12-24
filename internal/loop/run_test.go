@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
@@ -93,6 +94,7 @@ func newRunEnv(t *testing.T, mutate func(*config.Config)) *runEnv {
 func (e *runEnv) runner() Runner {
 	return Runner{
 		Service:    e.svc,
+		Claims:     application.NewLockFile(e.dir, e.cfg),
 		Config:     e.cfg,
 		ProjectDir: e.dir,
 		Executor:   fakeExecutor{ws: e.ws, openErr: e.openErr},

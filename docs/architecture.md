@@ -86,8 +86,8 @@ flowchart TB
     cli --> svc
     cli --> planshare
     mcpstdio --> svc
-    cli -. "remote mode (planned)" .-> api
-    mcpstdio -. "remote mode (planned)" .-> api
+    cli -- "connected clone, ralph remote" --> api
+    mcpstdio -- "connected clone" --> api
     mcphttp --> auth
     api --> auth
     auth --> svc
@@ -145,7 +145,8 @@ checkout from silently switching databases, and the loop's lock sits beside the 
 [plan sharing](diagrams/plan-sharing.md) and [export and import flow](diagrams/plan-export-import-flow.md) diagrams.
 
 The loop marks each agent session's environment with the store and the milestone it works, and `internal/service`
-limits what such a session may create in that store, so the MCP server and the CLI behave alike. See the
+limits what such a session may create in that store, so the MCP server and the CLI behave alike. In a
+[connected clone](#connected-clones) the API client applies the same limit, as the server cannot see the session. See the
 [loop flow](diagrams/loop-flow.md#what-a-session-may-create) diagram.
 
 `ralph serve` serves the HTTP API, in `internal/api`, from a database that holds any number of projects. It uses the
@@ -156,8 +157,8 @@ it too. Routes are under `/v1`: a project's plan is under `/v1/projects/{slug}/.
 read or write access to a project, and each event records who made the change. The
 [OpenAPI description](../internal/api/openapi.yaml) lists the routes, the
 [hosted request flow](diagrams/hosted-request-flow.md) shows how a request is checked, and the
-[guide to running a server](guide/operating/hosted-server.md) covers operating it. The CLI cannot connect to a server
-yet, and the server does nothing that needs a checkout.
+[guide to running a server](guide/operating/hosted-server.md) covers operating it. The server does nothing that needs a
+checkout.
 
 Local commands and the API server build the application services in `internal/appservice`, so both take the same settings
 from configuration. The server builds one for the project of each request, over one store and search index.
@@ -172,6 +173,82 @@ The same process runs the card syncs and reconciles requested through the API, a
 Administering a server's principals, API keys, grants and projects lives in `internal/identity`. `ralph server` runs it
 over the database directly, and the API's administration routes run the same operations for the calling principal. Only
 the API applies the last-admin rule.
+
+## Connected clones
+
+A connected clone works on a project that a `ralph serve` holds. The CLI, the stdio MCP server and the loop still run on
+the person's machine, with its checkout, git, agent harness and pull request host; the plan is on the server. A clone is
+connected when `remote.url` is set. The [ralph sequence](diagrams/ralph-sequence.md#connected-clone) shows the method
+from such a clone, and [project resolution](diagrams/project-resolution.md) shows how a command there finds its project.
+
+### Application interface
+
+The CLI and the stdio MCP server ask for the use cases through the interface in `internal/application`, which has two
+adapters: the services of `internal/service` over a database, and the API client of `internal/remote`, which matches the
+errors the services return, so exit codes and hints are the same. Card sync and reconcile, and the files of a plan
+export, have interfaces of their own there. In a local project the CLI satisfies them over its database, and in a
+connected clone the client does: card work becomes a job that the server runs, which the command waits for unless told
+not to, and the exported files are written in the clone. What only works with a local database, such as processing,
+indexing and plan import, the CLI reaches through one local backend, a single place to refuse it.
+
+A connected clone opens no database and makes no processing pass, and it leaves an existing local database untouched.
+`ralph mcp` there is still the stdio server, registered with the harness as in local use, and it calls the API. When it
+has no usable connection it starts and every tool call reports why, except in a loop's session, where it does not start,
+so that the loop counts no failure against the task.
+
+### Settings
+
+`ralph connect` binds the repository of the clone's git remote to the project and writes the `remote.*` settings, which
+the [configuration guide](guide/configuration/project-and-storage.md#remote) lists, to the project's config file, where
+they can be committed. `remote.url` is refused in the global config file. `remote.repository` names the clone's
+repository in the project: the loop, drift, pull requests, merge and sync act on the milestones of that repository, as a
+local project does on those of its primary one. The server's settings, not the clone's, decide what the server does,
+such as when a task stalls, and which webhooks and task manager it drives. The server also reads issues, with its own
+tracker.
+
+`ralph remote` administers a server's projects, principals, keys and grants through the same client package.
+
+### Approval and transport
+
+As the settings can be committed, a repository could otherwise name a variable holding some other secret and a server to
+send it to. So each machine approves the pair of URL and key variable before a key is sent: `ralph connect` asks, and
+records the approval in a file under the user config directory that only its owner can read. A changed URL or variable
+needs approval again. The server's URL is `https`, or `http` to a loopback address. The client follows no redirect,
+makes each request once and keeps the key out of its errors.
+
+### Claims
+
+A loop's run takes the clone's loop lock and then claims its milestone, a one-off task's hidden one included, on the
+server. The holder is a random ID the clone keeps in `.ralph/clone_id`, with its host's name; the server adds the
+principal and the start time. The same clone may claim again, which is how a rerun takes back a claim left behind.
+Another clone's run is refused, as are its merge and pull request for that work, and its sync does not record the work
+as merged. The server refuses to delete, archive or convert work with a claimed milestone. A claim has no expiry: the
+run releases it when it ends, and `ralph loop release` ends one left elsewhere. A local project has no claims, only the
+lock.
+
+### Pushing and fetching
+
+With `remote.push_after_task`, on by default, the loop pushes the milestone branch after each task commit, never forced.
+A failed push keeps the commit and stops the run for a person, and the next run pushes before it starts a task. Before
+working a milestone with a recorded branch, the loop, drift and reconcile, merge and pull request creation fetch that
+branch, creating or fast-forwarding the local one. A diverged branch, or a recorded head found neither locally nor on
+the remote, needs a person. A local project's loop neither pushes nor fetches these branches.
+
+### Unreported results
+
+The loop notes what it has yet to report of an iteration in `.ralph/unreported.json` before it commits a task, or when
+an ended session's task cannot be read, and clears the entry once the server has what it holds. When the server cannot
+be reached the run stops, keeping the commit and counting no failure against the task. The next loop run in the checkout
+replays the entries after claiming its own work and before starting on it, writing only what the server lacks. A result
+the server now contradicts stops the run for a person and stays in the file.
+
+`ralph connect` with a server URL adds the clone ID and unreported results files to `.gitignore`.
+
+### Versions
+
+The client and the server send a `Ralph-Version` header, and each refuses the other when the builds do not go together:
+releases compare versions, unreleased builds compare commits, and a build with neither cannot connect. The server
+accepts a request without the header, as other API clients send none.
 
 ## Storage
 
@@ -211,6 +288,7 @@ flowchart LR
         h2["SQLite on the server's disk,<br/>or Postgres"]
         h3["Local embeddings model or none<br/>(GCP embeddings planned)"]
         h4["Loop in a hosted worker<br/>(future)"]
+        h5["Connected clones: CLI, stdio MCP and loop<br/>on each person's machine"]
     end
     subgraph mixed["In between"]
         m1["Any adapter from either side,<br/>chosen in configuration"]
@@ -218,6 +296,7 @@ flowchart LR
     local --- mixed --- hosted
     pg[("Postgres with pgvector<br/>one database, several projects")]
     l1 -- "direct: one machine,<br/>or people who coordinate" --> pg
+    h5 -- "API" --> h1
     h1 -- "server" --> pg
     migrate["ralph db migrate<br/>creates the extension and schema, applies migrations,<br/>builds vector indexes; never run on open"] -.-> pg
     l2 -.-> copy["ralph db copy<br/>copies a whole SQLite database into a<br/>migrated Postgres database with no project"]

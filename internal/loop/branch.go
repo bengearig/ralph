@@ -2,16 +2,17 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/drift"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/service"
 )
 
 const dirtyListMax = 10
@@ -20,9 +21,11 @@ const dirtyListMax = 10
 type branchRun struct {
 	plan Plan
 	repo git.Repo
-	svc  *service.Service
+	svc  application.Application
 	cfg  *config.Config
 	feed feed
+	// box keeps what the server has not been told; only iterations use it.
+	box *outbox
 }
 
 func (r branchRun) milestoneID() (int64, error) {
@@ -52,6 +55,12 @@ func prepareBranch(ctx context.Context, r branchRun) error {
 	current, err := r.repo.CurrentBranch(ctx)
 	if err != nil {
 		return err
+	}
+	// Before the catch-up and the drift check, which both read the local branch.
+	if recorded != "" {
+		if err := r.fetch(ctx, id); err != nil {
+			return err
+		}
 	}
 	// Before the drift check, which judges against the initiative branch.
 	if r.plan.InitiativeBranch != "" {
@@ -88,6 +97,24 @@ func prepareBranch(ctx context.Context, r branchRun) error {
 		return r.fastForwardStale(ctx, id, *report)
 	}
 	return nil
+}
+
+// fetch brings in what other clones of a hosted project committed to the
+// recorded branch.
+func (r branchRun) fetch(ctx context.Context, id int64) error {
+	in, err := drift.NewInput(ctx, r.svc, r.cfg, r.repo.Dir, id)
+	if err != nil {
+		return err
+	}
+	in.Repo = r.repo
+	done, err := in.Fetch(ctx, drift.FetchApply)
+	if errors.Is(err, errs.ErrNeedsHuman) {
+		r.feed.printf("■ %v\n", err)
+	}
+	if done != "" {
+		r.feed.printf("%s\n", done)
+	}
+	return err
 }
 
 // fastForwardStale brings an unstarted branch that carries nothing of its own
@@ -276,19 +303,27 @@ func firstRef(ctx context.Context, repo git.Repo, remote, branch string) (string
 }
 
 // recordHead records the branch tip as the milestone's head after an
-// iteration, even when ctx is cancelled. A failure is reported, not returned.
-func recordHead(ctx context.Context, r branchRun) {
+// iteration, even when ctx is cancelled, keeping it in u until the server has
+// it. A failure is reported and returned.
+func recordHead(ctx context.Context, r branchRun, u *unreported) error {
 	ctx = context.WithoutCancel(ctx)
 	id, err := r.milestoneID()
 	if err == nil {
 		var head string
 		if head, err = r.repo.RevParse(ctx, "HEAD"); err == nil {
-			err = r.svc.RecordMilestoneHead(ctx, id, head)
+			u.Head = head
+			u.add(stepRecordHead)
+			r.keep(u)
+			if err = r.svc.RecordMilestoneHead(ctx, id, head); err == nil {
+				u.drop(stepRecordHead)
+				r.keep(u)
+			}
 		}
 	}
 	if err != nil {
 		r.feed.printf("■ could not record head: %v\n", err)
 	}
+	return err
 }
 
 func refName(ref string) string {

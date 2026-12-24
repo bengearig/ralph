@@ -26,7 +26,7 @@ func (e *planEnv) inboxLen() int {
 		e.t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	n, err := a.st.CountIndexQueue(ctx, a.project.Project.ID)
+	n, err := a.local.st.CountIndexQueue(ctx, a.local.project.Project.ID)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func (e *planEnv) seedNotes(n int) {
 	}
 	defer func() { _ = a.Close() }()
 	for i := range n {
-		if _, err := a.svc.CreateDocument(ctx, service.DocumentInput{
+		if _, err := a.local.svc.CreateDocument(ctx, service.DocumentInput{
 			Kind: domain.DocNote, Title: fmt.Sprintf("Note %d", i), Body: fmt.Sprintf("body %d", i),
 		}); err != nil {
 			e.t.Fatal(err)

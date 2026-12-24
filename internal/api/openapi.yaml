@@ -17,6 +17,7 @@ info:
     - none: no key.
     - read: a read or write grant on the project.
     - write: a write grant on the project.
+    - read/write: a read or write grant on the project; a request that would change something needs write.
     - admin: a server administrator; no grant is needed.
     - admin+write: a server administrator who also has a write grant on the project.
 
@@ -28,10 +29,11 @@ info:
     Creating or changing what is under an archived initiative or document is `archived` too.
 
     **Requests.** A route with a request body requires `Content-Type: application/json`; a body whose
-    fields are all optional is still sent, as `{}`. An unknown field, an unknown query parameter, a
-    body on a route that takes none and data after the JSON value are `invalid`. Booleans are `true`
-    or `false`. A list-valued parameter is repeated. Bodies larger than the server's limit are
-    `too_large`. The health check ignores query parameters and a body.
+    fields are all optional is still sent, as `{}`, unless the operation marks the body as not required.
+    An unknown field, an unknown query parameter, a body on a route that takes none and data after the
+    JSON value are `invalid`. Booleans are `true` or `false`. A list-valued parameter is repeated.
+    Bodies larger than the server's limit are `too_large`. The health check ignores query parameters and
+    a body.
 
     **IDs and times.** IDs are accepted in display form in any case (`T-12`, `t-12`) or as a bare
     number, and returned in display form. Events and card jobs use plain integers. Webhooks and
@@ -46,7 +48,15 @@ info:
     **Concurrent edits.** A read of a single resource sends an `ETag`. An operation that accepts
     `If-Match` is refused with `version_mismatch` when the resource no longer has that tag; without the
     header the last write wins. An operation that does not accept `If-Match` answers `invalid` when
-    one is sent.
+    one is sent. This refusal is a 412.
+
+    **Client version.** Every response to an authenticated request has a `Ralph-Version` header that
+    names the server's build: its release tag, or for an unreleased build its version and, when known,
+    its commit, separated by a space. A client may send the same header for its own build. Any
+    operation that needs a key then refuses it with a 409 `version_mismatch`, whether or not the
+    operation lists a 409, unless both builds are the same release or are unreleased builds of the
+    same commit. A build that names neither a release nor a commit matches none. The message names the
+    server's version. A request without the header is accepted.
 
     **Errors.** Every error has the `Error` body, except the health check's 503. Every response has an
     `X-Request-Id` header. A path that is not a route is `not_found`, and a known path with another
@@ -72,6 +82,9 @@ tags:
   - name: principals
   - name: keys
   - name: grants
+  - name: work
+  - name: plan
+  - name: imports
 
 paths:
   /v1/health:
@@ -483,6 +496,10 @@ paths:
             items: {$ref: "#/components/schemas/TaskStatus"}
           description: Only the tasks in one of these statuses. Repeat the parameter.
         - {$ref: "#/components/parameters/IncludeArchived"}
+        - name: origin_ids
+          in: query
+          schema: {type: boolean, default: false}
+          description: Fill `origin_ids` of the tasks.
         - {$ref: "#/components/parameters/Limit"}
         - {$ref: "#/components/parameters/Cursor"}
       responses:
@@ -749,7 +766,15 @@ paths:
       tags: [one-off tasks]
       operationId: convertOneOffTask
       summary: Turn a one-off task into an ordinary initiative
-      description: "Access: write."
+      description: |-
+        Access: write.
+
+        The body may be left out.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConvertOneOffTask"}
       responses:
         "200":
           description: The task with the initiative and milestone that now hold it.
@@ -761,6 +786,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
@@ -1780,6 +1806,1087 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /v1/projects/{slug}/work/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {name: id, in: path, required: true, schema: {type: string}, description: "A milestone or task ID, such as `M-3` or `T-3`, with its prefix."}
+    get:
+      tags: [work]
+      operationId: resolveWork
+      summary: Read the work a milestone or one-off task ID names
+      description: |-
+        Access: read.
+
+        A one-off is named by its task ID, and its hidden milestone is in `milestone_id`. A task of a
+        milestone is `invalid`, and so is a number without a prefix.
+      responses:
+        "200":
+          description: The work.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Work"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/initiatives/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [work]
+      operationId: getWorkInitiative
+      summary: Read an initiative, the hidden one of a one-off included
+      description: "Access: read."
+      responses:
+        "200":
+          description: The initiative.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Initiative"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [work]
+      operationId: listWorkMilestones
+      summary: List the milestones, the hidden ones of one-offs included
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of milestones.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MilestonePage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [work]
+      operationId: getWorkMilestone
+      summary: Read a milestone, the hidden one of a one-off included
+      description: "Access: read."
+      responses:
+        "200":
+          description: The milestone.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/ref:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [work]
+      operationId: getMilestoneWork
+      summary: Read the work of a milestone
+      description: "Access: read."
+      responses:
+        "200":
+          description: The work.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Work"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/next-task:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [work]
+      operationId: getWorkNextTask
+      summary: Read the next task of a milestone, a one-off's hidden one included
+      description: |-
+        Access: read.
+
+        A milestone with no next task is `not_found`.
+      responses:
+        "200":
+          description: The task, as a read of it sends it.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/repository:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [work]
+      operationId: getMilestoneRepository
+      summary: Read the repository a milestone's work is in
+      description: "Access: read."
+      responses:
+        "200":
+          description: The repository.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/initiative-git:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [work]
+      operationId: getMilestoneInitiativeGit
+      summary: Read the recorded branch of a milestone's initiative
+      description: "Access: read."
+      responses:
+        "200":
+          description: The record, both empty when there is none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InitiativeGit"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/writable:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [work]
+      operationId: checkWorkMilestoneWritable
+      summary: Check that a milestone, a one-off's hidden one included, can be changed
+      description: |-
+        Access: read.
+
+        An archived project or initiative is `archived`.
+      responses:
+        "204":
+          description: It can be changed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/git:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestoneGit
+      summary: Record a milestone's branch, base and head
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        What is sent replaces the record. Recorded commits need a branch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordMilestoneGit"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/head:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestoneHead
+      summary: Record the head of a milestone's branch
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        An empty head clears it; any other needs a recorded branch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordMilestoneHead"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/pull-request:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestonePullRequest
+      summary: Record a milestone's pull request
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        Recording the same pull request again changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordPullRequest"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [work]
+      operationId: clearMilestonePullRequest
+      summary: Remove a milestone's recorded pull request
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+      responses:
+        "200":
+          description: The milestone and the record removed, left out when there was none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PullRequestRemoval"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/claims:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [work]
+      operationId: listClaims
+      summary: List the claims on milestones, a one-off's hidden one included
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of claims, in milestone order.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClaimPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/claim:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: claimMilestone
+      summary: Claim a milestone for a run
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        A milestone has one claim, which never expires. Its holder may claim it again, which
+        replaces the claim; another holder is refused with `claimed`, naming who has it.
+        While it lasts, deleting, archiving or converting anything that touches the milestone
+        is refused with `claimed`, forced or not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ClaimMilestone"}
+      responses:
+        "200":
+          description: The claim.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Claim"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [work]
+      operationId: releaseClaim
+      summary: Release a milestone's claim
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        Give `holder` to release that holder's claim, refused with `claimed` for another's, or
+        `force=true` to release whoever has it, never both.
+      parameters:
+        - name: holder
+          in: query
+          schema: {type: string}
+          description: The holder whose claim to release.
+        - name: force
+          in: query
+          schema: {type: boolean, default: false}
+          description: Release the claim, whoever holds it.
+      responses:
+        "200":
+          description: The claim released, left out when there was none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClaimRelease"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/merged:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    put:
+      tags: [work]
+      operationId: recordMilestoneMerged
+      summary: Record that a milestone has merged
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        The first recorded time stands.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordMilestoneMerged"}
+      responses:
+        "200":
+          description: The milestone, and whether this request recorded the merge.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MilestoneMerge"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/milestones/{id}/drift-resolution:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    post:
+      tags: [work]
+      operationId: applyDriftResolution
+      summary: Apply a resolution of a milestone's drift
+      description: |-
+        Access: write.
+
+        A one-off's hidden milestone is accepted.
+        Everything is applied or nothing is. A recorded branch, base or head that is no longer
+        the `expected` one is `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApplyDriftResolution"}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/commit:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    put:
+      tags: [tasks]
+      operationId: recordTaskCommit
+      summary: Record the commit made for a task
+      description: |-
+        Access: write.
+
+        An empty commit clears it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordTaskCommit"}
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/reopen:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    post:
+      tags: [tasks]
+      operationId: reopenTask
+      summary: Send a DONE task whose work was lost back to TODO
+      description: |-
+        Access: write.
+
+        Clears the task's commit and notes the reason. Repeating the reopen changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReopenTask"}
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/tasks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [work]
+      operationId: listWorkTasks
+      summary: List the tasks, without their notes, a one-off's hidden milestone accepted
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/InitiativeFilter"}
+        - name: milestone_id
+          in: query
+          schema: {type: string}
+          description: Only the tasks of this milestone.
+        - name: statuses
+          in: query
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/TaskStatus"}
+          description: Only the tasks in one of these statuses. Repeat the parameter.
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - name: origin_ids
+          in: query
+          schema: {type: boolean, default: false}
+          description: Fill `origin_ids` of the tasks.
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of tasks.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/initiatives/{id}/source/check:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [work]
+      operationId: checkWorkInitiativeSource
+      summary: Check whether the source issue of any initiative has drifted
+      description: |-
+        Access: write.
+
+        The hidden initiative of a one-off is accepted.
+      responses:
+        "200":
+          description: The outcome.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InitiativeSourceCheck"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/initiatives/{id}/source/accept:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [work]
+      operationId: acceptWorkInitiativeSource
+      summary: Record the source issue's text of any initiative as reviewed
+      description: |-
+        Access: write.
+
+        The hidden initiative of a one-off is accepted.
+      responses:
+        "200":
+          description: The outcome.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/work/initiatives/{id}/source/refresh:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    post:
+      tags: [work]
+      operationId: refreshWorkInitiativeSource
+      summary: Replace any initiative's brief with the source issue's text
+      description: |-
+        Access: write.
+
+        The hidden initiative of a one-off is accepted.
+      responses:
+        "200":
+          description: The outcome.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceRefresh"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/git:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [initiatives]
+      operationId: getInitiativeGit
+      summary: Read an initiative's recorded branch
+      description: "Access: read."
+      responses:
+        "200":
+          description: The record, both empty when there is none.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InitiativeGit"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    put:
+      tags: [initiatives]
+      operationId: recordInitiativeGit
+      summary: Record an initiative's branch and base commit
+      description: "Access: write."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordInitiativeGit"}
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InitiativeGit"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    delete:
+      tags: [initiatives]
+      operationId: clearInitiativeGit
+      summary: Remove an initiative's recorded branch
+      description: "Access: write."
+      responses:
+        "204":
+          description: No branch is recorded.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}/pull-request-link:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [milestones]
+      operationId: getPullRequestLink
+      summary: Read the link to a milestone's recorded pull request
+      description: "Access: read."
+      responses:
+        "200":
+          description: The link, left out when no pull request is recorded.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MilestonePullRequestLink"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/writable:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [projects]
+      operationId: checkProjectWritable
+      summary: Check that the project can be changed
+      description: |-
+        Access: read.
+
+        An archived project is `archived`.
+      responses:
+        "204":
+          description: It can be changed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/writable:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [initiatives]
+      operationId: checkInitiativeWritable
+      summary: Check that the initiative can be changed
+      description: |-
+        Access: read.
+
+        An archived project or initiative is `archived`.
+      responses:
+        "204":
+          description: It can be changed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}/writable:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [milestones]
+      operationId: checkMilestoneWritable
+      summary: Check that the milestone can be changed
+      description: |-
+        Access: read.
+
+        An archived project or initiative is `archived`.
+      responses:
+        "204":
+          description: It can be changed.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/card-key:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [cards]
+      operationId: getInitiativeCardKey
+      summary: Read the key of the initiative's card
+      description: |-
+        Access: read.
+
+        Empty without a task manager or a card. Without a task manager the ID is not looked up.
+      responses:
+        "200":
+          description: The key.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/initiatives/{id}/card-request:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/InitiativeID"}
+    get:
+      tags: [cards]
+      operationId: getInitiativeCardRequest
+      summary: Read what the initiative's card is built from
+      description: |-
+        Access: read.
+
+        With a task manager, a store without an identifier is given one.
+      responses:
+        "200":
+          description: The card request and the resource the card hangs from.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRequest"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}/card-key:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [cards]
+      operationId: getMilestoneCardKey
+      summary: Read the key of the milestone's card
+      description: |-
+        Access: read.
+
+        Empty without a task manager or a card. Without a task manager the ID is not looked up.
+      responses:
+        "200":
+          description: The key.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/milestones/{id}/card-request:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/MilestoneID"}
+    get:
+      tags: [cards]
+      operationId: getMilestoneCardRequest
+      summary: Read what the milestone's card is built from
+      description: |-
+        Access: read.
+
+        With a task manager, a store without an identifier is given one.
+      responses:
+        "200":
+          description: The card request and the resource the card hangs from.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRequest"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/card-key:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    get:
+      tags: [cards]
+      operationId: getTaskCardKey
+      summary: Read the key of the task's card
+      description: |-
+        Access: read.
+
+        Empty without a task manager or a card. Without a task manager the ID is not looked up.
+        A task without a card of its own has its milestone's key.
+      responses:
+        "200":
+          description: The key.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/tasks/{id}/card-request:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {$ref: "#/components/parameters/TaskID"}
+    get:
+      tags: [cards]
+      operationId: getTaskCardRequest
+      summary: Read what the task's card is built from
+      description: |-
+        Access: read.
+
+        With a task manager, a store without an identifier is given one.
+        The parent of a one-off task is its hidden milestone.
+      responses:
+        "200":
+          description: The card request and the resource the card hangs from.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CardRequest"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/store-id:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [cards]
+      operationId: getStoreID
+      summary: Read the identifier that stamps the store's cards
+      description: "Access: read."
+      responses:
+        "200":
+          description: The identifier, empty with source `none`.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StoreID"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/sources/initiatives:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [sources]
+      operationId: listSourceInitiatives
+      summary: List the initiatives that have a source issue
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/IncludeArchived"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of them.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceTargetPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/sources/one-off-tasks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [sources]
+      operationId: listSourceOneOffTasks
+      summary: List the one-off tasks that have a source issue
+      description: "Access: read."
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of them.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceTargetPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/sources/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+      - {name: id, in: path, required: true, schema: {type: string}, description: "An initiative or one-off task ID, such as `I-3` or `T-3`, with its prefix."}
+    get:
+      tags: [sources]
+      operationId: resolveSource
+      summary: Read which initiative holds the source link of an ID
+      description: |-
+        Access: read.
+
+        For a one-off task that is its hidden initiative. A task of a milestone is `invalid`, and so is a number
+        without a prefix.
+      responses:
+        "200":
+          description: The owner of the link.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceTarget"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/plan/files:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [plan]
+      operationId: exportPlanFiles
+      summary: Read the plan as the files of a plan directory
+      description: |-
+        Access: read.
+
+        All files are sent at once. A store without an identifier, which names its ID file, is given one.
+        A file that is not valid UTF-8 is `invalid`.
+      parameters:
+        - name: taken
+          in: query
+          schema: {type: array, items: {type: string}}
+          description: Store identifiers a new one must not take. Repeat the parameter.
+      responses:
+        "200":
+          description: The files, by path relative to the plan directory.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PlanFiles"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
   /v1/projects:
     get:
       tags: [projects]
@@ -1987,6 +3094,49 @@ paths:
       responses:
         "201":
           description: The repository.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/repositories/bind:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [repositories]
+      operationId: bindRepository
+      summary: Find or add the binding of a clone's repository
+      description: |-
+        Access: read/write.
+
+        Remote URLs name the same repository when their host, in any case, owner and repository name
+        match, so the `http`, `https`, `ssh` and `user@host:path` forms are equal and a `.git` suffix is
+        ignored. A repository bound to that URL is returned, under whatever name it has, and needs only
+        read. Otherwise the repository called `name` that has no remote URL is given this one, or, when
+        the name is free, a repository is added, the project's first becoming primary. Both need write.
+        A `name` bound to another URL is `conflict`; choose another name.
+        A URL with credentials or that cannot be parsed is `invalid`, and no error repeats it.
+        An archived project accepts this, as it does the other repository operations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BindRepository"}
+      responses:
+        "200":
+          description: The repository, found or given the URL.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "201":
+          description: The repository added.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Repository"}
@@ -2391,6 +3541,186 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /v1/projects/{slug}/imports:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [imports]
+      operationId: listImports
+      summary: List the import records, without their content, by path
+      description: "Access: read."
+      parameters:
+        - name: statuses
+          in: query
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/ImportStatus"}
+          description: Only the records in one of these statuses. Repeat the parameter.
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: A page of import records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+    post:
+      tags: [imports]
+      operationId: queueImports
+      summary: Queue files for import
+      description: |-
+        Access: write.
+
+        The client reads the files and sends their text. All are queued or none is.
+        A request over the server's `server.max_body_bytes` is `too_large`; send fewer files.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueueImports"}
+      responses:
+        "200":
+          description: What queueing did for each file.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueuedImports"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/record:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: Read an import record with its content
+      description: "Access: read."
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: {type: string}
+          description: The record's path.
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Import"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/as-new:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [imports]
+      operationId: importAsNew
+      summary: Import each file as one new document
+      description: |-
+        Access: write.
+
+        Each file is imported on its own, so one that fails does not stop the others.
+        A request over the server's `server.max_body_bytes` is `too_large`; send fewer files.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportAsNew"}
+      responses:
+        "200":
+          description: What happened to each file.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportedFiles"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/resolve:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [imports]
+      operationId: resolveImport
+      summary: Resolve a pending or deferred import
+      description: |-
+        Access: write.
+
+        `skipped` and `deferred` need a note.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResolveImport"}
+      responses:
+        "200":
+          description: The record with its content.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Import"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /v1/projects/{slug}/imports/tasks:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [imports]
+      operationId: importTask
+      summary: Create a task directly in a status, from an existing tracker
+      description: |-
+        Access: write.
+
+        The reason is recorded as a note.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportTask"}
+      responses:
+        "201":
+          description: The task created.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Task"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
 components:
   securitySchemes:
     bearer:
@@ -2491,6 +3821,9 @@ components:
     RequestID:
       schema: {type: string}
       description: The ID the server gave the request, also in its log.
+    RalphVersion:
+      schema: {type: string}
+      description: The server's build, on a response to an authenticated request.
 
   responses:
     BadRequest:
@@ -2513,6 +3846,7 @@ components:
       description: "Codes: `forbidden`. The caller lacks the access the operation needs."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -2520,6 +3854,7 @@ components:
       description: "Codes: `not_found`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -2527,15 +3862,17 @@ components:
       description: "Codes: `method_not_allowed`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
         Allow:
           schema: {type: string}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Conflict:
-      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `conflict`."
+      description: "Codes: `invalid_transition`, `archived`, `needs_force`, `document_choice_required`, `last_admin`, `claimed`, `conflict`, `version_mismatch`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -2543,6 +3880,7 @@ components:
       description: "Codes: `version_mismatch`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -2550,6 +3888,7 @@ components:
       description: "Codes: `too_large`."
       headers:
         X-Request-Id: {$ref: "#/components/headers/RequestID"}
+        Ralph-Version: {$ref: "#/components/headers/RalphVersion"}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -2584,6 +3923,26 @@ components:
         code: {$ref: "#/components/schemas/ErrorCode"}
         message: {type: string}
         request_id: {type: string}
+        document_choice: {$ref: "#/components/schemas/DocumentChoice"}
+    DocumentChoice:
+      type: object
+      description: Sent with `document_choice_required`.
+      required: [initiative, documents, suggested]
+      properties:
+        initiative: {type: string}
+        documents:
+          type: array
+          items: {$ref: "#/components/schemas/DocumentSummary"}
+        suggested:
+          type: array
+          items: {$ref: "#/components/schemas/DocumentSummary"}
+    DocumentSummary:
+      type: object
+      required: [id, kind, title]
+      properties:
+        id: {type: string}
+        kind: {$ref: "#/components/schemas/DocumentKind"}
+        title: {type: string}
     ErrorCode:
       type: string
       enum:
@@ -2597,6 +3956,7 @@ components:
         - needs_force
         - document_choice_required
         - last_admin
+        - claimed
         - conflict
         - version_mismatch
         - too_large
@@ -2620,6 +3980,18 @@ components:
     DocumentKind:
       type: string
       enum: [brief, architecture, design, decision, reference, note]
+    ImportStatus:
+      type: string
+      enum: [pending, done, skipped, deferred]
+    ImportRelation:
+      type: string
+      enum: [created, updated, decision]
+    ImportOutcomeKind:
+      type: string
+      enum: [new, changed, unchanged, queued]
+    AsNewOutcomeKind:
+      type: string
+      enum: [created, skipped, refused, failed]
     ResourceKind:
       type: string
       enum: [initiative, milestone, task, document]
@@ -2727,6 +4099,7 @@ components:
       properties:
         id: {type: string}
         initiative_id: {type: string}
+        repository: {type: string, description: "Left out for the primary repository."}
         slug: {type: string}
         title: {type: string}
         description: {type: string}
@@ -2755,6 +4128,9 @@ components:
         id: {type: string}
         milestone_id: {type: string, description: "Left out for a one-off task."}
         one_off: {type: boolean}
+        repository:
+          type: string
+          description: "The repository of a one-off task; left out for the primary repository and for other tasks."
         title: {type: string}
         description: {type: string}
         acceptance_criteria: {type: string}
@@ -3022,6 +4398,7 @@ components:
       properties:
         initiative_id: {type: string}
         include_archived: {type: boolean}
+        include_in_sync: {type: boolean}
         created_after: {type: string, format: date}
         apply: {type: boolean}
 
@@ -3102,6 +4479,214 @@ components:
           type: array
           items: {$ref: "#/components/schemas/Initiative"}
         next_cursor: {type: string}
+    WorkRef:
+      type: object
+      required: [id, slug, title]
+      properties:
+        id: {type: string}
+        slug: {type: string}
+        title: {type: string}
+    Work:
+      type: object
+      required: [display_id, milestone_id, one_off, initiative, milestone]
+      properties:
+        display_id: {type: string, description: "The task ID of a one-off, otherwise the milestone ID."}
+        milestone_id: {type: string}
+        task_id: {type: string, description: "Only of a one-off."}
+        one_off: {type: boolean}
+        initiative: {$ref: "#/components/schemas/WorkRef"}
+        milestone: {$ref: "#/components/schemas/WorkRef"}
+    InitiativeGit:
+      type: object
+      required: [branch, base_commit]
+      properties:
+        branch: {type: string}
+        base_commit: {type: string}
+    RecordInitiativeGit:
+      type: object
+      additionalProperties: false
+      required: [branch, base_commit]
+      properties:
+        branch: {type: string, minLength: 1}
+        base_commit: {type: string, minLength: 1}
+    RecordMilestoneGit:
+      type: object
+      additionalProperties: false
+      required: [branch, base_commit, head_commit]
+      properties:
+        branch: {type: string}
+        base_commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+        head_commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+    RecordMilestoneHead:
+      type: object
+      additionalProperties: false
+      required: [head_commit]
+      properties:
+        head_commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+    RecordTaskCommit:
+      type: object
+      additionalProperties: false
+      required: [commit]
+      properties:
+        commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+    RecordPullRequest:
+      type: object
+      additionalProperties: false
+      required: [provider, namespace, repository, number]
+      properties:
+        provider: {type: string, minLength: 1}
+        namespace: {type: string, minLength: 1}
+        repository: {type: string, minLength: 1}
+        number: {type: integer, minimum: 1}
+    PullRequestRemoval:
+      type: object
+      required: [milestone]
+      properties:
+        removed: {$ref: "#/components/schemas/PullRequest"}
+        milestone: {$ref: "#/components/schemas/Milestone"}
+    ClaimMilestone:
+      type: object
+      additionalProperties: false
+      required: [holder, host]
+      properties:
+        holder: {type: string, description: "The claiming clone's ID, at most 255 bytes."}
+        host: {type: string, description: "A name for the holder's machine, at most 255 bytes."}
+    Claim:
+      type: object
+      required: [milestone_id, work, holder, host, started_at]
+      properties:
+        milestone_id: {type: string}
+        work: {type: string, description: "What is run: the milestone's ID, or a one-off task's."}
+        holder: {type: string}
+        host: {type: string}
+        principal: {type: string, description: The name of the principal that claimed.}
+        started_at: {type: string, format: date-time}
+    ClaimPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Claim"}
+        next_cursor: {type: string}
+    ClaimRelease:
+      type: object
+      properties:
+        released: {$ref: "#/components/schemas/Claim"}
+    RecordMilestoneMerged:
+      type: object
+      additionalProperties: false
+      required: [merged_at]
+      properties:
+        merged_at: {type: string, format: date-time}
+    MilestoneMerge:
+      type: object
+      required: [recorded, milestone]
+      properties:
+        recorded: {type: boolean}
+        milestone: {$ref: "#/components/schemas/Milestone"}
+    ReopenTask:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1}
+    ApplyDriftResolution:
+      type: object
+      additionalProperties: false
+      required: [expected]
+      properties:
+        expected:
+          allOf: [{$ref: "#/components/schemas/RecordMilestoneGit"}]
+          description: The record the resolution was computed against.
+        record:
+          allOf: [{$ref: "#/components/schemas/RecordMilestoneGit"}]
+          description: Replaces the milestone's record; left out, the record is kept.
+        reopen:
+          type: array
+          items: {type: string}
+          description: DONE tasks of the milestone to send back to TODO.
+        reason: {type: string, description: "Why they are reopened; needed with `reopen`."}
+        commits:
+          type: array
+          items: {$ref: "#/components/schemas/DriftCommit"}
+    DriftCommit:
+      type: object
+      additionalProperties: false
+      required: [task_id, commit]
+      properties:
+        task_id: {type: string}
+        commit: {type: string, description: "40 or 64 lowercase hexadecimal characters, or empty."}
+        note: {type: string, description: "Added to the task when not empty."}
+    PullRequestLink:
+      type: object
+      required: [id, title, url]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        url: {type: string}
+    MilestonePullRequestLink:
+      type: object
+      properties:
+        link: {$ref: "#/components/schemas/PullRequestLink"}
+    CardKey:
+      type: object
+      required: [key]
+      properties:
+        key: {type: string}
+    CardParent:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: {$ref: "#/components/schemas/CardKind"}
+        id: {type: string}
+    CardRequest:
+      type: object
+      required: [kind, id, title, description]
+      properties:
+        kind: {$ref: "#/components/schemas/CardKind"}
+        id: {type: string}
+        title: {type: string}
+        description: {type: string}
+        parent_key: {type: string}
+        status: {type: string}
+        store_id: {type: string}
+        sprint: {type: string}
+        parent: {$ref: "#/components/schemas/CardParent"}
+    StoreID:
+      type: object
+      required: [store_id, source]
+      properties:
+        store_id: {type: string}
+        source: {type: string, enum: [config, store, none]}
+    SourceTarget:
+      type: object
+      required: [initiative_id, display]
+      properties:
+        initiative_id: {type: string}
+        task_id: {type: string, description: "Only of a one-off."}
+        display: {type: string, description: "The ID to show a person."}
+    SourceTargetPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/SourceTarget"}
+        next_cursor: {type: string}
+    PlanFile:
+      type: object
+      required: [path, content]
+      properties:
+        path: {type: string}
+        content: {type: string}
+    PlanFiles:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/PlanFile"}
     MilestonePage:
       type: object
       required: [items]
@@ -3243,6 +4828,7 @@ components:
         depends_on:
           type: array
           items: {$ref: "#/components/schemas/IDInput"}
+        repository: {type: string, description: "Name of a bound repository; absent or empty for the primary."}
     UpdateMilestone:
       type: object
       additionalProperties: false
@@ -3255,6 +4841,12 @@ components:
           nullable: true
           description: Replaces the whole set; an empty list clears it.
           items: {$ref: "#/components/schemas/IDInput"}
+        repository:
+          type: string
+          nullable: true
+          description: |-
+            Name of a bound repository; empty returns the milestone to the primary. Another repository is
+            `conflict` once the milestone has a recorded branch, commit or pull request.
     CreateTask:
       type: object
       additionalProperties: false
@@ -3296,6 +4888,138 @@ components:
         title: {type: string, minLength: 1}
         description: {type: string}
         acceptance_criteria: {type: string}
+        repository: {type: string, description: "Name of a bound repository; absent or empty for the primary."}
+    ConvertOneOffTask:
+      type: object
+      additionalProperties: false
+      properties:
+        repository:
+          type: string
+          nullable: true
+          description: |-
+            Name of a bound repository; empty for the primary, absent to keep the task's. Another repository
+            is `conflict` once the task has a recorded branch, commit or pull request.
+    ImportFile:
+      type: object
+      additionalProperties: false
+      required: [path, content]
+      properties:
+        path: {type: string, minLength: 1, description: "Relative to the project, clean and slash-separated."}
+        content: {type: string}
+    QueueImports:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/ImportFile"}
+    ImportAsNew:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/ImportFile"}
+        kind:
+          type: string
+          description: The documents' kind; `reference` when left out.
+        initiative_id:
+          description: Left out for project-wide documents.
+          oneOf:
+            - {type: string}
+            - {type: integer, format: int64, minimum: 1}
+        again: {type: boolean, description: Create a new document even for a file already imported.}
+    ImportOutcome:
+      type: object
+      required: [path, outcome]
+      properties:
+        path: {type: string}
+        outcome: {$ref: "#/components/schemas/ImportOutcomeKind"}
+    QueuedImports:
+      type: object
+      required: [queued]
+      properties:
+        queued:
+          type: array
+          items: {$ref: "#/components/schemas/ImportOutcome"}
+    AsNewOutcome:
+      type: object
+      required: [path, outcome]
+      properties:
+        path: {type: string}
+        outcome: {$ref: "#/components/schemas/AsNewOutcomeKind"}
+        document: {type: string}
+        reason: {type: string}
+    ImportedFiles:
+      type: object
+      required: [imported]
+      properties:
+        imported:
+          type: array
+          items: {$ref: "#/components/schemas/AsNewOutcome"}
+    ImportLink:
+      type: object
+      required: [document, relation]
+      properties:
+        document: {type: string}
+        relation: {$ref: "#/components/schemas/ImportRelation"}
+    Import:
+      type: object
+      required: [path, status, content_hash, size, queued_at, changed, links]
+      properties:
+        path: {type: string}
+        status: {$ref: "#/components/schemas/ImportStatus"}
+        content_hash: {type: string}
+        size: {type: integer, format: int64}
+        note: {type: string}
+        queued_at: {type: string, format: date-time}
+        processed_at: {type: string, format: date-time}
+        changed: {type: boolean, description: The content differs from what was last resolved as done.}
+        links:
+          type: array
+          items: {$ref: "#/components/schemas/ImportLink"}
+        content: {type: string, description: Left out of lists.}
+    ImportPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Import"}
+        next_cursor: {type: string}
+    ImportLinkInput:
+      type: object
+      additionalProperties: false
+      required: [document, relation]
+      properties:
+        document: {$ref: "#/components/schemas/IDInput"}
+        relation: {$ref: "#/components/schemas/ImportRelation"}
+    ResolveImport:
+      type: object
+      additionalProperties: false
+      required: [path, status]
+      properties:
+        path: {type: string, minLength: 1}
+        status: {type: string, description: "`done`, `skipped` or `deferred`."}
+        note: {type: string}
+        links:
+          type: array
+          items: {$ref: "#/components/schemas/ImportLinkInput"}
+    ImportTask:
+      type: object
+      additionalProperties: false
+      required: [milestone_id, title, status, reason]
+      properties:
+        milestone_id: {$ref: "#/components/schemas/IDInput"}
+        title: {type: string, minLength: 1}
+        description: {type: string}
+        acceptance_criteria: {type: string}
+        status: {type: string, description: "`PROPOSED`, `TODO`, `BLOCKED`, `DONE` or `CANCELLED`."}
+        reason: {type: string, minLength: 1}
+        source: {type: string}
+        position: {type: integer, minimum: 0}
     CreateDocument:
       type: object
       additionalProperties: false
@@ -3358,6 +5082,7 @@ components:
             - {type: string}
             - {type: integer, format: int64, minimum: 1}
         include_archived: {type: boolean}
+        include_in_sync: {type: boolean, description: "The report lists the work already in sync."}
     QueueCardReconcile:
       type: object
       additionalProperties: false
@@ -3376,6 +5101,16 @@ components:
       additionalProperties: false
       properties:
         name: {type: string, nullable: true}
+    BindRepository:
+      type: object
+      additionalProperties: false
+      required: [name, remote_url]
+      properties:
+        name: {type: string, description: "The name to complete or add."}
+        remote_url:
+          type: string
+          description: An http, https, ssh or scp-like URL without credentials, a query or a fragment; an ssh user name is allowed.
+        base_branch: {type: string, description: "Of a repository that is added; `main` when absent or blank."}
     AddRepository:
       type: object
       additionalProperties: false

@@ -1,6 +1,6 @@
 ---
 title: ralph sync
-order: 24
+order: 26
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -15,8 +15,9 @@ Fast-forward the base branch to its remote
 ralph sync [flags]
 ```
 
-Brings the local base branch (the base branch of the project's primary
-repository) up to date with its remote (git.remote) by fast-forward only.
+Brings the local base branch up to date with its remote (git.remote) by
+fast-forward only. It is the base branch of the project's primary repository, or
+in a connected clone of the repository remote.repository names.
 
 Sync fetches only that one branch from that one remote, then fast-forwards the
 local branch to it. It never pushes, never creates a merge commit, never
@@ -24,7 +25,9 @@ rewrites history, never deletes anything unless --delete-branches says so, and
 never switches branches. A local base branch that is ahead of the remote is
 left alone with a warning. If the branches have diverged, or the base branch is
 checked out with uncommitted changes, sync says why and changes nothing. It
-takes no action while a loop is running.
+takes no action while a loop is running. In a connected clone, a milestone
+another clone has claimed is not recorded as merged, nor is its initiative's
+branch retired, and a warning names the claim.
 
 --dry-run makes every check, the fetch included (which updates only the
 remote-tracking branch), and prints what would happen without moving the base
@@ -48,6 +51,8 @@ warning.
 
 Unless --dry-run is set, sync also records every finished milestone it finds
 merged into the local base branch, so the plan knows the milestone merged.
+Milestones of other repositories are skipped. Initiative branches are kept in the
+primary repository only, so a clone of another one retires none.
 
 Syncing is a person's action, so there is no MCP tool for it.
 

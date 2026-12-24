@@ -49,6 +49,8 @@ type fakeLoopHarness struct {
 	calls atomic.Int32
 	// behave replaces the default of finishing the task as DONE.
 	behave func(ctx context.Context, taskID string) (harness.Result, error)
+	// session, when set, runs the whole session instead.
+	session func(ctx context.Context, req harness.Request) (harness.Result, error)
 }
 
 func (h *fakeLoopHarness) Name() string { return "fake" }
@@ -57,6 +59,9 @@ func (h *fakeLoopHarness) Command(harness.Request) []string { return []string{"f
 
 func (h *fakeLoopHarness) Run(ctx context.Context, req harness.Request) (harness.Result, error) {
 	h.calls.Add(1)
+	if h.session != nil {
+		return h.session(ctx, req)
+	}
 	var next service.TaskView
 	if h.task != "" {
 		next.ID = h.task

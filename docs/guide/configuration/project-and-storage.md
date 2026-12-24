@@ -5,7 +5,7 @@ order: 1
 
 # Project and storage
 
-What your project is called, and where its database and plan files are.
+What your project is called, where its database and plan files are, and the hosted ralph a clone is connected to.
 
 ## Project
 
@@ -43,3 +43,23 @@ file systems that are refused. SQLite's locks are not reliable on those, so the 
 | `plan.dir` | `.ralph/plan` | The directory of the [committed plan files](../systems/plan-sharing.md). A relative path is taken from the project directory. Empty also means `.ralph/plan`. |
 
 Use the same value in every clone.
+
+## Remote
+
+The [hosted ralph](../operating/hosted-server.md) a clone is connected to. A clone is connected when `remote.url` is set.
+[`ralph connect`](../reference/cli/connect.md) sets these and records the approval below.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `remote.url` | `""` | The server's address: an `https` URL, or an `http` URL to `localhost` or a loopback IP address, with no user name, password, query or fragment. It cannot be set in the global config file. |
+| `remote.project` | `""` | The slug of the project on the server: lowercase letters and digits separated by single dashes, at most 60 characters. Required when `remote.url` is set. |
+| `remote.key_env` | `RALPH_API_KEY` | The name of the environment variable holding the API key. Must name a variable, with no spaces or `=`, when `remote.url` is set. |
+| `remote.repository` | `""` | The name, in the server's project, of the repository this clone is a clone of. |
+| `remote.push_after_task` | `true` | `true` or `false`. Whether the loop [pushes](../systems/loop.md#pushing) the milestone's branch after each task. |
+| `remote.timeout` | `30s` | The longest one request to the server may take. Must be positive. |
+
+A committed project file can name any server and any variable, so each machine approves the pair of URL and variable
+name once, and the variable is not read for a server until then. Changing either, in a file or through an environment
+variable, needs approval again. Approvals are kept in `ralph/approvals.json` in your
+[user configuration directory](README.md#config-files), readable only by you. A file that is damaged, or that any user
+can write, approves nothing.

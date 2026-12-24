@@ -510,7 +510,7 @@ func TestUnlinkInitiative(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := UnlinkInitiative(t.Context(), e.svc, e.iID)
+	got, err := UnlinkInitiative(t.Context(), e.svc, e.cfg, e.iID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +520,7 @@ func TestUnlinkInitiative(t *testing.T) {
 	if r := e.recordedOn(t, e.mID, second); !slices.Equal(r, []int{7, 0}) {
 		t.Errorf("recorded = %v", r)
 	}
-	if got, err = UnlinkInitiative(t.Context(), e.svc, e.iID); err != nil || len(got) != 0 {
+	if got, err = UnlinkInitiative(t.Context(), e.svc, e.cfg, e.iID); err != nil || len(got) != 0 {
 		t.Errorf("second unlink = %+v, %v", got, err)
 	}
 }

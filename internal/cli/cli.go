@@ -13,47 +13,16 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/bengearig/ralph/internal/api"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/errs"
-	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/notifier"
-	"github.com/bengearig/ralph/internal/store/postgres"
-	"github.com/bengearig/ralph/internal/store/sqlite"
 	"github.com/bengearig/ralph/internal/taskmanager"
+	"github.com/bengearig/ralph/internal/version"
 	"github.com/bengearig/ralph/internal/watch"
 	"github.com/bengearig/ralph/internal/webhook"
 )
-
-// Runtime carries everything a command needs from the process.
-type Runtime struct {
-	In  io.Reader
-	Out io.Writer
-	Err io.Writer
-	// Environ is in os.Environ form.
-	Environ []string
-	WorkDir string
-	// ConfigDir returns the user configuration directory.
-	ConfigDir func() (string, error)
-	// IsTerminal reports whether r is an interactive terminal; nil checks for a character device.
-	IsTerminal func(r io.Reader) bool
-	// ErrIsTerminal reports whether standard error is an interactive terminal.
-	ErrIsTerminal bool
-	// OutIsTerminal reports whether standard output is an interactive terminal.
-	OutIsTerminal bool
-	// OutSize returns the size of the output terminal; ok is false when unknown. A nil function means unknown.
-	OutSize func() (width, height int, ok bool)
-	// StoreOptions are applied to every SQLite store a command opens. Production leaves it empty.
-	StoreOptions []sqlite.Option
-	// PostgresOptions is StoreOptions for a PostgreSQL store.
-	PostgresOptions []postgres.Option
-	// DetectFileSystem replaces the detection of the database's file system; production leaves it nil.
-	DetectFileSystem fscheck.Detector
-	// NewAPIHandler builds the handler serve runs; nil means api.New, as in production.
-	NewAPIHandler func(api.Options) http.Handler
-}
 
 type builder struct {
 	rt     Runtime
@@ -82,6 +51,10 @@ type builder struct {
 	chainOverview chainOverviewFunc
 	// wrapHandler wraps the handler serve runs; nil leaves it as it is.
 	wrapHandler func(http.Handler) http.Handler
+	// buildVersion is the build a server must match; zero means version.Get.
+	buildVersion version.Info
+	// cardPoll and cardPatience are remote.Options' PollInterval and QueuedPatience.
+	cardPoll, cardPatience time.Duration
 }
 
 // Execute runs the command line and returns its error; cancellation of ctx is reported as errs.ErrInterrupted.
@@ -98,7 +71,7 @@ func newBuilder(rt Runtime) *builder {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 
-		PersistentPreRunE: a.checkFreshness,
+		PersistentPreRunE: a.preRun,
 	}
 	root.SetIn(rt.In)
 	root.SetOut(rt.Out)
@@ -111,8 +84,8 @@ func newBuilder(rt Runtime) *builder {
 	f.Bool("json", false, "write results as JSON")
 
 	root.AddCommand(
-		a.versionCommand(), a.configCommand(), a.initCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
-		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(), a.dbCommand(),
+		a.versionCommand(), a.configCommand(), a.initCommand(), a.connectCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
+		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(), a.remoteCommand(), a.dbCommand(),
 	)
 	a.root = root
 	return a

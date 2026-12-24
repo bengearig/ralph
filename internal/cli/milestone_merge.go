@@ -25,7 +25,14 @@ The milestone or task must be DONE with no drift (see %[1]s milestone reconcile)
 the working tree must be clean. Merging never creates a merge commit and never
 pushes. If a fast-forward is not possible, merge says why; rebase the milestone's
 branch onto the branch it merges into first. It takes no action while a loop is
-running.
+running, and in a connected clone it refuses (exit code 3) work another clone has
+claimed.
+
+A connected clone first fetches the milestone's recorded branch from git.remote,
+creating the local branch or fast-forwarding it. It refuses (exit code 3) when
+the fetch fails, when the two have diverged, when the recorded head is found
+neither here nor on the remote, or when the branch is checked out with
+uncommitted changes. --dry-run fetches but moves no local branch.
 
 A repository base branch is switched to and left checked out. An initiative
 branch moves without switching: your checkout is left as it is, a checked-out
@@ -65,7 +72,7 @@ needs a person, 1 on errors.`, names.Binary),
 }
 
 func (a *app) mergeMilestone(ctx context.Context, id int64, opts basebranch.MergeOptions) error {
-	res, err := basebranch.Merge(ctx, a.svc, a.cfg, a.projectDir, id, opts)
+	res, err := basebranch.Merge(ctx, a.application, a.cfg, a.projectDir, id, opts)
 	if err != nil {
 		return err
 	}

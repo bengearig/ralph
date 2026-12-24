@@ -48,6 +48,17 @@ failure is safe.
 --dry-run pushes nothing, calls no provider API, and shows the request that
 would be sent, plus the recorded pull request when there is one.
 
+A connected clone opens pull requests only for milestones and one-off tasks of
+its own repository (remote.repository), from that repository's base branch and
+on its remote URL, and refuses others, naming the repository they need.
+
+Before judging the branch, a connected clone fetches it from git.remote,
+creating the local branch or fast-forwarding it. It refuses (exit code 3) when
+the fetch fails, when the two have diverged, when the recorded head is found
+neither here nor on the remote, or when the branch is checked out with
+uncommitted changes; --force does not skip this, and --dry-run moves no local
+branch and reports it as a warning.
+
 The milestone's branch must match its recorded git state: otherwise pr create
 refuses (exit code 3) and points at %[1]s milestone reconcile. --dry-run
 reports the drift instead of refusing.
@@ -64,8 +75,9 @@ both checks, and --dry-run reports them as warnings.
 It also refuses (exit code 3) while the milestone is not ready: a loop is
 running in the project, the milestone's branch is checked out with uncommitted
 changes, a DONE task has no recorded commit (when loop.commit_per_task is on),
-or the milestone is not DONE. Every reason is listed. Wait for the loop to
-finish and rerun, or pass --force; --dry-run reports the reasons as warnings.
+the milestone is not DONE, or, in a connected clone, another clone has claimed
+it. Every reason is listed. Wait for the loop to finish and rerun, or pass
+--force; --dry-run reports the reasons as warnings.
 A milestone that already records a pull request is not checked.
 
 With --task T-n the pull request is for a one-off task (one created without a
@@ -78,15 +90,18 @@ With --initiative I-n the pull request is from the initiative's branch (see
 milestones merged into that branch and not yet into the base branch, and is
 recorded on each of them; no record is kept on the initiative. It is titled by
 the initiative and has a section per milestone, shortened when it would be too
-long. The branch is pushed without force, never fetched.
+long. The branch is pushed without force, never fetched. Initiative branches are
+kept in the primary repository only, so a clone of another one refuses (exit
+code 3).
 
 It refuses (exit code 3), listing every reason, unless the initiative has a
 branch, it contains at least one milestone, every milestone that is not
-cancelled is merged into one of the two branches, no loop is running, the
-initiative branch is not checked out with uncommitted changes, the contained
-milestones' dependencies on other initiatives are merged, and the base branch
-is not stale. --force skips all of these except the need for a branch and a
-contained milestone, and opens a draft when a milestone is unfinished.
+cancelled is merged into one of the two branches, no loop is running, no other
+clone has claimed one of its milestones, the initiative branch is not checked
+out with uncommitted changes, the contained milestones' dependencies on other
+initiatives are merged, and the base branch is not stale. --force skips all of
+these except the need for a branch and a contained milestone, and opens a draft
+when a milestone is unfinished.
 
 Rerun it after more milestones are merged: it pushes the branch and records the
 pull request on them, and prints "updated", or "exists" when there was nothing
@@ -131,7 +146,10 @@ one, for example after the old one was declined or closed. It changes nothing
 on the hosting service and needs no provider, token, or network.
 
 With --initiative I-n it clears the record from each of the initiative's
-milestones that is not recorded as merged.`,
+milestones that is not recorded as merged.
+
+A connected clone clears records only of its own repository's work: it refuses
+another's milestone or one-off task, and --initiative leaves them alone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
@@ -161,7 +179,7 @@ milestones that is not recorded as merged.`,
 
 func (a *app) prCreate(ctx context.Context, w service.Work, opts pullrequest.Options) error {
 	res, err := pullrequest.Open(ctx, pullrequest.Deps{
-		Service: a.svc, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
+		Service: a.application, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
 	}, w.MilestoneID, opts)
 	if err != nil {
 		return err
@@ -183,7 +201,7 @@ func (a *app) prCreate(ctx context.Context, w service.Work, opts pullrequest.Opt
 
 func (a *app) prCreateInitiative(ctx context.Context, id int64, opts pullrequest.Options) error {
 	res, err := pullrequest.OpenInitiative(ctx, pullrequest.Deps{
-		Service: a.svc, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
+		Service: a.application, Config: a.cfg, ProjectDir: a.projectDir, Provider: newPRProvider,
 	}, id, opts)
 	if err != nil {
 		return err
@@ -238,7 +256,7 @@ func (a *app) writeInitiativePRDryRun(res pullrequest.InitiativeResult) error {
 }
 
 func (a *app) prUnlinkInitiative(ctx context.Context, id int64) error {
-	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.svc, id)
+	unlinked, err := pullrequest.UnlinkInitiative(ctx, a.application, a.cfg, id)
 	if err != nil {
 		return err
 	}
@@ -277,7 +295,7 @@ func (a *app) writePRDryRun(res pullrequest.Result) error {
 	if res.ValidationError != "" {
 		a.warn("provider is not ready:\n" + res.ValidationError)
 	}
-	for _, ws := range [][]string{res.InitiativeWarnings, res.BaseWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
+	for _, ws := range [][]string{res.InitiativeWarnings, res.BaseWarnings, res.BranchWarnings, res.DependencyWarnings, res.ReadinessWarnings} {
 		for _, w := range ws {
 			a.warn(w)
 		}
@@ -304,7 +322,7 @@ func (a *app) writePRDryRun(res pullrequest.Result) error {
 }
 
 func (a *app) prUnlink(ctx context.Context, w service.Work) error {
-	removed, err := a.svc.ClearMilestonePullRequest(ctx, w.MilestoneID)
+	removed, err := pullrequest.Unlink(ctx, a.application, a.cfg, w.MilestoneID)
 	if err != nil {
 		return err
 	}

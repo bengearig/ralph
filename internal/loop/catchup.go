@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/application"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/errs"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/service"
-	"github.com/bengearig/ralph/internal/store"
 )
 
 // baseMove is a fast-forward of an initiative branch to its repository base.
@@ -25,7 +25,7 @@ type baseMove struct {
 // needsCatchUp reports whether preparing the milestone's branch would create
 // it, or could fast-forward it because it has no work of its own: nothing that
 // the refs in contains lack.
-func needsCatchUp(ctx context.Context, repo git.Repo, svc *service.Service, m service.MilestoneView, branch, current string, contains []string) (bool, error) {
+func needsCatchUp(ctx context.Context, repo git.Repo, svc application.Application, m service.MilestoneView, branch, current string, contains []string) (bool, error) {
 	exists, err := repo.BranchExists(ctx, branch)
 	if err != nil {
 		return false, err
@@ -65,7 +65,7 @@ func needsCatchUp(ctx context.Context, repo git.Repo, svc *service.Service, m se
 
 // planCatchUp returns the fast-forward the initiative branch needs before the
 // milestone starts on it, or nil. A refusal wraps errs.ErrNeedsHuman.
-func planCatchUp(ctx context.Context, repo git.Repo, svc *service.Service, remote string, plan Plan, m service.MilestoneView, base, current string) (*baseMove, error) {
+func planCatchUp(ctx context.Context, repo git.Repo, svc application.Application, remote string, plan Plan, m service.MilestoneView, base, current string) (*baseMove, error) {
 	branch := plan.InitiativeBranch
 	ref := "refs/heads/" + branch
 	exists, err := repo.BranchExists(ctx, branch)
@@ -126,19 +126,14 @@ func (r branchRun) catchUp(ctx context.Context, id int64, m service.MilestoneVie
 			return err
 		}
 	}
-	st := r.svc.Store()
-	dm, err := st.GetMilestone(ctx, id)
+	initiative, err := r.svc.MilestoneInitiativeGit(ctx, id)
 	if err != nil {
 		return err
 	}
-	initiative, err := st.GetInitiative(ctx, dm.InitiativeID)
-	if err != nil {
-		return err
-	}
-	if initiative.Git.Branch != r.plan.InitiativeBranch {
+	if initiative.Branch != r.plan.InitiativeBranch {
 		return fmt.Errorf("%s's initiative branch changed since planning; plan again", r.plan.Milestone.ID)
 	}
-	repo, err := store.MilestoneRepository(ctx, st, dm)
+	repo, err := r.svc.MilestoneRepository(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -159,11 +154,15 @@ func (r branchRun) catchUp(ctx context.Context, id int64, m service.MilestoneVie
 	}
 	r.feed.printf("! fast-forwarded %s to %s (%s)\n", move.branch, move.base, shortHash(move.to))
 	// A base commit that was the tip still marks a branch without work.
-	if move.from != initiative.Git.BaseCommit {
+	if move.from != initiative.BaseCommit {
 		return nil
 	}
 	g := domain.InitiativeGit{Branch: move.branch, BaseCommit: move.to}
-	if err := r.svc.RecordInitiativeGit(ctx, dm.InitiativeID, g); err != nil {
+	iID, err := domain.ParseID(domain.KindInitiative, m.InitiativeID)
+	if err != nil {
+		return err
+	}
+	if err := r.svc.RecordInitiativeGit(ctx, iID, g); err != nil {
 		return fmt.Errorf("recording the base of %s: %w", move.branch, err)
 	}
 	return nil

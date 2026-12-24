@@ -66,8 +66,7 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				svc := a.svc.WithImplicit()
-				target, err := a.svc.ResolveSource(ctx, args[0])
+				target, err := a.application.ResolveSource(ctx, args[0])
 				if err != nil {
 					return err
 				}
@@ -75,7 +74,7 @@ func (b *builder) sourceAcceptCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				v, err := svc.AcceptSource(ctx, target.InitiativeID, tracker, b.now())
+				v, err := a.implicit.AcceptSource(ctx, target.InitiativeID, tracker, b.now())
 				if err != nil {
 					return target.Rename(err)
 				}
@@ -104,8 +103,7 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				svc := a.svc.WithImplicit()
-				target, err := a.svc.ResolveSource(ctx, args[0])
+				target, err := a.application.ResolveSource(ctx, args[0])
 				if err != nil {
 					return err
 				}
@@ -113,7 +111,7 @@ func (b *builder) sourceRefreshCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				res, err := svc.RefreshSourceKeepingBrief(ctx, target.InitiativeID, tracker, b.now())
+				res, err := a.implicit.RefreshSourceKeepingBrief(ctx, target.InitiativeID, tracker, b.now())
 				if err != nil {
 					return target.Rename(err)
 				}
@@ -151,7 +149,7 @@ func (a *app) printOneOffRefresh(ctx context.Context, target service.SourceTarge
 	if err != nil {
 		return err
 	}
-	task, err := a.svc.WithImplicit().GetTask(ctx, target.TaskID)
+	task, err := a.implicit.GetTask(ctx, target.TaskID)
 	if err != nil {
 		return err
 	}
@@ -164,23 +162,22 @@ func (a *app) printOneOffRefresh(ctx context.Context, target service.SourceTarge
 }
 
 func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bool, now time.Time) error {
-	svc := a.svc.WithImplicit()
 	var targets []service.SourceTarget
 	if len(args) == 1 {
-		target, err := a.svc.ResolveSource(ctx, args[0])
+		target, err := a.application.ResolveSource(ctx, args[0])
 		if err != nil {
 			return err
 		}
 		targets = []service.SourceTarget{target}
 	} else {
-		ids, err := svc.SourceInitiatives(ctx, service.ListOptions{IncludeArchived: includeArchived})
+		ids, err := a.implicit.SourceInitiatives(ctx, service.ListOptions{IncludeArchived: includeArchived})
 		if err != nil {
 			return err
 		}
 		for _, id := range ids {
 			targets = append(targets, service.SourceTarget{InitiativeID: id, Display: domain.FormatID(domain.KindInitiative, id)})
 		}
-		oneOffs, err := svc.SourceOneOffs(ctx)
+		oneOffs, err := a.implicit.SourceOneOffs(ctx)
 		if err != nil {
 			return err
 		}
@@ -200,7 +197,7 @@ func (a *app) sourceCheck(ctx context.Context, args []string, includeArchived bo
 	entries := make([]checkEntry, 0, len(targets))
 	failed := false
 	for _, target := range targets {
-		res, err := svc.CheckSource(ctx, target.InitiativeID, tracker, now)
+		res, err := a.implicit.CheckSource(ctx, target.InitiativeID, tracker, now)
 		res.Initiative = target.Display
 		if ctx.Err() != nil {
 			return ctx.Err()

@@ -33,7 +33,10 @@ flowchart TD
         nt["Webhooks: added to a project,<br/>not chosen in configuration"]
     end
 
-    comp --> select
+    comp --> conn{"remote.url set?"}
+    conn -- no --> select
+    conn -- yes --> srv["Connected clone: the server's project over its API replaces the store and embedder.<br/>The server's task manager, issue tracker and webhooks apply"]
+    srv -- "harness and pull request host are still chosen here" --> select
     select --> check{"An operation needs an adapter: is it reachable, with its credentials present?"}
     check -- yes --> run["The operation runs"]
     check -- no --> fail["Fail fast with a clear error and no silent fallback"]
@@ -60,6 +63,19 @@ flowchart TD
 - `plan.dir`: the directory of the tracked plan files, relative to the project directory. `.ralph/plan` by default.
 
 The [guide to Postgres](../guide/operating/postgres.md) covers setting it up.
+
+## Connected clone settings
+
+The `remote` settings make a checkout a [connected clone](../architecture.md#connected-clones), and `ralph connect` writes
+them. The [configuration guide](../guide/configuration/project-and-storage.md#remote) lists each with its default.
+
+- `remote.url`: the server's address. Setting it connects the clone. The global config file cannot set it.
+- `remote.project`: the slug of the project on the server.
+- `remote.key_env`: the name of the environment variable that holds the API key. The key is read only once this machine
+  has approved the variable together with the URL.
+- `remote.repository`: the name, in the server's project, of this clone's repository.
+- `remote.push_after_task`: whether the loop pushes the milestone branch after each task.
+- `remote.timeout`: the longest one request may take.
 
 ## Server settings
 

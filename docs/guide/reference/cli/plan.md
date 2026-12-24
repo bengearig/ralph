@@ -1,6 +1,6 @@
 ---
 title: ralph plan
-order: 14
+order: 15
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -36,6 +36,9 @@ ralph plan export [flags]
 Write the plan into the plan directory, one file per resource, and record what was written as the
 base for later imports. A file that holds a change the database has not imported is not replaced:
 the export refuses and writes nothing, unless --force replaces those files with this clone's state.
+
+A connected clone writes the server's plan and records no base, as it does not import: files that
+differ are replaced or removed, with or without --force.
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|

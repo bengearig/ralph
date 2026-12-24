@@ -89,7 +89,7 @@ func TestGroupsRegistry(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		"projects", "repositories", "initiatives", "milestones", "dependencies",
+		"projects", "repositories", "initiatives", "milestones", "dependencies", "milestone claims",
 		"tasks", "notes", "documents", "events", "webhooks", "cards", "card jobs", "initiative sources", "plan sync base", "origin ids", "chunks", "similarity", "indexinbox", "imports", "meta", "project delete", "transactions",
 	}
 	if got := Groups(); !slices.Equal(got, want) {

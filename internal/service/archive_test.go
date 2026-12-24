@@ -28,7 +28,7 @@ func guardedService(t *testing.T, refuse error) (*Service, *[]guardCall) {
 	var calls []guardCall
 	svc, err := New(st, Options{
 		ProjectID: implicit.Project.ID,
-		LoopGuard: func(_ context.Context, action, target string, ms []int64) error {
+		LoopGuard: func(_ context.Context, _ store.Store, action, target string, ms []int64) error {
 			calls = append(calls, guardCall{action, target, ms})
 			return refuse
 		},

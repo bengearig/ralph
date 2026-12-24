@@ -1,6 +1,6 @@
 ---
 title: Postgres
-order: 5
+order: 6
 ---
 
 # Postgres
@@ -151,7 +151,8 @@ SQLite database into it.
    ralph index --rebuild
    ```
 
-Also left behind are unfinished card jobs and the sync base of [shared plan files](../systems/plan-sharing.md).
+Also left behind are unfinished card jobs, a server's claims on milestones and the sync base of
+[shared plan files](../systems/plan-sharing.md).
 
 The SQLite file stays where it was. It receives none of your later changes, and there is no copy from Postgres back to
 SQLite.
@@ -193,8 +194,9 @@ server's settings and environment, unless you start it with `--no-processor`.
 
 The loop's lock is a file in the checkout's `.ralph` directory. It does not stop a loop in another checkout or on
 another machine, even for the same project. Drive a project's loop from one checkout on one machine, or agree who runs
-it. Sharing the database directly suits one machine, a hosted server, or people who coordinate. Connecting the CLI to
-a hosted server, so that several machines could work through it, is planned and not available yet.
+it. Sharing the database directly suits one machine, a hosted server, or people who coordinate. To work from several
+machines, connect each clone to a [hosted server](hosted-server.md) with [`ralph connect`](../reference/cli/connect.md):
+a loop then claims its milestone on the server, which refuses a second clone.
 
 ## How it differs from SQLite
 

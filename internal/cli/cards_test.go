@@ -137,7 +137,7 @@ func TestCardsIDShowsSource(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = a.Close() })
-			kept, err := a.st.GetMeta(t.Context(), store.StoreIDMetaKey)
+			kept, err := a.local.st.GetMeta(t.Context(), store.StoreIDMetaKey)
 			wantKept := tt.stored
 			if wantKept == "" {
 				wantKept = got.StoreID
