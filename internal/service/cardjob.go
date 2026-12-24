@@ -67,6 +67,10 @@ func (s *Service) QueueCardSync(ctx context.Context, in CardSyncInput) (CardJobV
 			return nil
 		}
 		i, err := tx.ownInitiative(ctx, in.InitiativeID)
+		if errors.Is(err, store.ErrNotFound) {
+			// As a sync run here words it.
+			return fmt.Errorf("initiative %s does not exist: %w", domain.FormatID(domain.KindInitiative, in.InitiativeID), err)
+		}
 		if err != nil {
 			return err
 		}

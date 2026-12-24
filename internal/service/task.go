@@ -34,6 +34,10 @@ type TaskFilter struct {
 	WithOriginIDs bool
 }
 
+func errNoMilestone() error {
+	return fmt.Errorf("%w: a task needs a milestone", domain.ErrInvalid)
+}
+
 // CreateTask creates a PROPOSED task. It returns ErrArchived when the
 // milestone's initiative is archived and an error wrapping domain.ErrInvalid
 // for a blank title or a negative position.
@@ -46,6 +50,9 @@ func (s *Service) CreateTask(ctx context.Context, in TaskInput) (TaskView, error
 	}
 	if in.Position < 0 {
 		return TaskView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
+	}
+	if in.MilestoneID == 0 {
+		return TaskView{}, errNoMilestone()
 	}
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
@@ -394,8 +401,12 @@ func (s *Service) UpdateTask(ctx context.Context, id int64, p TaskPatch) (TaskVi
 // threshold blocks the task instead (the Stall Statute). Refused transitions
 // wrap domain.ErrInvalid and domain.ErrInvalidTransition.
 func (s *Service) SetTaskStatus(ctx context.Context, id int64, to domain.Status, reason string) (TaskView, error) {
+	to, err := domain.ParseStatus(string(to))
+	if err != nil {
+		return TaskView{}, err
+	}
 	var view TaskView
-	err := s.InTx(ctx, func(tx *Service) error {
+	err = s.InTx(ctx, func(tx *Service) error {
 		t, _, _, err := tx.ownTask(ctx, id)
 		if err != nil {
 			return err

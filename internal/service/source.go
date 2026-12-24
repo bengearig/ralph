@@ -118,6 +118,10 @@ func (s *Service) CreateInitiativeFromIssue(ctx context.Context, issue issuetrac
 			Revision:     issue.Revision,
 			CheckedAt:    time.Now().UTC(),
 		})
+		if err != nil {
+			return err
+		}
+		view, err = tx.GetInitiative(ctx, id)
 		return err
 	})
 	return view, err
@@ -564,7 +568,7 @@ func (s *Service) SourceOneOffs(ctx context.Context) ([]SourceTarget, error) {
 			linked[src.InitiativeID] = true
 		}
 	}
-	var out []SourceTarget
+	out := []SourceTarget{}
 	for _, t := range tasks {
 		if iid := initOf[t.MilestoneID]; linked[iid] {
 			out = append(out, SourceTarget{InitiativeID: iid, TaskID: t.ID, Display: domain.FormatID(domain.KindTask, t.ID)})

@@ -46,6 +46,9 @@ func (s *Service) ImportTask(ctx context.Context, in ImportTaskInput) (TaskView,
 	if in.Position < 0 {
 		return TaskView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
 	}
+	if in.MilestoneID == 0 {
+		return TaskView{}, errNoMilestone()
+	}
 	var view TaskView
 	err := s.InTx(ctx, func(tx *Service) error {
 		if err := tx.CheckMilestoneWritable(ctx, in.MilestoneID); err != nil {

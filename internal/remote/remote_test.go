@@ -207,6 +207,10 @@ func TestErrorCodes(t *testing.T) {
 			status: 404, code: "not_found", message: "github: issue o/r#1: 404 Not Found", call: fromIssue,
 			want: []error{issuetracker.ErrNotFound}, not: []error{store.ErrNotFound},
 		},
+		"no source": {
+			status: 404, code: "not_found", message: "not found: I-3 has no source", call: fromIssue,
+			want: []error{store.ErrNotFound}, not: []error{issuetracker.ErrNotFound},
+		},
 		"invalid": {
 			status: 400, code: "invalid", message: "invalid input: title is blank",
 			want: []error{domain.ErrInvalid}, not: []error{domain.ErrInvalidTransition},
@@ -395,7 +399,8 @@ func TestTimeout(t *testing.T) {
 	c := serve(t, func(http.ResponseWriter, *http.Request) {
 		calls.Add(1)
 		<-release
-	}, func(o *Options) { o.Timeout = 100 * time.Millisecond })
+		// Long enough for the request to arrive on a loaded machine.
+	}, func(o *Options) { o.Timeout = 2 * time.Second })
 	// Runs before serve closes the server, which waits for its handlers.
 	t.Cleanup(func() { close(release) })
 

@@ -117,6 +117,11 @@ func (s *Service) queueImport(ctx context.Context, f ImportFile) (string, error)
 // ListImports returns the project's imports ordered by path, without content.
 // No statuses means all.
 func (s *Service) ListImports(ctx context.Context, statuses []domain.ImportStatus) ([]ImportView, error) {
+	for _, status := range statuses {
+		if _, err := domain.ParseImportStatus(string(status)); err != nil {
+			return nil, err
+		}
+	}
 	ims, err := s.store.ListImports(ctx, s.projectID, statuses)
 	if err != nil {
 		return nil, err
@@ -134,6 +139,9 @@ func (s *Service) ListImports(ctx context.Context, statuses []domain.ImportStatu
 
 // GetImport returns the import at path, including its content snapshot.
 func (s *Service) GetImport(ctx context.Context, path string) (ImportView, error) {
+	if err := domain.RequireText("path", path); err != nil {
+		return ImportView{}, err
+	}
 	im, err := s.store.GetImportByPath(ctx, s.projectID, path)
 	if err != nil {
 		return ImportView{}, err
@@ -164,6 +172,9 @@ func (s *Service) importLinkViews(ctx context.Context, importID int64) ([]Import
 // ResolveImport moves a pending or deferred import to done, skipped or
 // deferred, optionally linking the documents it produced.
 func (s *Service) ResolveImport(ctx context.Context, path string, status domain.ImportStatus, note string, links []ImportLinkInput) (ImportView, error) {
+	if err := domain.RequireText("path", path); err != nil {
+		return ImportView{}, err
+	}
 	note = strings.TrimSpace(note)
 	switch status {
 	case domain.ImportDone:

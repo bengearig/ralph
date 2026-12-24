@@ -12,15 +12,16 @@ import (
 	"github.com/bengearig/ralph/internal/taskmanager"
 )
 
-// RecordMilestonePullRequest replaces a milestone's recorded pull request. Like
-// RecordMilestoneGit it neither reindexes nor changes updated_at; only the
-// pull request commands call it. Recording the same one again does nothing.
+// RecordMilestonePullRequest replaces the recorded pull request of a milestone
+// of any work, a one-off's hidden one included. Like RecordMilestoneGit it
+// neither reindexes nor changes updated_at; only the pull request commands call
+// it. Recording the same one again does nothing.
 func (s *Service) RecordMilestonePullRequest(ctx context.Context, milestoneID int64, rec domain.PullRequestRecord) error {
 	rec, err := cleanPullRequest(rec)
 	if err != nil {
 		return err
 	}
-	return s.InTx(ctx, func(tx *Service) error {
+	return s.WithImplicit().InTx(ctx, func(tx *Service) error {
 		m, _, err := tx.ownMilestone(ctx, milestoneID)
 		if err != nil {
 			return err
@@ -63,7 +64,7 @@ func cleanPullRequest(rec domain.PullRequestRecord) (domain.PullRequestRecord, e
 // recorded.
 func (s *Service) ClearMilestonePullRequest(ctx context.Context, milestoneID int64) (domain.PullRequestRecord, error) {
 	var removed domain.PullRequestRecord
-	err := s.InTx(ctx, func(tx *Service) error {
+	err := s.WithImplicit().InTx(ctx, func(tx *Service) error {
 		m, _, err := tx.ownMilestone(ctx, milestoneID)
 		if err != nil {
 			return err

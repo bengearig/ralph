@@ -11,9 +11,10 @@ import (
 	"github.com/bengearig/ralph/internal/store"
 )
 
-// RecordMilestoneGit replaces a milestone's recorded git state. Recorded
-// commits need a branch. It neither reindexes nor changes updated_at; only the
-// loop and reconcile call it.
+// RecordMilestoneGit replaces the recorded git state of a milestone of any
+// work, a one-off's hidden one included. Recorded commits need a branch. It
+// neither reindexes nor changes updated_at; only the loop and reconcile call
+// it.
 func (s *Service) RecordMilestoneGit(ctx context.Context, milestoneID int64, g domain.MilestoneGit) error {
 	if err := domain.ValidCommit(g.BaseCommit); err != nil {
 		return err
@@ -24,7 +25,7 @@ func (s *Service) RecordMilestoneGit(ctx context.Context, milestoneID int64, g d
 	if strings.TrimSpace(g.Branch) == "" && (g.BaseCommit != "" || g.HeadCommit != "") {
 		return fmt.Errorf("%w: recorded commits need a branch", domain.ErrInvalid)
 	}
-	return s.InTx(ctx, func(tx *Service) error {
+	return s.WithImplicit().InTx(ctx, func(tx *Service) error {
 		if _, _, err := tx.ownMilestone(ctx, milestoneID); err != nil {
 			return err
 		}
@@ -41,7 +42,7 @@ func (s *Service) RecordMilestoneHead(ctx context.Context, milestoneID int64, he
 	if err := domain.ValidCommit(head); err != nil {
 		return err
 	}
-	return s.InTx(ctx, func(tx *Service) error {
+	return s.WithImplicit().InTx(ctx, func(tx *Service) error {
 		m, _, err := tx.ownMilestone(ctx, milestoneID)
 		if err != nil {
 			return err

@@ -46,6 +46,9 @@ func (s *Service) CreateMilestone(ctx context.Context, in MilestoneInput) (Miles
 	if in.Position < 0 {
 		return MilestoneView{}, fmt.Errorf("%w: position must not be negative", domain.ErrInvalid)
 	}
+	if in.InitiativeID == 0 {
+		return MilestoneView{}, fmt.Errorf("%w: a milestone needs an initiative", domain.ErrInvalid)
+	}
 	var view MilestoneView
 	err := s.InTx(ctx, func(tx *Service) error {
 		parent, err := tx.ownInitiative(ctx, in.InitiativeID)

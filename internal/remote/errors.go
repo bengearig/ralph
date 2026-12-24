@@ -143,8 +143,9 @@ func (c *Client) notFoundError(kind routeKind, msg string) error {
 	if strings.HasPrefix(msg, fmt.Sprintf("project %q: ", c.project)) {
 		return newError(msg+"; check remote.project and that the key has a grant on the project", store.ErrNotFound)
 	}
-	// Only the store's own messages end in its sentinel's.
-	if kind == trackerRoute && !strings.HasSuffix(msg, ": "+store.ErrNotFound.Error()) {
+	// Only the store's own messages begin or end with its sentinel's.
+	sentinel := store.ErrNotFound.Error()
+	if kind == trackerRoute && !strings.HasPrefix(msg, sentinel+": ") && !strings.HasSuffix(msg, ": "+sentinel) {
 		return newError(msg, issuetracker.ErrNotFound)
 	}
 	return newError(msg, store.ErrNotFound)

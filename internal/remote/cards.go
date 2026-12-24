@@ -64,6 +64,10 @@ func (c *Client) SyncCards(ctx context.Context, o cards.SyncOptions) (cards.Sync
 		InitiativeID    int64 `json:"initiative_id,omitempty"`
 		IncludeArchived bool  `json:"include_archived,omitempty"`
 	}{o.InitiativeID, o.IncludeArchived}, o.Stop, &out)
+	// A run that was stopped still reports a list.
+	if errors.Is(err, cards.ErrStopped) && out.Items == nil {
+		out.Items = []cards.SyncItem{}
+	}
 	return out.SyncReport, err
 }
 
@@ -79,6 +83,9 @@ func (c *Client) ReconcileCards(ctx context.Context, o cards.ReconcileOptions) (
 		CreatedAfter string `json:"created_after,omitempty"`
 		Apply        bool   `json:"apply,omitempty"`
 	}{after, o.Apply}, o.Stop, &out)
+	if errors.Is(err, cards.ErrStopped) && out.Items == nil {
+		out.Items = []cards.ReconcileItem{}
+	}
 	return out.ReconcileReport, err
 }
 
@@ -100,11 +107,12 @@ func cardPath(kind domain.Kind, id int64, route string) (string, error) {
 	return "", newError(fmt.Sprintf("invalid input: a %s has no card", kind), domain.ErrInvalid)
 }
 
-// CardKey returns the key of a resource's card, "" without one.
+// CardKey returns the key of a resource's card, "" without one and for a kind
+// that has no card.
 func (c *Client) CardKey(ctx context.Context, kind domain.Kind, id int64) (string, error) {
 	path, err := cardPath(kind, id, "/card-key")
 	if err != nil {
-		return "", err
+		return "", nil
 	}
 	out, err := getOne[struct {
 		Key string `json:"key"`

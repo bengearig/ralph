@@ -21,7 +21,7 @@ const defaultDeliveryLimit = 50
 // webhook's.
 func webhookPath(name string) (string, error) {
 	if !isSegment(name) {
-		return "", fmt.Errorf("webhook %q: %w", name, store.ErrNotFound)
+		return "", fmt.Errorf("%w: no webhook named %q; list them with \"webhook list\"", store.ErrNotFound, name)
 	}
 	return "/webhooks/" + url.PathEscape(name), nil
 }
@@ -93,8 +93,29 @@ func (c *Client) PingWebhook(ctx context.Context, name string, _ *webhook.Sender
 		return webhook.Result{}, err
 	}
 	res := webhook.Result{Status: v.Status}
+	if !v.OK && v.Status == 0 {
+		if err := c.secretUnset(ctx, name, v.Error); err != nil {
+			return webhook.Result{}, err
+		}
+	}
 	if !v.OK {
 		res.Err = errors.New(c.redact(v.Error))
 	}
 	return res, nil
+}
+
+// secretUnset returns the error behind a ping that was not sent for want of the
+// webhook's secret, which the server answers as a failed delivery, or nil.
+func (c *Client) secretUnset(ctx context.Context, name, message string) error {
+	hooks, err := c.ListWebhooks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, h := range hooks {
+		unset := &service.SecretUnsetError{Variable: h.SecretEnv, Webhook: h.Name}
+		if h.Name == name && message == c.redact(unset.Error()) {
+			return unset
+		}
+	}
+	return nil
 }
