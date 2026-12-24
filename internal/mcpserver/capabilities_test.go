@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -240,5 +241,49 @@ func TestSchemaCache(t *testing.T) {
 	}
 	if again, _ := initiativeArchiveSchema(); again != first {
 		t.Error("initiative_archive's schema is rebuilt, which would grow the cache with every server")
+	}
+}
+
+func TestPromptsNameOnlyRegisteredTools(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	every := slices.Concat(readTools, writeTools, checkoutTools)
+	// A one-word tool name is also an ordinary word, so it counts only as code.
+	mention := regexp.MustCompile("`[a-z]+`|\\b[a-z]+(?:_[a-z]+)+\\b")
+
+	kinds := map[string]Options{
+		"stdio, connected": {Connected: true},
+		"hosted write":     hostedWrite,
+		"hosted read":      hostedRead,
+	}
+	for _, c := range capabilityCombinations {
+		kinds[c.name] = c.opts
+	}
+	for name, opts := range kinds {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cs := connect(t, svc, "dev", opts)
+			registered := listTools(t, cs)
+			prompts := promptNames(t, cs)
+			if len(prompts) == 0 {
+				t.Fatal("no prompts served")
+			}
+			for _, prompt := range prompts {
+				named := 0
+				for _, m := range mention.FindAllString(getPrompt(t, cs, prompt), -1) {
+					tool := strings.Trim(m, "`")
+					if !slices.Contains(every, tool) {
+						continue
+					}
+					named++
+					if registered[tool] == nil {
+						t.Errorf("prompt %s names %s, which this server does not register", prompt, tool)
+					}
+				}
+				if named == 0 {
+					t.Errorf("prompt %s names no tool, so the check saw nothing", prompt)
+				}
+			}
+		})
 	}
 }
