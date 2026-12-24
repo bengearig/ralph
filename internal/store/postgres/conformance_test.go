@@ -12,7 +12,8 @@ import (
 // Naming no group would run every group.
 var conformanceGroups = []string{
 	"projects", "repositories", "initiatives", "milestones", "dependencies", "tasks", "notes", "documents", "events",
-	"webhooks", "indexinbox", "card jobs", "meta", "transactions",
+	"webhooks", "cards", "card jobs", "initiative sources", "plan sync base", "origin ids", "indexinbox", "imports", "meta",
+	"project delete", "transactions",
 }
 
 func TestConformance(t *testing.T) {

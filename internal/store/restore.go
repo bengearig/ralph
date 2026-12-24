@@ -106,3 +106,54 @@ func RestoreTargetError(initiatives, documents, imports, sources, cards int) err
 	}
 	return fmt.Errorf("restoring plan: target project already holds %s: %w", strings.Join(found, ", "), ErrConflict)
 }
+
+// CheckSnapshotOwners requires the initiative of every source and the entity of
+// every card to be in the snapshot. Cards have no foreign key, and that of a
+// source also accepts another project's initiative.
+func CheckSnapshotOwners(p PlanSnapshot) error {
+	type owner struct {
+		kind domain.Kind
+		id   int64
+	}
+	owners := map[owner]bool{}
+	for _, i := range p.Initiatives {
+		owners[owner{domain.KindInitiative, i.ID}] = true
+	}
+	for _, m := range p.Milestones {
+		owners[owner{domain.KindMilestone, m.ID}] = true
+	}
+	for _, t := range p.Tasks {
+		owners[owner{domain.KindTask, t.ID}] = true
+	}
+	for _, src := range p.Sources {
+		if !owners[owner{domain.KindInitiative, src.InitiativeID}] {
+			return fmt.Errorf("restoring plan: source %s: initiative %d is not in the snapshot: %w", src.Ref(), src.InitiativeID, ErrNotFound)
+		}
+	}
+	for _, c := range p.Cards {
+		if !owners[owner{c.Kind, c.EntityID}] {
+			return fmt.Errorf("restoring plan: %s card %q: %s %d is not in the snapshot: %w", c.Provider, c.Key, c.Kind, c.EntityID, ErrNotFound)
+		}
+	}
+	return nil
+}
+
+// CheckSnapshotRepositories requires the repository a milestone names to be one
+// of the project's, which the foreign key alone does not.
+func CheckSnapshotRepositories(ctx context.Context, st Store, p PlanSnapshot) error {
+	repos, err := st.ListRepositories(ctx, p.ProjectID)
+	if err != nil {
+		return fmt.Errorf("restoring plan: %w", err)
+	}
+	bound := map[int64]bool{}
+	for _, r := range repos {
+		bound[r.ID] = true
+	}
+	for _, m := range p.Milestones {
+		if m.RepositoryID != nil && !bound[*m.RepositoryID] {
+			return fmt.Errorf("restoring plan: milestone %d (%s): repository %d is not bound to the project: %w",
+				m.ID, m.Slug, *m.RepositoryID, ErrNotFound)
+		}
+	}
+	return nil
+}

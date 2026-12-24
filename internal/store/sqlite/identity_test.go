@@ -14,6 +14,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/sqlmigrate"
+	"github.com/bengearig/ralph/internal/store/storetest"
 )
 
 var identityTables = []string{"principals", "api_keys", "project_access"}
@@ -202,7 +203,7 @@ func TestIdentityRowsLeaveAProjectRestorable(t *testing.T) {
 	if err := store.CheckRestoreTarget(ctx, s, project.ID); err != nil {
 		t.Fatalf("CheckRestoreTarget: %v", err)
 	}
-	if err := s.RestorePlan(ctx, testSnapshot(t, project.ID)); err != nil {
+	if err := s.RestorePlan(ctx, storetest.Snapshot(t, project.ID)); err != nil {
 		t.Fatalf("RestorePlan: %v", err)
 	}
 	for _, table := range identityTables {

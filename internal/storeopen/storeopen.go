@@ -10,11 +10,9 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/store/postgres"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
-
-// ErrPostgresUnavailable is the refusal of a correctly configured postgres store.
-var ErrPostgresUnavailable = errors.New("the postgres store is not available in this build")
 
 // Options says which store to open and how.
 type Options struct {
@@ -33,8 +31,22 @@ func Open(ctx context.Context, o Options) (store.Store, error) {
 	if err := Check(o); err != nil {
 		return nil, err
 	}
-	// Check passes only sqlite.
+	if o.Config.Storage.Driver == config.StorageDriverPostgres {
+		return openPostgres(ctx, o)
+	}
 	st, err := sqlite.Open(ctx, config.StoragePath(o.BaseDir, o.Config), o.SQLite...)
+	if err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func openPostgres(ctx context.Context, o Options) (store.Store, error) {
+	url, err := PostgresURL(o)
+	if err != nil {
+		return nil, err
+	}
+	st, err := postgres.Open(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -48,10 +60,8 @@ func Check(o Options) error {
 	case config.StorageDriverSQLite:
 		return fscheck.CheckWith(config.StoragePath(o.BaseDir, o.Config), o.Config.Storage.AllowUnsafePath, o.DetectFileSystem)
 	case config.StorageDriverPostgres:
-		if _, err := PostgresURL(o); err != nil {
-			return err
-		}
-		return ErrPostgresUnavailable
+		_, err := PostgresURL(o)
+		return err
 	default:
 		return fmt.Errorf("storage.driver: %q is not a known driver", driver)
 	}

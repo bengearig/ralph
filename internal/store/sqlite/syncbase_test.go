@@ -1,6 +1,10 @@
 package sqlite
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/bengearig/ralph/internal/store/storetest"
+)
 
 const insertSyncBase = `INSERT INTO plan_sync_base (project_id, kind, stable_id, content, synced_at) VALUES (?, 'task', 'k', 'c', 'x')`
 
@@ -46,7 +50,7 @@ func TestSyncBaseTable(t *testing.T) {
 func TestRestorePlanLeavesSyncBaseEmpty(t *testing.T) {
 	t.Parallel()
 	s, p := restoreStore(t)
-	if err := s.RestorePlan(t.Context(), testSnapshot(t, p.ID)); err != nil {
+	if err := s.RestorePlan(t.Context(), storetest.Snapshot(t, p.ID)); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.ListSyncBase(t.Context(), p.ID)

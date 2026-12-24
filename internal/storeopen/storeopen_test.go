@@ -11,6 +11,8 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/store/postgres"
+	"github.com/bengearig/ralph/internal/store/postgres/postgrestest"
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
@@ -115,13 +117,6 @@ func TestOpenRefused(t *testing.T) {
 			want:    []string{"PLAN_URL", "storage.postgres.url_env"},
 		},
 		{
-			name:    "no adapter",
-			storage: postgres("PLAN_URL"),
-			env:     map[string]string{"PLAN_URL": postgresDSN},
-			want:    []string{"the postgres store is not available in this build"},
-			is:      ErrPostgresUnavailable,
-		},
-		{
 			name:    "URL in place of the variable name",
 			storage: postgres(postgresDSN),
 			want:    []string{"storage.postgres.url_env", "not an environment variable name"},
@@ -158,6 +153,40 @@ func TestOpenRefused(t *testing.T) {
 				t.Errorf("base directory holds %v, %v", entries, readErr)
 			}
 		})
+	}
+}
+
+func TestOpenPostgres(t *testing.T) {
+	t.Parallel()
+	url := postgrestest.Database(t)
+	o := options(t, config.StorageConfig{Driver: config.StorageDriverPostgres, Postgres: config.PostgresConfig{URLEnv: "PLAN_URL"}},
+		map[string]string{"PLAN_URL": url})
+	if err := Check(o); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(t.Context(), o)
+	if err == nil || st != nil || !strings.Contains(err.Error(), "ralph db migrate") {
+		t.Fatalf("Open of an unmigrated database = %v, %v, want no store and the command to run", st, err)
+	}
+
+	if _, err := postgres.Migrate(t.Context(), url, postgres.WithLockTimeout(postgrestest.MigrateLockTimeout)); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, ok := st.(*postgres.Store); !ok {
+		t.Errorf("Open = %T, want the Postgres store", st)
+	}
+	entries, err := os.ReadDir(o.BaseDir)
+	if err != nil || len(entries) != 0 {
+		t.Errorf("base directory holds %v, %v", entries, err)
 	}
 }
 

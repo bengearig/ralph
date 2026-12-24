@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,21 +11,31 @@ import (
 
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/names"
-	"github.com/bengearig/ralph/internal/storeopen"
 )
 
-func TestPostgresDriverRefused(t *testing.T) {
+func TestPostgresDriverUnusable(t *testing.T) {
 	t.Parallel()
 	const password = "hunter2secret"
-	const url = "postgres://ralph:" + password + "@db.example/plan"
+	// A port nothing listens on.
+	l, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "postgres://ralph:" + password + "@" + l.Addr().String() + "/plan?sslmode=disable"
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A dry run connects to nothing, so only a missing URL stops it.
+	all := [][]string{{"status"}, {"init", "--dry-run"}, {"init"}}
 	for _, tc := range []struct {
 		name    string
 		environ []string
+		refused [][]string
 		want    string
 	}{
-		{"unset variable", nil, "set the environment variable RALPH_POSTGRES_URL, named by storage.postgres.url_env"},
-		{"empty variable", []string{"RALPH_POSTGRES_URL="}, "set the environment variable RALPH_POSTGRES_URL"},
-		{"no adapter", []string{"RALPH_POSTGRES_URL=" + url}, storeopen.ErrPostgresUnavailable.Error()},
+		{"unset variable", nil, all, "set the environment variable RALPH_POSTGRES_URL, named by storage.postgres.url_env"},
+		{"empty variable", []string{"RALPH_POSTGRES_URL="}, all, "set the environment variable RALPH_POSTGRES_URL"},
+		{"no server", []string{"RALPH_POSTGRES_URL=" + url}, [][]string{{"status"}, {"init"}}, "the PostgreSQL connection failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -40,13 +50,10 @@ func TestPostgresDriverRefused(t *testing.T) {
 			if err := os.WriteFile(cfgPath, []byte("storage:\n  driver: postgres\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			for _, args := range [][]string{{"status"}, {"init", "--dry-run"}, {"init"}} {
+			for _, args := range tc.refused {
 				err := Execute(context.Background(), rt, args)
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("%v: err = %v, want %q", args, err, tc.want)
-				}
-				if tc.name == "no adapter" && !errors.Is(err, storeopen.ErrPostgresUnavailable) {
-					t.Errorf("%v: err = %v, want ErrPostgresUnavailable", args, err)
 				}
 				for _, text := range []string{err.Error(), out.String(), errOut.String()} {
 					if strings.Contains(text, password) {
