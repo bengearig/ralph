@@ -6,10 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/auth"
 
@@ -28,12 +30,13 @@ func (p tokenProvider) Token(context.Context) (*auth.Token, error) {
 	return &auth.Token{Value: "fake-token", Type: "Bearer"}, nil
 }
 
-// vertexServer answers embedContent with the fake embedder's vectors and records
-// each request's task type.
+// vertexServer answers embedContent with the fake embedder's vectors, or refuses
+// once deny is called, and records each request's task type.
 type vertexServer struct {
 	*httptest.Server
 	mu        sync.Mutex
 	taskTypes []string
+	denial    string
 }
 
 func newVertexServer(t *testing.T) *vertexServer {
@@ -59,7 +62,16 @@ func newVertexServer(t *testing.T) *vertexServer {
 		}
 		s.mu.Lock()
 		s.taskTypes = append(s.taskTypes, req.Config.TaskType)
+		denial := s.denial
 		s.mu.Unlock()
+		if denial != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"code": http.StatusForbidden, "message": denial, "status": "PERMISSION_DENIED",
+			}})
+			return
+		}
 		vecs, err := fk.Embed(r.Context(), embed.Document, []string{req.Content.Parts[0].Text})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -78,14 +90,26 @@ func (s *vertexServer) requested() []string {
 	return slices.Clone(s.taskTypes)
 }
 
+// deny answers every later request with 403 and message.
+func (s *vertexServer) deny(message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.denial = message
+}
+
+// options point an embedder at s with tokens from tokens.
+func (s *vertexServer) options(tokens tokenProvider) []vertex.Option {
+	return []vertex.Option{
+		vertex.WithBaseURL(s.URL),
+		vertex.WithCredentials(auth.NewCredentials(&auth.CredentialsOptions{TokenProvider: tokens})),
+	}
+}
+
 // runVertex runs a command whose Vertex embedder calls s with tokens from tokens.
 func (e *planEnv) runVertex(s *vertexServer, tokens tokenProvider, args ...string) (string, error) {
 	e.t.Helper()
 	b := newBuilder(e.rt)
-	b.vertexOptions = []vertex.Option{
-		vertex.WithBaseURL(s.URL),
-		vertex.WithCredentials(auth.NewCredentials(&auth.CredentialsOptions{TokenProvider: tokens})),
-	}
+	b.vertexOptions = s.options(tokens)
 	return e.runWith(b, args...)
 }
 
@@ -149,4 +173,77 @@ func TestVertexWriteSucceedsWithoutCredentials(t *testing.T) {
 	if got := srv.requested(); len(got) != 0 {
 		t.Errorf("requests = %q, want none without a token", got)
 	}
+}
+
+// awaitIndexFailure waits until the index status reports a failure to index the
+// resource with the ID, and returns that answer.
+func (h *hosted) awaitIndexFailure(slug, id string) string {
+	h.t.Helper()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(waitLimit)
+	for {
+		got := get(h.serve.address, "/v1/projects/"+slug+"/index", h.key)
+		var v service.IndexStatusView
+		if got.err != nil || got.status != http.StatusOK || json.Unmarshal([]byte(got.body), &v) != nil {
+			h.t.Fatalf("index status = %+v", got)
+		}
+		if slices.ContainsFunc(v.Failed, func(f service.IndexFailureView) bool { return f.ID == id }) {
+			return got.body
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			h.t.Fatalf("no failure to index %s, the last answer %s:\n%s", id, got.body, h.serve.log)
+		}
+	}
+}
+
+func TestServeVertexEmbedsAndSearches(t *testing.T) {
+	t.Parallel()
+	const (
+		text    = "Herons nest above the weir."
+		project = "projects/hidden-project"
+		account = "hidden-account@hidden-project.iam.gserviceaccount.com"
+		denial  = "Permission denied on " + project + " for " + account
+		short   = "embedding provider unavailable: vertex: Google denied access"
+	)
+	srv := newVertexServer(t)
+	h := newHosted(t)
+	h.rt.Environ = []string{
+		"RALPH_EMBEDDINGS__PROVIDER=vertex",
+		"RALPH_EMBEDDINGS__VERTEX__PROJECT=test-project",
+		"RALPH_EMBEDDINGS__VERTEX__LOCATION=us-central1",
+	}
+	h.project("alpha")
+	h.start(func(b *builder) { b.vertexOptions = srv.options(tokenProvider{}) })
+
+	document := h.created("alpha", "/documents", map[string]any{"kind": "design", "title": "Weir", "body": text})
+	h.awaitFound("alpha", text, document)
+	for _, want := range []string{"RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"} {
+		if got := srv.requested(); !slices.Contains(got, want) {
+			t.Errorf("task types = %q, want %s among them", got, want)
+		}
+	}
+
+	srv.deny(denial)
+	// Left unembedded, so that the index status has a failure to report.
+	refused := h.created("alpha", "/documents", map[string]any{"kind": "design", "title": "Ford", "body": "Otters."})
+	status := h.awaitIndexFailure("alpha", refused)
+	search := get(h.serve.address, "/v1/projects/alpha/search?query="+url.QueryEscape(text), h.key)
+	if search.err != nil || search.status != http.StatusServiceUnavailable {
+		t.Errorf("search = %+v, want 503", search)
+	}
+	for name, body := range map[string]string{"search": search.body, "index status": status} {
+		if !strings.Contains(body, short) || !strings.Contains(body, "the log has the details") {
+			t.Errorf("%s = %s, want the short message", name, body)
+		}
+		for _, secret := range []string{"hidden-project", "hidden-account"} {
+			if strings.Contains(body, secret) {
+				t.Errorf("%s = %s, names %s", name, body, secret)
+			}
+		}
+	}
+	h.awaitLog("embedding with Vertex AI failed", project, account)
+	h.stop()
 }
