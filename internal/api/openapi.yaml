@@ -17,6 +17,7 @@ info:
     - none: no key.
     - read: a read or write grant on the project.
     - write: a write grant on the project.
+    - read/write: a read or write grant on the project; a request that would change something needs write.
     - admin: a server administrator; no grant is needed.
     - admin+write: a server administrator who also has a write grant on the project.
 
@@ -3096,6 +3097,49 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {$ref: "#/components/responses/Unavailable"}
 
+  /v1/projects/{slug}/repositories/bind:
+    parameters:
+      - {$ref: "#/components/parameters/Slug"}
+    post:
+      tags: [repositories]
+      operationId: bindRepository
+      summary: Find or add the binding of a clone's repository
+      description: |-
+        Access: read/write.
+
+        Remote URLs name the same repository when their host, in any case, owner and repository name
+        match, so the `http`, `https`, `ssh` and `user@host:path` forms are equal and a `.git` suffix is
+        ignored. A repository bound to that URL is returned, under whatever name it has, and needs only
+        read. Otherwise the repository called `name` that has no remote URL is given this one, or, when
+        the name is free, a repository is added, the project's first becoming primary. Both need write.
+        A `name` bound to another URL is `conflict`; choose another name.
+        A URL with credentials or that cannot be parsed is `invalid`, and no error repeats it.
+        An archived project accepts this, as it does the other repository operations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BindRepository"}
+      responses:
+        "200":
+          description: The repository, found or given the URL.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "201":
+          description: The repository added.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Repository"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
   /v1/projects/{slug}/repositories/{id}:
     parameters:
       - {$ref: "#/components/parameters/Slug"}
@@ -4704,6 +4748,16 @@ components:
       additionalProperties: false
       properties:
         name: {type: string, nullable: true}
+    BindRepository:
+      type: object
+      additionalProperties: false
+      required: [name, remote_url]
+      properties:
+        name: {type: string, description: "The name to complete or add."}
+        remote_url:
+          type: string
+          description: An http, https, ssh or scp-like URL without credentials, a query or a fragment; an ssh user name is allowed.
+        base_branch: {type: string, description: "Of a repository that is added; `main` when absent or blank."}
     AddRepository:
       type: object
       additionalProperties: false

@@ -410,6 +410,10 @@ var projectAllowed = map[string]func(context.Context, planWorld) error{
 	"AddRepository": func(ctx context.Context, w planWorld) error {
 		return ignore(w.svc.AddRepository(ctx, RepositoryInput{Name: "third"}))
 	},
+	"BindRepository": func(ctx context.Context, w planWorld) error {
+		_, _, err := w.svc.BindRepository(ctx, BindInput{Name: "bound", RemoteURL: "https://example.com/o/r", MayChange: true})
+		return err
+	},
 	"UpdateRepository": func(ctx context.Context, w planWorld) error {
 		branch := "trunk"
 		return ignore(w.svc.UpdateRepository(ctx, w.secondaryRepo, RepositoryPatch{BaseBranch: &branch}))

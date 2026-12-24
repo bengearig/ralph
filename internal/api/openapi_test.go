@@ -361,6 +361,8 @@ func TestEveryOperationMatchesItsSchema(t *testing.T) {
 	c.ok(ok, patch, alpha, `{"name":"Alpha"}`)
 	c.ok(created, post, alpha+"/repositories", `{"name":"main","remote_url":"https://example.com/o/r.git","base_branch":"main"}`)
 	c.ok(created, post, alpha+"/repositories", `{"name":"extra","primary":false}`)
+	c.ok(ok, post, alpha+"/repositories/bind", `{"name":"other","remote_url":"git@example.com:o/r"}`)
+	c.ok(created, post, alpha+"/repositories/bind", `{"name":"other","remote_url":"git@example.com:o/other"}`)
 	c.ok(ok, patch, alpha+"/repositories/R-2", `{"base_branch":"trunk","name":null}`)
 	c.ok(ok, post, alpha+"/repositories/R-2/primary", "")
 	c.ok(ok, get, alpha, "")
@@ -655,7 +657,7 @@ func TestEveryErrorCodeMatchesItsSchema(t *testing.T) {
 }
 
 var (
-	accessLine = regexp.MustCompile(`^Access: (none|read|write|admin|admin\+write)\.(\n|$)`)
+	accessLine = regexp.MustCompile(`^Access: (none|read|read/write|write|admin|admin\+write)\.(\n|$)`)
 	pathParam  = regexp.MustCompile(`\{[a-z_]+\}`)
 )
 
@@ -764,7 +766,7 @@ func checkAccess(c *contract, f *planFixture, method, target string, op *openapi
 		t.Errorf("access %q with security %v", access, op.Security)
 	}
 	admin := access == "admin" || access == "admin+write"
-	project := access == "read" || access == "write" || access == "admin+write"
+	project := access == "read" || access == "read/write" || access == "write" || access == "admin+write"
 	for _, caller := range []struct {
 		name  string
 		grant domain.Role

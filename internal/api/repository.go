@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/bengearig/ralph/internal/domain"
@@ -14,6 +15,8 @@ const (
 )
 
 func (s *server) repositoryRoutes() {
+	// Read access, as finding a bound repository changes nothing.
+	s.handleProject(http.MethodPost, "/repositories/bind", domain.RoleRead, nil, true, s.serviced(s.bindRepository))
 	s.handleAdmin(http.MethodPost, repositoriesPath, nil, true, s.administered(s.addRepository))
 	s.handleAdmin(http.MethodPatch, repositoryPath, nil, true, s.administered(s.updateRepository))
 	s.handleAdmin(http.MethodPost, repositoryPath+"/primary", nil, false, s.administered(s.setPrimaryRepository))
@@ -83,6 +86,46 @@ func (s *server) addRepository(w http.ResponseWriter, r *http.Request, a *identi
 	}
 	s.logRepository(r, "repository added", v.ID)
 	s.writeJSON(w, r, http.StatusCreated, v)
+}
+
+func (s *server) bindRepository(w http.ResponseWriter, r *http.Request, svc *service.Service) {
+	var body struct {
+		Name       string `json:"name"`
+		RemoteURL  string `json:"remote_url"`
+		BaseBranch string `json:"base_branch"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Name == "" {
+		s.fail(w, r, errRequired("name"))
+		return
+	}
+	if body.RemoteURL == "" {
+		s.fail(w, r, errRequired("remote_url"))
+		return
+	}
+	_, role, ok := requestProject(r.Context())
+	if !ok {
+		s.fail(w, r, errors.New("binding the repository: no project"))
+		return
+	}
+	v, change, err := svc.BindRepository(r.Context(), service.BindInput{
+		Name: body.Name, RemoteURL: body.RemoteURL, BaseBranch: body.BaseBranch, MayChange: role.AllowsWrite(),
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	switch change {
+	case service.BindAdded:
+		status = http.StatusCreated
+		s.logRepository(r, "repository added", v.ID)
+	case service.BindCompleted:
+		s.logRepository(r, "repository updated", v.ID)
+	}
+	s.writeJSON(w, r, status, v)
 }
 
 func (s *server) updateRepository(w http.ResponseWriter, r *http.Request, a *identity.Admin) {

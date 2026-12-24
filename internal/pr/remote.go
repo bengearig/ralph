@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -57,6 +58,14 @@ func ParseRemoteURL(raw string) (host string, segments []string, err error) {
 		return "", nil, errors.New("remote URL has no repository path")
 	}
 	return strings.ToLower(host), segments, nil
+}
+
+// SameRepository reports whether two remote URLs name one host, owner and
+// repository. It is false when either cannot be parsed.
+func SameRepository(a, b string) bool {
+	hostA, segmentsA, errA := ParseRemoteURL(a)
+	hostB, segmentsB, errB := ParseRemoteURL(b)
+	return errA == nil && errB == nil && hostA == hostB && slices.Equal(segmentsA, segmentsB)
 }
 
 // CarriesCredentials reports whether a remote URL holds something that may be a

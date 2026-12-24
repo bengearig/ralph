@@ -63,6 +63,32 @@ func TestParseRemoteURL(t *testing.T) {
 	}
 }
 
+func TestSameRepository(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		a, b string
+		want bool
+	}{
+		"https and scp-like":  {"https://example.com/o/r.git", "git@example.com:o/r", true},
+		"ssh and host case":   {"ssh://git@EXAMPLE.com:22/o/r", "http://example.com/o/r/", true},
+		"nested path":         {"https://example.com/g/s/r", "git@example.com:g/s/r.git", true},
+		"other host":          {"https://example.com/o/r", "https://example.org/o/r", false},
+		"other owner case":    {"https://example.com/o/r", "https://example.com/O/r", false},
+		"other name case":     {"https://example.com/o/r", "https://example.com/o/R", false},
+		"other depth":         {"https://example.com/o/r", "https://example.com/g/o/r", false},
+		"one unparseable":     {"https://example.com/o/r", "/o/r", false},
+		"both empty":          {"", "", false},
+		"same but unparsable": {"/srv/r", "/srv/r", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := SameRepository(tc.a, tc.b); got != tc.want {
+				t.Errorf("SameRepository(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCarriesCredentials(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

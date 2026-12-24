@@ -244,6 +244,9 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"POST /v1/projects/{slug}/probe":                                {alpha + "/probe", "", refused},
 		"POST /v1/projects/{slug}/probe-admin":                          {alpha + "/probe-admin", "", refused},
 		"POST /v1/projects/{slug}/repositories":                         {alpha + "/repositories", `{"name":"third"}`, http.StatusCreated},
+		"POST /v1/projects/{slug}/repositories/bind": {
+			alpha + "/repositories/bind", `{"name":"third","remote_url":"https://example.com/o/r"}`, http.StatusCreated,
+		},
 		"PATCH /v1/projects/{slug}/repositories/{id}": {
 			alpha + "/repositories/R-2", `{"base_branch":"trunk"}`, http.StatusOK,
 		},
