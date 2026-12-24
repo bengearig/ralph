@@ -9,8 +9,8 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 )
 
-// ImplicitProject is the one project of a local database and its primary
-// repository.
+// ImplicitProject is the project a checkout works in, without a request naming
+// it, and that project's primary repository.
 type ImplicitProject struct {
 	Project    domain.Project
 	Repository domain.Repository
@@ -51,6 +51,76 @@ func EnsureImplicitProject(ctx context.Context, st Store, name string) (Implicit
 	return out, nil
 }
 
+// ProjectBySlug returns the project with the slug and its primary repository,
+// or an error wrapping ErrNotFound when either is missing. It creates nothing.
+func ProjectBySlug(ctx context.Context, st Store, slug string) (ImplicitProject, error) {
+	p, err := st.GetProjectBySlug(ctx, slug)
+	if err != nil {
+		return ImplicitProject{}, err
+	}
+	return existingImplicitProject(ctx, st, p)
+}
+
+// EnsureProject returns the project with the slug and its primary repository,
+// creating whichever is missing under name. Finding both takes no transaction.
+func EnsureProject(ctx context.Context, st Store, slug, name string) (ImplicitProject, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ImplicitProject{}, fmt.Errorf("project name is empty: %w", domain.ErrInvalid)
+	}
+	out, err := ProjectBySlug(ctx, st, slug)
+	if !errors.Is(err, ErrNotFound) {
+		return out, err
+	}
+	run := func() error {
+		return st.InTx(ctx, func(tx Store) error {
+			var err error
+			out, err = ensureProject(ctx, tx, slug, name)
+			return err
+		})
+	}
+	err = run()
+	if errors.Is(err, ErrConflict) {
+		// Another process may have created the project first.
+		err = run()
+	}
+	if err != nil {
+		return ImplicitProject{}, err
+	}
+	return out, nil
+}
+
+func ensureProject(ctx context.Context, tx Store, slug, name string) (ImplicitProject, error) {
+	p, err := tx.GetProjectBySlug(ctx, slug)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return createProject(ctx, tx, slug, name)
+	case err != nil:
+		return ImplicitProject{}, err
+	}
+	out, err := existingImplicitProject(ctx, tx, p)
+	if errors.Is(err, ErrNotFound) {
+		return createPrimaryRepository(ctx, tx, p, name)
+	}
+	return out, err
+}
+
+func createProject(ctx context.Context, tx Store, slug, name string) (ImplicitProject, error) {
+	p := domain.Project{Slug: slug, Name: name}
+	if err := tx.CreateProject(ctx, &p); err != nil {
+		return ImplicitProject{}, fmt.Errorf("create project %q: %w", slug, err)
+	}
+	return createPrimaryRepository(ctx, tx, p, name)
+}
+
+func createPrimaryRepository(ctx context.Context, tx Store, p domain.Project, name string) (ImplicitProject, error) {
+	r := domain.Repository{ProjectID: p.ID, Name: name, BaseBranch: "main", Primary: true}
+	if err := tx.CreateRepository(ctx, &r); err != nil {
+		return ImplicitProject{}, fmt.Errorf("create repository %q: %w", name, err)
+	}
+	return ImplicitProject{Project: p, Repository: r}, nil
+}
+
 func ensureImplicitProject(ctx context.Context, tx Store, name string) (ImplicitProject, error) {
 	projects, err := tx.ListProjects(ctx)
 	if err != nil {
@@ -68,15 +138,7 @@ func ensureImplicitProject(ctx context.Context, tx Store, name string) (Implicit
 	if slug == "" {
 		slug = "project"
 	}
-	p := domain.Project{Slug: slug, Name: name}
-	if err := tx.CreateProject(ctx, &p); err != nil {
-		return ImplicitProject{}, fmt.Errorf("create project %q: %w", slug, err)
-	}
-	r := domain.Repository{ProjectID: p.ID, Name: name, BaseBranch: "main", Primary: true}
-	if err := tx.CreateRepository(ctx, &r); err != nil {
-		return ImplicitProject{}, fmt.Errorf("create repository %q: %w", name, err)
-	}
-	return ImplicitProject{Project: p, Repository: r}, nil
+	return createProject(ctx, tx, slug, name)
 }
 
 func existingImplicitProject(ctx context.Context, st Store, p domain.Project) (ImplicitProject, error) {

@@ -55,7 +55,10 @@ func (b *builder) initCommand() *cobra.Command {
 			"that). Safe to rerun; existing config.yaml and integration files are left alone unless --force is\n" +
 			"given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says\n" +
 			"what would happen. A database on a network or virtual file system is refused unless\n" +
-			"storage.allow_unsafe_path is true.",
+			"storage.allow_unsafe_path is true.\n\n" +
+			"With storage.driver postgres there is no database file: storage.postgres.project names the\n" +
+			"checkout's project, which is created in the database when it is missing. The database must have\n" +
+			"been prepared with " + names.Binary + " db migrate.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -150,6 +153,9 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	storeOpts := rt.openOptions(dir, loaded.Config)
 	// After the config file, so a refused user has somewhere to set the override.
 	if err := storeopen.Check(storeOpts); err != nil {
+		return nil, err
+	}
+	if err := requireProjectSetting(loaded.Config); err != nil {
 		return nil, err
 	}
 	action, err = initDatabase(ctx, storeOpts, loaded.Config.ProjectName(dir), dryRun)
@@ -267,7 +273,12 @@ func initDatabase(ctx context.Context, o storeopen.Options, project string, dryR
 	if err != nil {
 		return "", err
 	}
-	if _, err := store.EnsureImplicitProject(ctx, st, project); err != nil {
+	if o.Config.Storage.Driver == config.StorageDriverPostgres {
+		_, err = store.EnsureProject(ctx, st, o.Config.Storage.Postgres.Project, project)
+	} else {
+		_, err = store.EnsureImplicitProject(ctx, st, project)
+	}
+	if err != nil {
 		return "", errors.Join(err, st.Close())
 	}
 	if err := st.Close(); err != nil {

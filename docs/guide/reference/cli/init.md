@@ -22,6 +22,10 @@ given. Paths in init.ignore are never touched. With --dry-run nothing is written
 what would happen. A database on a network or virtual file system is refused unless
 storage.allow_unsafe_path is true.
 
+With storage.driver postgres there is no database file: storage.postgres.project names the
+checkout's project, which is created in the database when it is missing. The database must have
+been prepared with ralph db migrate.
+
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--dry-run` |  | bool | `false` | show what would change without writing anything |

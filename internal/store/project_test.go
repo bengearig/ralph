@@ -184,3 +184,62 @@ func TestEnsureImplicitProjectRace(t *testing.T) {
 		t.Fatalf("ListProjects = %v, %v", projects, err)
 	}
 }
+
+func TestEnsureProject(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+
+	if _, err := store.ProjectBySlug(ctx, s, "alpha"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ProjectBySlug of nothing = %v, want ErrNotFound", err)
+	}
+	if _, err := store.EnsureProject(ctx, s, "alpha", "  "); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("blank name = %v, want ErrInvalid", err)
+	}
+	if projects, err := s.ListProjects(ctx); err != nil || len(projects) != 0 {
+		t.Fatalf("ListProjects = %v, %v, want none", projects, err)
+	}
+
+	alpha, err := store.EnsureProject(ctx, s, "alpha", " My Repo ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, r := alpha.Project, alpha.Repository
+	if p.Slug != "alpha" || p.Name != "My Repo" || r.ProjectID != p.ID || r.Name != "My Repo" || r.BaseBranch != "main" || !r.Primary {
+		t.Errorf("created %+v", alpha)
+	}
+	for _, get := range []func() (store.ImplicitProject, error){
+		func() (store.ImplicitProject, error) { return store.EnsureProject(ctx, s, "alpha", "Other name") },
+		func() (store.ImplicitProject, error) { return store.ProjectBySlug(ctx, s, "alpha") },
+	} {
+		got, err := get()
+		if err != nil || got.Project.ID != p.ID || got.Project.Name != "My Repo" || got.Repository.ID != r.ID {
+			t.Errorf("existing = %+v, %v; want %+v", got, err, alpha)
+		}
+	}
+	beta, err := store.EnsureProject(ctx, s, "beta", "My Repo")
+	if err != nil || beta.Project.ID == p.ID || beta.Project.Slug != "beta" {
+		t.Errorf("second project = %+v, %v", beta, err)
+	}
+}
+
+// A project the server creates has no repository.
+func TestEnsureProjectAddsTheMissingRepository(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newProjectStore(t)
+	p := domain.Project{Slug: "solo", Name: "Solo"}
+	if err := s.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ProjectBySlug(ctx, s, "solo"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ProjectBySlug = %v, want ErrNotFound", err)
+	}
+	got, err := store.EnsureProject(ctx, s, "solo", "My Repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Project.ID != p.ID || got.Project.Name != "Solo" || got.Repository.Name != "My Repo" || !got.Repository.Primary {
+		t.Errorf("got %+v", got)
+	}
+}

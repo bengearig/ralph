@@ -47,7 +47,7 @@ func TestPostgresDriverUnusable(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(cfgPath, []byte("storage:\n  driver: postgres\n"), 0o644); err != nil {
+			if err := os.WriteFile(cfgPath, []byte("storage:\n  driver: postgres\n  postgres:\n    project: plan\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			for _, args := range tc.refused {

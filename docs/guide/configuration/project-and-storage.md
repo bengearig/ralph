@@ -27,10 +27,10 @@ recorded. The loop's prompt uses the current setting.
 | `storage.postgres.project` | `""` | The slug of the checkout's project in the Postgres database: lowercase letters and digits separated by single dashes, at most 60 characters. |
 | `storage.postgres.vector_dimensions` | `[768]` | The embedding lengths to index in Postgres, each from 1 to 2000, without duplicates. |
 
-The `storage.postgres` settings are for the planned Postgres store. With `storage.driver` set to `postgres`, `ralph init`
-and the commands that work in a project check the variable named by `url_env`, then fail.
-[`ralph db migrate`](../reference/cli/db.md) prepares the database, using `url_env` and `vector_dimensions`. `project` is
-not used yet, though an invalid value is refused.
+The `storage.postgres` settings are for the planned Postgres store.
+[`ralph db migrate`](../reference/cli/db.md) prepares the database, using `url_env` and `vector_dimensions`. `project`
+names the checkout's project: [`ralph init`](../reference/cli/init.md) creates it when it is missing, and the other
+commands that work in a project fail when it is unset or no project has that slug.
 
 Changing `storage.path` does not move the database. A checkout records which database it last opened and refuses a
 different one; see [Share a database path](../systems/plan-sharing.md#share-a-database-path), which also covers the
