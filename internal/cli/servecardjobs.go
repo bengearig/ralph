@@ -145,16 +145,13 @@ func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-ch
 			return nil, 0, err
 		}
 	}
-	engine, err := a.newCardEngine()
-	if err != nil {
-		return nil, 0, err
-	}
+	var err error
 	var report any
 	var failed int
 	var made bool
 	switch job.Kind {
 	case taskmanager.JobSync:
-		r, rerr := (&cards.Syncer{Engine: engine, Lister: a.application}).Sync(ctx, cards.SyncOptions{
+		r, rerr := a.cards.SyncCards(ctx, cards.SyncOptions{
 			InitiativeID: job.Params.InitiativeID, IncludeArchived: job.Params.IncludeArchived, Stop: stop,
 		})
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
@@ -165,8 +162,7 @@ func (a *app) performCardJob(ctx context.Context, job taskmanager.Job, stop <-ch
 				return nil, 0, fmt.Errorf("%w: created_after %q: %w", domain.ErrInvalid, job.Params.CreatedAfter, err)
 			}
 		}
-		reconciler := &cards.Reconciler{Engine: engine, Finder: a.application, Elsewhere: a.application.InAnotherProject}
-		r, rerr := reconciler.Reconcile(ctx, opts)
+		r, rerr := a.cards.ReconcileCards(ctx, opts)
 		report, failed, made, err = r, r.Failed, r.Items != nil, rerr
 	default:
 		return nil, 0, fmt.Errorf("%w: unknown card job kind %q", domain.ErrInvalid, job.Kind)

@@ -125,11 +125,15 @@ func (b *builder) indexCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
+				local, err := a.localOnly()
+				if err != nil {
+					return err
+				}
 				rep := a.newReporter(*noProgress)
 				report, err := func() (service.IndexReport, error) {
 					defer rep.Finish()
 					started := false
-					return a.localService().Reindex(ctx, rebuild, func(done, total int) {
+					return local.svc.Reindex(ctx, rebuild, func(done, total int) {
 						if !started {
 							started = true
 							rep.Start("embedding chunks", total)

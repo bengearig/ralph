@@ -106,7 +106,7 @@ func (e *planEnv) process() {
 		Chunker:  search.Chunker{MaxChars: cfg.Chunk.MaxChars, OverlapChars: cfg.Chunk.OverlapChars},
 		Timeout:  cfg.Timeout,
 	}
-	p, err := processor.New(processor.Options{Store: a.st, ProjectID: a.project.Project.ID, Indexer: idx})
+	p, err := processor.New(processor.Options{Store: a.local.st, ProjectID: a.local.project.Project.ID, Indexer: idx})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -189,7 +189,7 @@ func TestMigratePocStoreRecordWriteFails(t *testing.T) {
 	if out := e.out.String(); !strings.Contains(out, "result: ok") {
 		t.Errorf("output lacks the report:\n%s", out)
 	}
-	if _, err := a.st.GetTask(t.Context(), 9); err != nil {
+	if _, err := a.local.st.GetTask(t.Context(), 9); err != nil {
 		t.Errorf("the migration was not kept: %v", err)
 	}
 }

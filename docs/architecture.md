@@ -163,8 +163,9 @@ Local commands and the API server build the application services in `internal/ap
 from configuration. The server builds one for the project of each request, over one store and search index.
 
 The CLI and the stdio MCP server ask for those use cases through the interface in `internal/application`, which the
-services satisfy. Work the interface does not cover, such as what needs a transaction or the store itself, still takes the
-service.
+services satisfy. Card sync and reconcile, and the files of a plan export, have interfaces of their own there, which the
+CLI satisfies over its database. What only works with that database, such as processing, indexing and plan import, the
+CLI reaches through one local backend, a single place to refuse it.
 
 `ralph serve` also runs a processor for each project in its database, with the same notifiers as a local project's. Each
 project has at most one pass running, a bounded number of passes run at once, and a pass takes one batch before the next

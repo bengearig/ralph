@@ -54,7 +54,7 @@ func (b *builder) planExportCommand() *cobra.Command {
 
 func (a *app) planExport(ctx context.Context, opts plansync.ExportOptions) error {
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Export(ctx, a.st, a.project.Project.ID, dir, opts)
+	report, err := plansync.ExportFrom(ctx, a.planFiles.PlanFiles, a.planBase, dir, opts)
 	if err != nil {
 		return err
 	}
@@ -119,15 +119,19 @@ func pairTakes(opts *plansync.ImportOptions, sides, ids []string) error {
 }
 
 func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error {
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Import(ctx, a.st, a.localService(), a.project.Project.ID, dir, opts)
+	report, err := plansync.Import(ctx, local.st, local.svc, local.project.Project.ID, dir, opts)
 	if err != nil {
 		return err
 	}
 	if a.json {
 		err = writeJSON(a.rt.Out, report)
 	} else {
-		err = a.writePlanImport(ctx, report)
+		err = a.writePlanImport(ctx, local, report)
 	}
 	if err != nil {
 		return err
@@ -138,13 +142,13 @@ func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error
 	return nil
 }
 
-func (a *app) writePlanImport(ctx context.Context, r plansync.ImportReport) error {
+func (a *app) writePlanImport(ctx context.Context, local *localBackend, r plansync.ImportReport) error {
 	if err := plansync.RenderImport(a.rt.Out, r, a.displayPlanDir(r.Dir)); err != nil {
 		return err
 	}
 	next := plansync.NextSteps(r)
 	if next == "" && !r.DryRun {
-		status, err := plansync.Status(ctx, a.st, a.project.Project.ID, r.Dir)
+		status, err := plansync.Status(ctx, local.st, local.project.Project.ID, r.Dir)
 		if err != nil {
 			return err
 		}
@@ -176,7 +180,11 @@ func (b *builder) planStatusCommand() *cobra.Command {
 }
 
 func (a *app) planStatus(ctx context.Context, check bool) error {
-	report, err := plansync.Status(ctx, a.st, a.project.Project.ID, config.PlanDir(a.projectDir, a.cfg))
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
+	report, err := plansync.Status(ctx, local.st, local.project.Project.ID, config.PlanDir(a.projectDir, a.cfg))
 	if err != nil {
 		return err
 	}
@@ -255,8 +263,12 @@ func (b *builder) planRebuildCommand() *cobra.Command {
 }
 
 func (a *app) planRebuild(ctx context.Context, opts plansync.RebuildOptions) error {
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
 	dir := config.PlanDir(a.projectDir, a.cfg)
-	report, err := plansync.Rebuild(ctx, a.st, a.project.Project.ID, a.project.Repository.ID, dir, opts)
+	report, err := plansync.Rebuild(ctx, local.st, local.project.Project.ID, local.project.Repository.ID, dir, opts)
 	if err != nil {
 		return err
 	}

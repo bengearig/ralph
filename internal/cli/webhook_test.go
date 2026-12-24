@@ -164,20 +164,20 @@ func (e *planEnv) seedWebhookDelivery(name string, typ event.Type, mutate func(*
 			e.t.Error(err)
 		}
 	}()
-	ev := event.Event{ProjectID: a.project.Project.ID, Type: typ, Version: 1, Kind: "task", ResourceID: 1, Payload: []byte(`{}`)}
-	if err := a.st.AppendEvent(ctx, &ev); err != nil {
+	ev := event.Event{ProjectID: a.local.project.Project.ID, Type: typ, Version: 1, Kind: "task", ResourceID: 1, Payload: []byte(`{}`)}
+	if err := a.local.st.AppendEvent(ctx, &ev); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := a.st.SetConsumerMark(ctx, a.project.Project.ID, webhook.NotifierName, ev.ID); err != nil {
+	if err := a.local.st.SetConsumerMark(ctx, a.local.project.Project.ID, webhook.NotifierName, ev.ID); err != nil {
 		e.t.Fatal(err)
 	}
-	sub, err := a.st.GetWebhookByName(ctx, a.project.Project.ID, name)
+	sub, err := a.local.st.GetWebhookByName(ctx, a.local.project.Project.ID, name)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	d := webhook.Delivery{EventID: ev.ID, SubscriptionID: sub.ID, UpdatedAt: time.Date(2026, 12, 20, 14, 2, 10, 0, time.UTC)}
 	mutate(&d)
-	if err := a.st.SaveWebhookDelivery(ctx, &d); err != nil {
+	if err := a.local.st.SaveWebhookDelivery(ctx, &d); err != nil {
 		e.t.Fatal(err)
 	}
 	return ev.ID

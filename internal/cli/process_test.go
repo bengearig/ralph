@@ -159,7 +159,7 @@ func TestAutoModeWarnsAndContinues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := a.st.Close(); err != nil {
+		if err := a.local.st.Close(); err != nil {
 			t.Fatal(err)
 		}
 		a.autoProcess(context.Background())
@@ -290,33 +290,33 @@ func failFixtures(t *testing.T, e *planEnv, deliveryNext, indexNext time.Time) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	pid := a.project.Project.ID
+	pid := a.local.project.Project.ID
 	ev := event.Event{
 		ProjectID: pid, Type: event.TaskCreated, Version: event.Version(event.TaskCreated),
 		Kind: domain.KindTask, ResourceID: 5, Payload: json.RawMessage(`{}`),
 	}
-	if err := a.st.AppendEvent(ctx, &ev); err != nil {
+	if err := a.local.st.AppendEvent(ctx, &ev); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.st.CreateDeliveries(ctx, []event.Delivery{{EventID: ev.ID, Consumer: "webhook", NextAttemptAt: time.Now().UTC().Add(-time.Hour)}}); err != nil {
+	if err := a.local.st.CreateDeliveries(ctx, []event.Delivery{{EventID: ev.ID, Consumer: "webhook", NextAttemptAt: time.Now().UTC().Add(-time.Hour)}}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := a.st.ClaimDeliveries(ctx, event.ClaimOptions{ProjectID: pid, Consumers: []string{"webhook"}, Now: time.Now().UTC(), Lease: time.Minute})
+	rows, err := a.local.st.ClaimDeliveries(ctx, event.ClaimOptions{ProjectID: pid, Consumers: []string{"webhook"}, Now: time.Now().UTC(), Lease: time.Minute})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("claim = %v, %v", rows, err)
 	}
-	if err := a.st.FailDelivery(ctx, rows[0].ID, "connection refused", deliveryNext); err != nil {
+	if err := a.local.st.FailDelivery(ctx, rows[0].ID, "connection refused", deliveryNext); err != nil {
 		t.Fatal(err)
 	}
 	owner := store.Owner{Kind: domain.KindDocument, ID: 1}
-	if err := a.st.EnqueueIndex(ctx, pid, owner, time.Now().UTC().Add(-time.Hour)); err != nil {
+	if err := a.local.st.EnqueueIndex(ctx, pid, owner, time.Now().UTC().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	items, err := a.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{ProjectID: pid, Now: time.Now().UTC(), Lease: time.Minute})
+	items, err := a.local.st.ClaimIndexItems(ctx, store.ClaimIndexOptions{ProjectID: pid, Now: time.Now().UTC(), Lease: time.Minute})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("claim index = %v, %v", items, err)
 	}
-	if err := a.st.FailIndexItem(ctx, items[0].ID, "embedder down", indexNext); err != nil {
+	if err := a.local.st.FailIndexItem(ctx, items[0].ID, "embedder down", indexNext); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -483,10 +483,10 @@ func TestWireAppRegistersWebhooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	sub := webhook.Subscription{
-		ProjectID: a.project.Project.ID, Name: "alerts", URL: srv.URL, SecretEnv: "HOOK_SECRET",
+		ProjectID: a.local.project.Project.ID, Name: "alerts", URL: srv.URL, SecretEnv: "HOOK_SECRET",
 		EventTypes: []event.Type{event.TaskCreated}, Active: true,
 	}
-	if err := a.st.CreateWebhook(t.Context(), &sub); err != nil {
+	if err := a.local.st.CreateWebhook(t.Context(), &sub); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Close(); err != nil {

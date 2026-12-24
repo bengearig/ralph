@@ -98,18 +98,6 @@ func (b *builder) cardsReconcileCommand() *cobra.Command {
 
 const reconcileDateLayout = "YYYY-MM-DD"
 
-func (a *app) newCardEngine() (*cards.Engine, error) {
-	return cards.NewEngine(cards.Engine{
-		Store:        a.st,
-		Source:       a.application,
-		ProviderName: a.cfg.TaskManager.Provider,
-		Provider:     a.cardProviderFunc(),
-		Config:       a.cfg.TaskManager,
-		Now:          func() time.Time { return time.Now().UTC() },
-		Log:          a.log,
-	})
-}
-
 func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply bool) error {
 	if apply {
 		if err := a.application.CheckProjectWritable(ctx); err != nil {
@@ -131,11 +119,7 @@ func (a *app) cardsReconcile(ctx context.Context, createdAfter string, apply boo
 			}
 		}
 	}
-	engine, err := a.newCardEngine()
-	if err != nil {
-		return err
-	}
-	report, err := (&cards.Reconciler{Engine: engine, Finder: a.application, Elsewhere: a.application.InAnotherProject}).Reconcile(ctx, opts)
+	report, err := a.cards.ReconcileCards(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -191,11 +175,7 @@ func (a *app) cardsSync(ctx context.Context, initiative string, includeArchived,
 	if verbose {
 		opts.Progress = func(it cards.SyncItem) { _, _ = fmt.Fprintln(a.rt.Err, syncItemLine(it)) }
 	}
-	engine, err := a.newCardEngine()
-	if err != nil {
-		return err
-	}
-	report, err := (&cards.Syncer{Engine: engine, Lister: a.application}).Sync(ctx, opts)
+	report, err := a.cards.SyncCards(ctx, opts)
 	if err != nil {
 		return err
 	}

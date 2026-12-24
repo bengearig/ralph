@@ -55,28 +55,32 @@ func (b *builder) migratePocCommand() *cobra.Command {
 }
 
 func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) error {
+	local, err := a.localOnly()
+	if err != nil {
+		return err
+	}
 	if err := a.application.CheckProjectWritable(ctx); err != nil {
 		return err
 	}
 	mapping, err := migrate.Map(src, migrate.Options{
-		ProjectID: a.project.Project.ID, PrimaryRepositoryID: a.project.Repository.ID,
+		ProjectID: local.project.Project.ID, PrimaryRepositoryID: local.project.Repository.ID,
 	})
 	if err != nil {
 		return err
 	}
-	if err := store.CheckRestoreTarget(ctx, a.st, a.project.Project.ID); err != nil {
+	if err := store.CheckRestoreTarget(ctx, local.st, local.project.Project.ID); err != nil {
 		return err
 	}
-	if err := store.CheckSnapshotMeta(ctx, a.st, mapping.Snapshot); err != nil {
+	if err := store.CheckSnapshotMeta(ctx, local.st, mapping.Snapshot); err != nil {
 		return err
 	}
-	report := migrate.NewReport(src, mapping, a.project.Project.Name, dryRun)
+	report := migrate.NewReport(src, mapping, local.project.Project.Name, dryRun)
 	// Returned only after the report: the migration is committed by then.
 	var recordErr error
 	if !dryRun {
-		err := a.st.InTx(ctx, func(tx store.Store) error {
+		err := local.st.InTx(ctx, func(tx store.Store) error {
 			// Again, as it may have been archived since.
-			if err := projectWritable(ctx, tx, a.project.Project.ID); err != nil {
+			if err := projectWritable(ctx, tx, local.project.Project.ID); err != nil {
 				return err
 			}
 			restorer, ok := tx.(store.Restorer)
@@ -87,7 +91,7 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 				return err
 			}
 			var err error
-			if report, err = migrate.Verify(ctx, tx, src, a.project.Project.ID); err != nil {
+			if report, err = migrate.Verify(ctx, tx, src, local.project.Project.ID); err != nil {
 				return err
 			}
 			if !report.OK {
@@ -104,7 +108,7 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 			}
 			return errors.New("verification failed: the target was not changed")
 		}
-		recordErr = a.recordStoreID(ctx)
+		recordErr = a.recordStoreID(ctx, local.st)
 	}
 	if err := a.writeMigrateReport(report); err != nil {
 		return errors.Join(err, recordErr)
@@ -118,9 +122,9 @@ func (a *app) migratePoc(ctx context.Context, src *migrate.Source, dryRun bool) 
 
 // recordStoreID updates the checkout's record after a migration replaced the
 // database's identifier.
-func (a *app) recordStoreID(ctx context.Context) error {
+func (a *app) recordStoreID(ctx context.Context, st store.Store) error {
 	stateDir := filepath.Join(a.projectDir, names.ProjectDir)
-	id, err := store.StoreID(ctx, a.st)
+	id, err := store.StoreID(ctx, st)
 	if err == nil {
 		err = storecheck.Record(stateDir, id)
 	}
@@ -155,7 +159,11 @@ func (b *builder) migrateVerifyCommand() *cobra.Command {
 				return err
 			}
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
-				report, err := migrate.Verify(ctx, a.st, src, a.project.Project.ID)
+				local, err := a.localOnly()
+				if err != nil {
+					return err
+				}
+				report, err := migrate.Verify(ctx, local.st, src, local.project.Project.ID)
 				if err != nil {
 					return err
 				}

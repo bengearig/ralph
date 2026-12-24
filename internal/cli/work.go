@@ -33,7 +33,6 @@ func (a *app) workArg(ctx context.Context, id string) (service.Work, *app, error
 		return w, a, nil
 	}
 	c := *a
-	c.svc = a.localService().WithImplicit()
-	c.application = c.svc
+	c.application = a.implicit
 	return w, &c, nil
 }

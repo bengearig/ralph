@@ -6,9 +6,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/issuetracker"
+	"github.com/bengearig/ralph/internal/planfile"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -152,6 +154,20 @@ type Project interface {
 // Search finds work and documents.
 type Search interface {
 	Search(ctx context.Context, in service.SearchInput) (service.SearchView, error)
+}
+
+// CardOperations brings the task manager's cards and the plan into line, and
+// lists the card records.
+type CardOperations interface {
+	SyncCards(ctx context.Context, o cards.SyncOptions) (cards.SyncReport, error)
+	ReconcileCards(ctx context.Context, o cards.ReconcileOptions) (cards.ReconcileReport, error)
+	ListCardRecords(ctx context.Context, kind domain.Kind) ([]service.CardRecordView, error)
+}
+
+// PlanExport produces the files of the plan, for the clone to write. When an
+// identifier has to be made for its ID file, it is not one in taken.
+type PlanExport interface {
+	PlanFiles(ctx context.Context, taken map[string]bool) (planfile.Plan, error)
 }
 
 // Cards is what task manager cards and card keys are built from.

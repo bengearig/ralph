@@ -70,7 +70,7 @@ func (e *planEnv) service() *service.Service {
 			e.t.Error(err)
 		}
 	})
-	return a.svc
+	return a.local.svc
 }
 
 func TestInitiativeLifecycle(t *testing.T) {

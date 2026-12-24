@@ -114,6 +114,10 @@ func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context
 func (a *app) newPlanSummary() func(context.Context) (*statusPlanSummary, error) {
 	warned := ""
 	return func(ctx context.Context) (*statusPlanSummary, error) {
+		local, refused := a.localOnly()
+		if refused != nil {
+			return nil, nil
+		}
 		dir := config.PlanDir(a.projectDir, a.cfg)
 		info, err := os.Stat(dir)
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
@@ -121,7 +125,7 @@ func (a *app) newPlanSummary() func(context.Context) (*statusPlanSummary, error)
 		}
 		var r plansync.StatusReport
 		if err == nil {
-			r, err = plansync.Status(ctx, a.st, a.project.Project.ID, dir)
+			r, err = plansync.Status(ctx, local.st, local.project.Project.ID, dir)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

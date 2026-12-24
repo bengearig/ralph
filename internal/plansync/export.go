@@ -127,26 +127,76 @@ func compareSides(local, disk []planfile.File, baseRows []store.SyncBaseRow) sid
 	return s
 }
 
-// Export writes the project's plan into dir. A resource file is replaced only
-// when it still holds what the last export or import left in the sync base, so
-// a change made in the files and not imported is never lost without Force.
-// This clone's ID file is always written; other ID files are left alone. It
-// gives the store its identifier when it has none, even for a dry run, one that
-// names no ID file in dir.
+// SyncBase is the record of what the last export or import left in the plan
+// files.
+type SyncBase interface {
+	Rows(ctx context.Context) ([]store.SyncBaseRow, error)
+	// Update saves rows and deletes gone, all or nothing.
+	Update(ctx context.Context, rows []store.SyncBaseRow, gone []store.SyncBaseKey) error
+}
+
+// StoreSyncBase is the sync base of the project in st.
+func StoreSyncBase(st store.Store, projectID int64) SyncBase {
+	return storeSyncBase{st: st, projectID: projectID}
+}
+
+type storeSyncBase struct {
+	st        store.Store
+	projectID int64
+}
+
+func (b storeSyncBase) Rows(ctx context.Context) ([]store.SyncBaseRow, error) {
+	return b.st.ListSyncBase(ctx, b.projectID)
+}
+
+func (b storeSyncBase) Update(ctx context.Context, rows []store.SyncBaseRow, gone []store.SyncBaseKey) error {
+	return b.st.InTx(ctx, func(tx store.Store) error {
+		if err := tx.SaveSyncBase(ctx, b.projectID, rows); err != nil {
+			return err
+		}
+		return tx.DeleteSyncBase(ctx, b.projectID, gone)
+	})
+}
+
+// Files returns the plan files of the project, as Collect does, first giving
+// the store an identifier that is not in taken when it has none. A nil generate
+// means store.GenerateStoreID.
+func Files(ctx context.Context, st store.Store, projectID int64, generate func() (string, error),
+	taken map[string]bool,
+) (planfile.Plan, error) {
+	if _, err := store.EnsureFreeStoreID(ctx, st, generate, taken); err != nil {
+		return planfile.Plan{}, fmt.Errorf("this store has no identifier to name its ID file: %w", err)
+	}
+	return Collect(ctx, st, projectID)
+}
+
+// Export is ExportFrom for the project in st, which holds the sync base too.
+// The store gets its identifier when it has none, even for a dry run.
 func Export(ctx context.Context, st store.Store, projectID int64, dir string, opts ExportOptions) (ExportReport, error) {
+	produce := func(ctx context.Context, taken map[string]bool) (planfile.Plan, error) {
+		return Files(ctx, st, projectID, opts.GenerateStoreID, taken)
+	}
+	return ExportFrom(ctx, produce, StoreSyncBase(st, projectID), dir, opts)
+}
+
+// ExportFrom writes the plan that produce returns into dir. A resource file is
+// replaced only when it still holds what base records, so a change made in the
+// files and not imported is never lost without Force. This clone's ID file is
+// always written; other ID files are left alone. produce is given the
+// identifiers that name an ID file in dir, and opts.GenerateStoreID is not used.
+func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bool) (planfile.Plan, error),
+	base SyncBase, dir string, opts ExportOptions,
+) (ExportReport, error) {
 	report := ExportReport{Dir: dir, DryRun: opts.DryRun}
 	onDisk, err := planfile.ReadDir(dir)
 	if err != nil {
 		return report, err
 	}
-	if _, err := store.EnsureFreeStoreID(ctx, st, opts.GenerateStoreID, idFileKeys(onDisk)); err != nil {
-		return report, fmt.Errorf("this store has no identifier to name its ID file: %w", err)
-	}
-	plan, err := Collect(ctx, st, projectID)
+	plan, err := produce(ctx, idFileKeys(onDisk))
 	if err != nil {
 		return report, err
 	}
-	baseRows, err := st.ListSyncBase(ctx, projectID)
+	baseRows, err := base.Rows(ctx)
 	if err != nil {
 		return report, err
 	}
@@ -247,13 +297,7 @@ func Export(ctx context.Context, st store.Store, projectID int64, dir string, op
 			gone = append(gone, store.SyncBaseKey{Kind: baseKind(k), Key: key})
 		}
 	}
-	err = st.InTx(ctx, func(tx store.Store) error {
-		if err := tx.SaveSyncBase(ctx, projectID, rows); err != nil {
-			return err
-		}
-		return tx.DeleteSyncBase(ctx, projectID, gone)
-	})
-	if err != nil {
+	if err := base.Update(ctx, rows, gone); err != nil {
 		return report, fmt.Errorf("the plan files were written but the sync base was not saved: %w; run export again to repair it", err)
 	}
 	return report, nil

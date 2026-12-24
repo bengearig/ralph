@@ -324,7 +324,7 @@ func TestMigratePocVerifiesInTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.st = tamperStore{a.st}
+	a.local.st = tamperStore{a.local.st}
 	err = a.migratePoc(t.Context(), src, false)
 	if closeErr := a.Close(); closeErr != nil {
 		t.Error(closeErr)

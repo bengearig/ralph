@@ -168,7 +168,7 @@ func TestProjectRepoReferencedRemoval(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	proj, err := a.svc.GetProject(context.Background())
+	proj, err := a.local.svc.GetProject(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,12 +178,12 @@ func TestProjectRepoReferencedRemoval(t *testing.T) {
 			webID, _ = parseID(domain.KindRepository, r.ID)
 		}
 	}
-	m, err := a.st.GetMilestone(context.Background(), 1)
+	m, err := a.local.st.GetMilestone(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.RepositoryID = &webID
-	if err := a.st.UpdateMilestone(context.Background(), &m); err != nil {
+	if err := a.local.st.UpdateMilestone(context.Background(), &m); err != nil {
 		t.Fatal(err)
 	}
 	_, err = e.run("project", "repo", "remove", "web", "--yes")
