@@ -4,8 +4,7 @@ log:
   # text | json. Logs always go to standard error.
   format: text
 storage:
-  # sqlite | postgres. Where the plan is kept. postgres is planned and not
-  # available yet.
+  # sqlite | postgres. Where the plan is kept.
   driver: sqlite
   # Database file. Empty means ralph.db in the project's .ralph directory.
   # A relative path is taken from the project directory.

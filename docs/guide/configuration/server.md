@@ -37,10 +37,15 @@ export RALPH_SERVER__LISTEN=127.0.0.1:9000
 
 `--listen` overrides `server.listen`, and `--no-processor` turns `server.processor` off.
 
-No flag names the database, and it has no default here: `ralph serve` needs
-[`storage.path`](project-and-storage.md#storage), from your user config file, the `--config` file or
-`RALPH_STORAGE__PATH`. The [`ralph server`](../reference/cli/server.md) commands, which administer the same database
-directly, choose it the same way. For example, with `storage.path` set in `/etc/ralph/server.yaml`:
+No flag names the database. [`storage.driver`](project-and-storage.md#storage) chooses it, from your user config file,
+the `--config` file or the environment:
+
+- With `sqlite`, the default, it is a file with no default here: `ralph serve` needs `storage.path`.
+- With `postgres`, the connection URL comes from the environment variable that `storage.postgres.url_env` names, and
+  the database must have been [migrated](../operating/postgres.md#run-a-server-on-postgres).
+
+The [`ralph server`](../reference/cli/server.md) commands, which administer the same database directly, choose it the
+same way. For example, with `storage.path` or the Postgres driver set in `/etc/ralph/server.yaml`:
 
 ```sh
 ralph serve --config /etc/ralph/server.yaml --listen 127.0.0.1:9000

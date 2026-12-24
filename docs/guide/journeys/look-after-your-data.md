@@ -13,6 +13,7 @@ machine, how to back it up, and how to remove ralph.
 | What | Where | In git? |
 |---|---|---|
 | The database: the plan, documents, queued imports with the files' contents, event history, delivery records, webhooks, card and issue links, the search index, branches and commits | `.ralph/ralph.db` and the files beside it that start with `ralph.db`, or [`storage.path`](../configuration/project-and-storage.md#storage) | No. `ralph init` ignores it at the default path. |
+| With [Postgres](../operating/postgres.md), the database above instead | The `ralph` schema of your Postgres database | No. |
 | Copies of the database made before an upgrade | Beside the database, ending in `.bak` | No, at the default path. |
 | Loop prompts and [transcripts](#transcripts) | `.ralph/runs/` | **Add it to `.gitignore` yourself**, as the [quick start](../quick-start.md#set-up-a-project) does. |
 | The loop's lock | `.ralph/loop.lock`, or beside a database elsewhere | Add `.ralph/loop.lock` to `.gitignore` too. |
@@ -43,6 +44,7 @@ them up.
 |---|---|---|
 | The model service Claude Code uses | Every loop session, and every Claude Code session you use with ralph. | The prompt, with the task and its notes, and whatever the agent reads: your code, your plan, command output. |
 | [Ollama](../configuration/search-and-embeddings.md#ollama), at `localhost` unless you change it | While `embeddings.provider` is `ollama`, the default: when text is indexed and when you search. | Titles, briefs, descriptions, acceptance criteria, documents and your search queries. |
+| [Your Postgres server](../operating/postgres.md) | With `storage.driver: postgres`: every command that opens the plan. | Everything the database holds. |
 | [Your git remote](../configuration/git-and-pull-requests.md#remote-and-base-branch) | The loop, including its dry run, and `ralph sync` fetch from it. `ralph pr create` also pushes. | A push sends the branch's code and commit messages. |
 | [GitHub or Bitbucket Cloud pull requests](../systems/pull-requests.md#open-a-pull-request) | `ralph pr create`, once `pr.provider` is set. | The title and description: titles, milestone descriptions or a one-off's description, task statuses and the source issue. |
 | [GitHub issues](../integrations/issue-tracker.md) | With `issue_tracker.provider: github`: receiving, checking and, with write-back, as work progresses. | A comment with titles, statuses and pull request links, and closing the issue. |
@@ -68,7 +70,8 @@ That does not change what Claude Code, git or pull requests send.
 
 ## Back it up
 
-git already backs up your code. It does not back up the database.
+git already backs up your code. It does not back up the database. With Postgres,
+[backups are the database's job](../operating/postgres.md#backups), and what follows about copying files does not apply.
 
 **Export the plan** to have a readable copy that you can commit:
 

@@ -20,20 +20,24 @@ and administration. It does nothing that needs a checkout: no loop, git drift or
 merge or file import.
 
 - **One process.** Run a single `ralph serve` for a database. `ralph server` commands may run beside it.
-- **SQLite.** The database is a file on a local disk. A [Postgres](postgres.md) store is planned.
+- **SQLite or Postgres.** The database is a SQLite file on a local disk, the default, or a
+  [Postgres](postgres.md) database.
 - **Shared settings.** The issue tracker, the task manager, the stall threshold, search and embeddings are set once for
   the server and apply to every project, with one set of tokens.
 - **IDs are numbered across the database**, so a project sees gaps in its own.
 
 ## Choose the database
 
-The server needs its own database, and has no default path: set
-[`storage.path`](../configuration/project-and-storage.md#storage) in a settings file of the server's own, and name that
-file with `--config` on every `ralph serve` and `ralph server` command. Do not point it at a project's
-`.ralph/ralph.db`: local commands refuse a database that holds more than one project. Your user config file and
-`RALPH_STORAGE__PATH` apply to local projects too, so keep the server's path out of them.
+Give the server a settings file of its own, and name that file with `--config` on every `ralph serve` and
+`ralph server` command. Your user config file and `RALPH_STORAGE__*` variables apply to local projects too, so keep
+the server's database settings out of them.
 
-The database holds every project's plan, so keep its directory to yourself. The commands on this page use:
+### SQLite
+
+The server needs its own database file, and has no default path: set
+[`storage.path`](../configuration/project-and-storage.md#storage). Do not point it at a project's `.ralph/ralph.db`:
+local commands refuse a database that holds more than one project. The database holds every project's plan, so keep its
+directory to yourself. The commands on this page use:
 
 ```sh
 mkdir -p -m 700 "$HOME/ralph-server"
@@ -46,6 +50,30 @@ EOF
 
 The shell writes the database's absolute path into the file. The database is created on first use.
 `SERVER_CONFIG` is a name these examples chose, not a setting that ralph reads; set it in every terminal you use.
+
+### Postgres
+
+The database must meet the [requirements](postgres.md#what-you-need). Instead of the file above, write one that selects
+Postgres:
+
+```sh
+mkdir -p -m 700 "$HOME/ralph-server"
+export SERVER_CONFIG="$HOME/ralph-server/server.yaml"
+cat > "$SERVER_CONFIG" <<EOF
+storage:
+  driver: postgres
+EOF
+```
+
+Set the connection URL in `RALPH_POSTGRES_URL`, [or the variable you name](postgres.md#settings), in every terminal that
+runs `ralph serve` or `ralph server`. Then prepare the database, from a directory that is not inside a ralph project:
+
+```sh
+ralph db migrate --config "$SERVER_CONFIG"
+```
+
+Run it again after an update that asks for it: the server never changes the schema itself. To bring a server's SQLite
+database over, see [a server's database](postgres.md#a-servers-database).
 
 ## Start and stop it
 
@@ -219,8 +247,8 @@ ralph server principal admin ops --config "$SERVER_CONFIG"
 export RALPH_API_KEY="$(ralph server key create ops --name recovery --config "$SERVER_CONFIG")"
 ```
 
-`ralph server principal admin` with `--off` takes the right away. Anyone who can open the database file can run these
-commands, so guard it as you would the keys.
+`ralph server principal admin` with `--off` takes the right away. Anyone who can open the database can run these
+commands, so guard the database file or connection URL as you would the keys.
 
 ## Archive and delete a project
 
@@ -331,6 +359,9 @@ traffic can take it.
 Clients then use the proxy's `https` URL as `API`.
 
 ## Back up the database
+
+With Postgres, [backups are the database's job](postgres.md#backups); after you update ralph, run `ralph db migrate`
+with the server's settings if the server asks for it, and start it again. The rest of this section is about SQLite.
 
 Stop the server and any `ralph server` command, then copy the database with the files beside it whose names start the
 same way:
