@@ -19,11 +19,12 @@ import (
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
-// openServerDatabase opens the database of a server, which is set by --db or
+// openServerDatabase opens the database of a server, which is set by
 // storage.path, and returns its absolute path too.
 func (b *builder) openServerDatabase(ctx context.Context, cfg *config.Config) (*sqlite.Store, string, error) {
 	if cfg.Storage.Path == "" {
-		return nil, "", errors.New("no database path: set --db or storage.path")
+		return nil, "", errors.New("no database path: set storage.path in the user config file or a --config file, or set " +
+			config.EnvVar("storage.path"))
 	}
 	path, err := filepath.Abs(config.StoragePath(b.rt.WorkDir, cfg))
 	if err != nil {
@@ -86,15 +87,17 @@ func (b *builder) serverCommand() *cobra.Command {
 database that "` + names.Binary + ` serve" serves, by opening it directly. It works while the
 server is running, and a change applies to the next request.
 
-The database is chosen as "` + names.Binary + ` serve" chooses it: by --db or storage.path, with
-no default, and it is created or migrated as needed. No project config file is
+The database is chosen as "` + names.Binary + ` serve" chooses it: by storage.path, in the
+user config file, a --config file or ` + config.EnvVar("storage.path") + `, with no
+default, and it is created or migrated as needed. No project config file is
 read, and --project-dir has no effect.
 
 Anyone who can open the database can use these commands. They are not held to
 the API's rule that a usable administrator key must remain, so they are how to
 recover access.`,
+		Example: "  " + names.Binary + " server principal list --config /etc/" + names.Binary + "/server.yaml\n" +
+			"  " + config.EnvVar("storage.path") + "=/var/lib/" + names.Binary + "/server.db " + names.Binary + " server project list",
 	}
-	cmd.PersistentFlags().String("db", "", "database file (overrides storage.path)")
 	cmd.AddCommand(b.serverPrincipalCommand(), b.serverKeyCommand(), b.serverGrantCommand(), b.serverProjectCommand(),
 		b.serverReindexCommand())
 	return cmd

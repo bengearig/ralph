@@ -47,9 +47,9 @@ func (e *serverEnv) run(args ...string) error {
 	rt.In, rt.IsTerminal = e.rt.In, e.rt.IsTerminal
 	rt.WorkDir, rt.ConfigDir = e.rt.WorkDir, e.rt.ConfigDir
 	rt.Environ, rt.StoreOptions = e.rt.Environ, e.rt.StoreOptions
-	b := newBuilder(rt)
+	b := newBuilder(withDatabase(rt, e.db))
 	b.clock = e.clock
-	err := b.execute(context.Background(), append([]string{"server", "--db", e.db}, args...))
+	err := b.execute(context.Background(), append([]string{"server"}, args...))
 	e.out, e.errOut = out.String(), errOut.String()
 	return err
 }
@@ -459,7 +459,7 @@ func TestServerConfirmations(t *testing.T) {
 func TestServerCommandsWhileServing(t *testing.T) {
 	t.Parallel()
 	e := newServerEnv(t)
-	s := startServe(t, e.rt, nil, "--db", e.db)
+	s := startServe(t, withDatabase(e.rt, e.db), nil)
 	e.mustRun("principal", "add", "alice", "--admin")
 	key := e.createKey("alice")
 
@@ -538,8 +538,9 @@ func TestServerDatabasePath(t *testing.T) {
 			rt, out, _ := testRuntime(t)
 			err := Execute(t.Context(), rt, append([]string{"server"}, args...))
 			assertExitOne(t, err)
-			if err == nil || !strings.Contains(err.Error(), "--db") || !strings.Contains(err.Error(), "storage.path") || out.Len() != 0 {
-				t.Errorf("%v: %q, %v; want one naming --db and storage.path", args, out, err)
+			assertNamesDatabaseSetting(t, err)
+			if out.Len() != 0 {
+				t.Errorf("%v: output = %q, want none", args, out)
 			}
 			assertEmptyDir(t, rt.WorkDir)
 		}
@@ -561,12 +562,38 @@ func TestServerDatabasePath(t *testing.T) {
 		}
 	})
 
+	t.Run("from a config file", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		path := filepath.Join(t.TempDir(), "server.yaml")
+		writeFile(t, path, "storage:\n  path: extra.db\n")
+		if err := Execute(t.Context(), rt, []string{"server", "--config", path, "principal", "add", "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		st := openStore(t, filepath.Join(rt.WorkDir, "extra.db"))
+		if _, err := st.GetPrincipalByName(t.Context(), "alice"); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("from the environment", func(t *testing.T) {
+		t.Parallel()
+		rt, _, _ := testRuntime(t)
+		if err := Execute(t.Context(), withDatabase(rt, "env.db"), []string{"server", "principal", "add", "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		st := openStore(t, filepath.Join(rt.WorkDir, "env.db"))
+		if _, err := st.GetPrincipalByName(t.Context(), "alice"); err != nil {
+			t.Error(err)
+		}
+	})
+
 	t.Run("unsafe file system", func(t *testing.T) {
 		t.Parallel()
 		e := newServerEnv(t)
 		rt := e.rt
 		rt.DetectFileSystem = func(string) (fscheck.Info, error) { return fscheck.Info{Type: "nfs", Unsafe: true}, nil }
-		err := Execute(t.Context(), rt, []string{"server", "--db", e.db, "principal", "list"})
+		err := Execute(t.Context(), withDatabase(rt, e.db), []string{"server", "principal", "list"})
 		if !errors.Is(err, fscheck.ErrUnsafeFileSystem) {
 			t.Errorf("err = %v, want ErrUnsafeFileSystem", err)
 		}

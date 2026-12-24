@@ -71,7 +71,7 @@ func startServe(t *testing.T, dir, db string, environ ...string) (address string
 	t.Helper()
 	log = &serveLog{listening: make(chan string, 1)}
 	rt := testRuntime(dir, io.Discard, log)
-	rt.Environ = append([]string{"RALPH_LOG__FORMAT=json"}, environ...)
+	rt.Environ = append([]string{"RALPH_LOG__FORMAT=json", databaseEnv(db)}, environ...)
 	rt.NewAPIHandler = api.NewWithProbeRoutes
 	// Not t.Context, which ends before the cleanup that awaits serve.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -79,7 +79,7 @@ func startServe(t *testing.T, dir, db string, environ ...string) (address string
 	var err error
 	go func() {
 		defer close(done)
-		err = cli.Execute(ctx, rt, []string{"serve", "--listen", "127.0.0.1:0", "--db", db})
+		err = cli.Execute(ctx, rt, []string{"serve", "--listen", "127.0.0.1:0"})
 	}()
 	t.Cleanup(func() {
 		cancel()

@@ -101,7 +101,7 @@ func TestServeWithoutAProcessorLeavesWorkQueued(t *testing.T) {
 
 			rt, _, _ := testRuntime(t)
 			rt.Environ = append([]string{"RALPH_EMBEDDINGS__PROVIDER=none", "HOOK_SECRET=s3cret", "RALPH_PROCESSOR__INTERVAL=10ms"}, tc.environ...)
-			h.serve = startServe(t, rt, nil, append([]string{"--db", h.db}, tc.args...)...)
+			h.serve = startServe(t, withDatabase(rt, h.db), nil, tc.args...)
 			h.awaitLog("event processing is off")
 			h.webhook("beta", "hook", receiver.URL)
 			h.initiative("beta", "while off")

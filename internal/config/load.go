@@ -38,7 +38,6 @@ const (
 // FlagKeys maps flag names to the setting keys they override.
 var FlagKeys = map[string]string{
 	"log-level": "log.level",
-	"db":        "storage.path",
 	"listen":    "server.listen",
 }
 
