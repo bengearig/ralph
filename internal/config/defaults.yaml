@@ -289,8 +289,10 @@ steps:
     harness: ""
     model: ""
 init:
-  # auto | manual. auto brings ralph's integration files up to date by itself
-  # when a newer ralph needs it; manual only warns and leaves init to you.
+  # auto | manual. auto brings ralph's integration files and .gitignore lines up
+  # to date by itself when a newer ralph needs it; manual only warns and leaves
+  # init to you. Commit a changed .gitignore: until then the first loop run after
+  # an upgrade may stop.
   update: auto
   # Project-relative paths of integration files you customized on purpose;
   # init never touches or changes them.

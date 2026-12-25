@@ -251,10 +251,10 @@ Progress goes to standard error as the session works. Each session also leaves t
 | `.prompt.md` | The prompt the session was given. |
 | `.jsonl` | Everything the session reported, as Claude Code's stream of JSON lines. |
 
-The names start with the date and time, then the iteration number and the task ID. They stay on your machine; keep
-`.ralph/runs/` and `.ralph/loop.lock` out of git, as the [quick start](../quick-start.md#set-up-a-project) does. A
-transcript can hold anything the session read; see [look after your
-data](../journeys/look-after-your-data.md#transcripts).
+The names start with the date and time, then the iteration number and the task ID. They stay on your machine:
+`ralph init` and `ralph connect` add `.ralph/runs/` and `.ralph/loop.lock` to `.gitignore`, and ralph
+[keeps those lines there](../integrations/claude-code.md#updating-the-files). A transcript can hold anything the session
+read; see [look after your data](../journeys/look-after-your-data.md#transcripts).
 
 ## Permissions and budget
 

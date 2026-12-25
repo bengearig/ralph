@@ -139,7 +139,8 @@ commands and `CLAUDE.md` section, are written by `ralph init`.
 After an update they are brought up to date for you: by default, the next time you run a command that opens the project,
 or Claude Code starts ralph's MCP server there, ralph updates the files that need it. Slash commands and a ralph MCP
 server entry that you changed are left alone and reported. ralph's own section of `CLAUDE.md`, between its markers, is
-rewritten, and the rest of that file stays as it is. To keep ralph away from a file altogether, list it in
+rewritten, and the rest of that file stays as it is. ralph also adds any of its lines that `.gitignore` lacks; commit
+that file, because the first loop run after an upgrade may stop until you do. To keep ralph away from a file altogether, list it in
 [`init.ignore`](../integrations/claude-code.md#updating-the-files). With `init.update: manual` in the configuration,
 ralph only warns that files are out of date, and you run:
 

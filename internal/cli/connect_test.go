@@ -243,8 +243,8 @@ func TestConnectFreshClone(t *testing.T) {
 	if err := e.approved(); err != nil {
 		t.Error(err)
 	}
-	if got, want := e.read(".gitignore"), "/.ralph/clone_id\n/.ralph/unreported.json\n"; got != want {
-		t.Errorf(".gitignore = %q, want %q", got, want)
+	if got := e.read(".gitignore"); got != cloneIgnore {
+		t.Errorf(".gitignore = %q, want %q", got, cloneIgnore)
 	}
 	for _, p := range integrationPaths() {
 		if _, err := os.Stat(filepath.Join(e.dir, filepath.FromSlash(p))); err != nil {
@@ -312,7 +312,7 @@ func TestConnectKeepsAnExistingConfigAndDatabase(t *testing.T) {
 		t.Errorf("repositories = %+v", repos)
 	}
 	ignore := e.read(".gitignore")
-	for _, line := range []string{ignoreLine, "/.ralph/clone_id", "/.ralph/unreported.json"} {
+	for _, line := range strings.Fields(localIgnore + cloneIgnore) {
 		if strings.Count(ignore, line+"\n") != 1 {
 			t.Errorf(".gitignore = %q, want %q once", ignore, line)
 		}

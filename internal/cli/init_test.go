@@ -87,7 +87,7 @@ func TestInitCreatesProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(string(ignore), ignoreLine+"\n"); got != 1 {
+	if got := strings.Count(string(ignore), localIgnore); got != 1 {
 		t.Errorf(".gitignore = %q, want the ignore line once", ignore)
 	}
 }
@@ -118,7 +118,7 @@ func TestInitIsIdempotent(t *testing.T) {
 		t.Errorf("config = %q, want it untouched", body)
 	}
 	ignore, _ := os.ReadFile(gitignore)
-	if want := "/bin/\nnode_modules\n" + ignoreLine + "\n"; string(ignore) != want {
+	if want := "/bin/\nnode_modules\n" + localIgnore; string(ignore) != want {
 		t.Errorf(".gitignore = %q, want %q", ignore, want)
 	}
 

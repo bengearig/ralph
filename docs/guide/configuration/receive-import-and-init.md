@@ -27,7 +27,7 @@ The integration files are what `ralph init` writes into your project so that Cla
 
 | Key | Default | Meaning |
 |---|---|---|
-| `init.update` | `auto` | `auto` or `manual`. `auto` brings the integration files up to date by itself when a newer ralph needs it; `manual` only warns, and you run `ralph init`. |
+| `init.update` | `auto` | `auto` or `manual`. `auto` brings the integration files and ralph's `.gitignore` lines up to date by itself when a newer ralph needs it; `manual` only warns, and you run `ralph init`. Commit a changed `.gitignore`: until then the first loop run after an upgrade may stop. |
 | `init.ignore` | `[]` | Files you customized on purpose, which `ralph init` never touches. Empty ignores none. |
 
 Each `init.ignore` entry is a path relative to the project root, written with `/`. It may not be empty, start with `/`,

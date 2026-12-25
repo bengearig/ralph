@@ -2,11 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/harness"
 	"github.com/bengearig/ralph/internal/integration"
 	"github.com/bengearig/ralph/internal/names"
 )
@@ -58,9 +60,9 @@ func (b *builder) checkFreshness(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// freshness checks the project's integration files, updating them when
-// init.update is auto. A project without one, or a configuration that does
-// not load, yields nothing: the command reports those itself.
+// freshness checks the project's integration files and ignore lines, updating
+// them when init.update is auto. A project without one, or a configuration that
+// does not load, yields nothing: the command reports those itself.
 func (b *builder) freshness(cmd *cobra.Command) freshness {
 	flagDir, err := cmd.Flags().GetString("project-dir")
 	if err != nil {
@@ -88,8 +90,16 @@ func evaluateFreshness(cmd *cobra.Command, root string, cfg *config.Config) fres
 	if len(res.Stale) > 0 {
 		if cfg.Init.Update == config.InitUpdateAuto {
 			changes, err := integration.Update(cmd.Context(), root, cfg)
-			if len(changes) > 0 {
-				f.notices = append(f.notices, fmt.Sprintf("%supdated %d integration file(s) for this version", prefix, len(changes)))
+			files := len(changes)
+			ignore := slices.ContainsFunc(changes, func(c harness.Change) bool { return c.Path == integration.GitignoreFile })
+			if ignore {
+				files--
+			}
+			if files > 0 {
+				f.notices = append(f.notices, fmt.Sprintf("%supdated %d integration file(s) for this version", prefix, files))
+			}
+			if ignore {
+				f.notices = append(f.notices, fmt.Sprintf("%sadded ralph's lines to %s; commit it", prefix, integration.GitignoreFile))
 			}
 			if err != nil {
 				f.warning = fmt.Sprintf("%swarning: could not update the integration files: %v", prefix, err)

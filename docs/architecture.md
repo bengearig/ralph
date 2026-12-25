@@ -261,7 +261,10 @@ be reached the run stops, keeping the commit and counting no failure against the
 replays the entries after claiming its own work and before starting on it, writing only what the server lacks. A result
 the server now contradicts stops the run for a person and stays in the file.
 
-`ralph connect` with a server URL adds the clone ID and unreported results files to `.gitignore`.
+`ralph connect` with a server URL adds the clone ID, unreported results, loop transcripts and loop lock to `.gitignore`,
+as `ralph init` does in a connected clone; in a local project `init` adds the database, transcripts and lock. Where the
+integration files are installed, the startup check that keeps them current covers these lines too, under `init.update`
+and `init.ignore`. The first loop run after an upgrade may stop until a changed `.gitignore` is committed.
 
 ### Versions
 

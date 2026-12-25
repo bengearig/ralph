@@ -17,6 +17,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/harness"
 	_ "github.com/bengearig/ralph/internal/harness/claudecode" // registers the claude_code installer
+	"github.com/bengearig/ralph/internal/integration"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/storeopen"
@@ -29,9 +30,6 @@ const (
 	dryRunPrefix    = "would be "
 	ignoredNote     = "ignored by init.ignore"
 )
-
-// ignoreLine keeps the database and its WAL files out of git.
-var ignoreLine = "/" + names.ProjectDir + "/ralph.db*"
 
 // initRow is one reported step of init.
 type initRow struct {
@@ -52,11 +50,11 @@ func (b *builder) initCommand() *cobra.Command {
 		Use:   "init",
 		Short: "Set up " + names.Binary + " in a directory",
 		Long: "Creates " + names.ProjectDir + "/ with a commented config.yaml and the database, ignores the\n" +
-			"database in .gitignore, and wires the configured agent harness into the project (--no-harness skips\n" +
-			"that). Safe to rerun; existing config.yaml and integration files are left alone unless --force is\n" +
-			"given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says\n" +
-			"what would happen. A database on a network or virtual file system is refused unless\n" +
-			"storage.allow_unsafe_path is true.\n\n" +
+			"database, loop transcripts and loop lock in .gitignore, and wires the configured agent harness into\n" +
+			"the project (--no-harness skips that). Safe to rerun; existing config.yaml and integration files are\n" +
+			"left alone unless --force is given. Paths in init.ignore are never touched. With --dry-run nothing\n" +
+			"is written and the table says what would happen. A database on a network or virtual file system is\n" +
+			"refused unless storage.allow_unsafe_path is true.\n\n" +
 			"With storage.driver postgres there is no database file: storage.postgres.project names the\n" +
 			"checkout's project, which is created in the database when it is missing. The database must have\n" +
 			"been prepared with " + names.Binary + " db migrate.\n\n" +
@@ -160,10 +158,8 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 	ignored = func(path string) bool {
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
-	// A connected clone has no database, only files of its own to ignore.
-	ignoreLines := cloneIgnoreLines
+	// A connected clone has no database.
 	if !connected(loaded.Config) {
-		ignoreLines = []string{ignoreLine}
 		storeOpts := rt.openOptions(dir, loaded.Config)
 		// After the config file, so a refused user has somewhere to set the override.
 		if err := storeopen.Check(storeOpts); err != nil {
@@ -182,12 +178,13 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 		}
 	}
 
-	ignorePath := filepath.Join(dir, ".gitignore")
+	ignorePath := filepath.Join(dir, integration.GitignoreFile)
 	giRow := initRow{Path: relPath(dir, ignorePath)}
 	if ignored(giRow.Path) {
 		giRow.Action, giRow.Note = label(actionUnchanged), ignoredNote
 	} else {
-		if action, err = initGitignore(ignorePath, dryRun, ignoreLines...); err != nil {
+		lines := integration.IgnoreLines(connected(loaded.Config))
+		if action, err = integration.AppendIgnore(ignorePath, dryRun, lines...); err != nil {
 			return nil, err
 		}
 		giRow.Action = label(action)
@@ -298,47 +295,6 @@ func initDatabase(ctx context.Context, o storeopen.Options, project string, dryR
 	}
 	if err := st.Close(); err != nil {
 		return "", err
-	}
-	return action, nil
-}
-
-// initGitignore appends the lines the file at path does not have yet.
-func initGitignore(path string, dryRun bool, lines ...string) (string, error) {
-	have, err := os.ReadFile(path)
-	action := actionUpdated
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		action = actionCreated
-	case err != nil:
-		return "", err
-	}
-	present := map[string]bool{}
-	for _, line := range strings.Split(string(have), "\n") {
-		present[strings.TrimSpace(line)] = true
-	}
-	var add string
-	for _, line := range lines {
-		if !present[line] {
-			add += line + "\n"
-		}
-	}
-	if add == "" {
-		return actionUnchanged, nil
-	}
-	if !dryRun {
-		if len(have) > 0 && !bytes.HasSuffix(have, []byte("\n")) {
-			add = "\n" + add
-		}
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			return "", err
-		}
-		if _, err := f.WriteString(add); err != nil {
-			return "", errors.Join(err, f.Close())
-		}
-		if err := f.Close(); err != nil {
-			return "", err
-		}
 	}
 	return action, nil
 }

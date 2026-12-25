@@ -224,8 +224,8 @@ func TestInitInAConnectedClone(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if got, want := e.read(".gitignore"), "/.ralph/clone_id\n/.ralph/unreported.json\n"; got != want {
-		t.Errorf(".gitignore = %q, want %q", got, want)
+	if got := e.read(".gitignore"); got != cloneIgnore {
+		t.Errorf(".gitignore = %q, want %q", got, cloneIgnore)
 	}
 	e.noDatabase()
 }

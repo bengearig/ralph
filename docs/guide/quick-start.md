@@ -44,7 +44,7 @@ ralph init
 ```
 
 `ralph init` prints a table of what it created: the `.ralph` directory with its configuration and database, the Claude
-Code integration files, and a `.gitignore` entry for the database.
+Code integration files, and `.gitignore` entries that keep the database, loop transcripts and loop lock out of git.
 
 Turn embeddings off, so search uses keywords. The file `ralph init` wrote has every setting commented out, so you can
 add yours at the end:
@@ -57,11 +57,9 @@ ralph status
 
 `ralph config validate` reports `configuration is valid`, and `ralph status` reports `no initiatives`.
 
-Keep the loop's transcripts and lock file out of git, then commit the setup. The loop will not start on a working tree
-with uncommitted changes.
+Commit the setup. The loop will not start on a working tree with uncommitted changes.
 
 ```sh
-printf '/.ralph/runs/\n/.ralph/loop.lock\n' >> .gitignore
 git add -A
 git commit -m "Set up ralph"
 ```

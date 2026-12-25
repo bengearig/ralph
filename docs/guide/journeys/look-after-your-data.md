@@ -15,13 +15,13 @@ machine, how to back it up, and how to remove ralph.
 | The database: the plan, documents, queued imports with the files' contents, event history, delivery records, webhooks, card and issue links, the search index, branches and commits | `.ralph/ralph.db` and the files beside it that start with `ralph.db`, or [`storage.path`](../configuration/project-and-storage.md#storage) | No. `ralph init` ignores it at the default path. |
 | With [Postgres](../operating/postgres.md), the database above instead | The `ralph` schema of your Postgres database | No. |
 | Copies of the database made before an upgrade | Beside the database, ending in `.bak` | No, at the default path. |
-| Loop prompts and [transcripts](#transcripts) | `.ralph/runs/` | **Add it to `.gitignore` yourself**, as the [quick start](../quick-start.md#set-up-a-project) does. |
-| The loop's lock | `.ralph/loop.lock`, or beside a database elsewhere | Add `.ralph/loop.lock` to `.gitignore` too. |
+| Loop prompts and [transcripts](#transcripts) | `.ralph/runs/` | No. `ralph init` ignores it. |
+| The loop's lock | `.ralph/loop.lock`, or beside a database elsewhere | No. `ralph init` ignores it in `.ralph`. |
 | Exported plan, if you [share it](work-as-a-team.md) | `.ralph/plan`, or `plan.dir` | Yes, you commit it. |
 | Project settings and Claude Code files | `.ralph/config.yaml`, `.mcp.json`, `.claude/settings.json`, `.claude/commands/ralph/`, `CLAUDE.md` | Yes. |
 | Your own settings | `ralph/config.yaml` in your [user configuration directory](../configuration/README.md#config-files) | No. |
 
-If you set `storage.path` to somewhere else inside the repository, ignore it yourself.
+If you set `storage.path` to somewhere else inside the repository, ignore the database and the lock beside it yourself.
 
 Settings hold the names of secret variables, never the secrets. A webhook's URL is shown as its scheme and host only,
 but its path is stored, so the database holds any token in it.

@@ -46,13 +46,13 @@ ralph shows the server and the variable's name, and asks before it sends the key
 1. binds the checkout's git remote to the project as a [repository](#repositories);
 2. writes the [`remote.*` settings](../configuration/project-and-storage.md#remote) to `.ralph/config.yaml`;
 3. sets up [Claude Code](../integrations/claude-code.md#set-up-a-project), as `ralph init` does;
-4. adds the files that belong to this clone alone to `.gitignore`.
+4. adds the files that belong to this clone alone to `.gitignore`: its ID, unreported results, loop transcripts and
+   loop lock.
 
-Keep the loop's lock and transcripts out of git too, then commit the setup. The loop needs a clean working tree, and a
-teammate who has these files only has to approve the server:
+Commit the setup. The loop needs a clean working tree, and a teammate who has these files only has to approve the
+server:
 
 ```sh
-printf '/.ralph/runs/\n/.ralph/loop.lock\n' >> .gitignore
 git add -A
 git commit -m "Connect to the hosted plan"
 git push
