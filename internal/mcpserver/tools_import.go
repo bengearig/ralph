@@ -71,7 +71,7 @@ func (t *tools) importQueue(ctx context.Context, _ *mcp.CallToolRequest, in impo
 	}
 	files, skipped, warnings, err := importer.Collect(ctx, t.projectRoot, inputs, t.importMaxBytes, t.lister)
 	if err != nil {
-		return nil, importQueueOut{}, toolError(err)
+		return nil, importQueueOut{}, t.toolError(err)
 	}
 	for i, s := range skipped {
 		if p, ok := given[s.Path]; ok {
@@ -94,7 +94,7 @@ func (t *tools) importQueue(ctx context.Context, _ *mcp.CallToolRequest, in impo
 	} else {
 		out.Queued, err = t.svc.QueueImports(ctx, queue, nil)
 	}
-	return nil, out, toolError(err)
+	return nil, out, t.toolError(err)
 }
 
 type importListIn struct {
@@ -118,7 +118,7 @@ func (t *tools) importList(ctx context.Context, _ *mcp.CallToolRequest, in impor
 	if v == nil {
 		v = []service.ImportView{}
 	}
-	return nil, importList{Imports: v}, toolError(err)
+	return nil, importList{Imports: v}, t.toolError(err)
 }
 
 type importGetIn struct {
@@ -127,7 +127,7 @@ type importGetIn struct {
 
 func (t *tools) importGet(ctx context.Context, _ *mcp.CallToolRequest, in importGetIn) (*mcp.CallToolResult, service.ImportView, error) {
 	v, err := t.svc.GetImport(ctx, in.Path)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type importLinkIn struct {
@@ -152,7 +152,7 @@ func (t *tools) importResolve(ctx context.Context, _ *mcp.CallToolRequest, in im
 		links[i] = service.ImportLinkInput{Document: l.DocumentID, Relation: domain.ImportRelation(l.Relation)}
 	}
 	v, err := t.svc.ResolveImport(ctx, in.Path, st, in.Note, links)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskImportIn struct {
@@ -180,22 +180,22 @@ func (t *tools) taskImport(ctx context.Context, _ *mcp.CallToolRequest, in taskI
 		AcceptanceCriteria: in.AcceptanceCriteria, Status: st,
 		Reason: in.Reason, Source: in.Source, Position: in.Position,
 	})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
-func (t *tools) registerImports(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "import_queue", Annotations: write("Queue imports"),
+func (t *tools) registerImports(ts toolset) {
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_queue", Annotations: write("Queue imports"),
 		Description: importWorkflow + "import_queue is the first step: it queues project-relative files or directories, " +
 			"skipping (not failing on) paths that are missing, outside the project, too large, or not text; unchanged files already imported are left alone. " +
 			"With as_new it is the fast path: each file becomes one new document verbatim and is marked done, with no integration, so skip import_get and import_resolve."}, t.importQueue)
-	mcp.AddTool(s, &mcp.Tool{Name: "import_list", Annotations: readOnly("List imports"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_list", Annotations: readOnly("List imports"),
 		Description: importWorkflow + "import_list shows records without content; filter by statuses (pending and deferred still need work)."}, t.importList)
-	mcp.AddTool(s, &mcp.Tool{Name: "import_get", Annotations: readOnly("Get import"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_get", Annotations: readOnly("Get import"),
 		Description: importWorkflow + "import_get returns one record with its content snapshot and linked documents; read it, then integrate it into documents."}, t.importGet)
-	mcp.AddTool(s, &mcp.Tool{Name: "import_resolve", Annotations: write("Resolve import"),
+	addTool(ts, capCheckout, &mcp.Tool{Name: "import_resolve", Annotations: write("Resolve import"),
 		Description: importWorkflow + "import_resolve is the last step for a pending or deferred record: status done, skipped, or deferred, with links to the documents created, updated, or decided. " +
 			"skipped and deferred require a note; for deferred, list the open contradictions in note."}, t.importResolve)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_import", Annotations: write("Import task"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_import", Annotations: write("Import task"),
 		Description: "Create a task directly in a chosen status, for importing an existing tracker. status may be PROPOSED, TODO, BLOCKED, DONE, or CANCELLED; " +
 			"IN_PROGRESS is not allowed. TODO needs a description and acceptance criteria. BLOCKED uses reason as the blocked reason. " +
 			"reason is recorded as a general note, and source says where the item came from."}, t.taskImport)

@@ -26,7 +26,7 @@ func (t *tools) taskCreate(ctx context.Context, _ *mcp.CallToolRequest, in taskC
 		MilestoneID: mID, Title: in.Title, Description: in.Description,
 		AcceptanceCriteria: in.AcceptanceCriteria, Position: in.Position,
 	})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskQuickIn struct {
@@ -40,7 +40,7 @@ func (t *tools) taskQuick(ctx context.Context, _ *mcp.CallToolRequest, in taskQu
 	v, err := t.svc.CreateOneOff(ctx, service.OneOffInput{
 		Title: in.Title, Description: in.Description, AcceptanceCriteria: in.AcceptanceCriteria, Repository: in.Repository,
 	})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskConvertIn struct {
@@ -54,7 +54,7 @@ func (t *tools) taskConvert(ctx context.Context, _ *mcp.CallToolRequest, in task
 		return nil, service.ConvertedOneOff{}, err
 	}
 	v, err := t.svc.ConvertOneOff(ctx, id, service.ConvertInput{Repository: in.Repository})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskListIn struct {
@@ -86,7 +86,7 @@ func (t *tools) taskList(ctx context.Context, _ *mcp.CallToolRequest, in taskLis
 		statuses = append(statuses, st)
 	}
 	tasks, err := t.svc.ListTasks(ctx, service.TaskFilter{MilestoneID: mID, InitiativeID: iID, Statuses: statuses, IncludeArchived: in.IncludeArchived})
-	return nil, taskList{Tasks: tasks}, toolError(err)
+	return nil, taskList{Tasks: tasks}, t.toolError(err)
 }
 
 func (t *tools) taskGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, service.TaskView, error) {
@@ -95,7 +95,7 @@ func (t *tools) taskGet(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*
 		return nil, service.TaskView{}, err
 	}
 	v, err := t.svc.GetTask(ctx, id)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskUpdateIn struct {
@@ -114,7 +114,7 @@ func (t *tools) taskUpdate(ctx context.Context, _ *mcp.CallToolRequest, in taskU
 	v, err := t.svc.UpdateTask(ctx, id, service.TaskPatch{
 		Title: in.Title, Description: in.Description, AcceptanceCriteria: in.AcceptanceCriteria, Position: in.Position,
 	})
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskSetStatusIn struct {
@@ -134,7 +134,7 @@ func (t *tools) taskSetStatus(ctx context.Context, _ *mcp.CallToolRequest, in ta
 		return nil, service.TaskView{}, err
 	}
 	v, err := t.svc.SetTaskStatus(ctx, id, to, in.Reason)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskAddNoteIn struct {
@@ -155,7 +155,7 @@ func (t *tools) taskAddNote(ctx context.Context, _ *mcp.CallToolRequest, in task
 		}
 	}
 	v, err := t.svc.AddTaskNote(ctx, id, kind, in.Body)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type taskNextIn struct {
@@ -174,7 +174,7 @@ func (t *tools) taskNext(ctx context.Context, _ *mcp.CallToolRequest, in taskNex
 	}
 	v, err := t.svc.NextTask(ctx, mID)
 	if err != nil {
-		return nil, taskNext{}, toolError(err)
+		return nil, taskNext{}, t.toolError(err)
 	}
 	if v == nil {
 		return nil, taskNext{Message: "no IN_PROGRESS or TODO tasks remain in " + in.MilestoneID}, nil
@@ -188,7 +188,7 @@ func (t *tools) taskDelete(ctx context.Context, _ *mcp.CallToolRequest, in delet
 		return nil, service.DeleteView{}, err
 	}
 	v, err := t.svc.DeleteTask(ctx, id, in.Force)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
 type deleteNoteIn struct {
@@ -201,37 +201,37 @@ func (t *tools) noteDelete(ctx context.Context, _ *mcp.CallToolRequest, in delet
 		return nil, service.DeleteView{}, err
 	}
 	v, err := t.svc.DeleteNote(ctx, id)
-	return nil, v, toolError(err)
+	return nil, v, t.toolError(err)
 }
 
-func (t *tools) registerTasks(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{Name: "task_create", Annotations: write("Create task"),
+func (t *tools) registerTasks(ts toolset) {
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_create", Annotations: write("Create task"),
 		Description: "Create a task in a milestone. It starts PROPOSED; promote it to TODO with task_set_status once its description and acceptance criteria let an agent with no other context implement and verify it."}, t.taskCreate)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_quick", Annotations: write("Create one-off task"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_quick", Annotations: write("Create one-off task"),
 		Description: "Create a one-off task, for work that does not need an initiative, such as a quick bugfix. " +
 			"Give both a description and acceptance criteria to create it TODO, ready for the loop, or neither to create it PROPOSED. " +
 			"The task ID is the only identifier."}, t.taskQuick)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_convert", Annotations: write("Convert one-off task"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_convert", Annotations: write("Convert one-off task"),
 		Description: "Turn a one-off task's hidden initiative and milestone into a real initiative and milestone, keeping their titles and everything else. " +
 			"Returns the task, initiative and milestone. One way; use it when a one-off needs more than one task. " +
-			"Refused for a task that is not a one-off and while a loop is running on it."}, t.taskConvert)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_list", Annotations: readOnly("List tasks"),
+			"Refused for a task that is not a one-off and while " + t.claimed() + " on it."}, t.taskConvert)
+	addTool(ts, capRead, &mcp.Tool{Name: "task_list", Annotations: readOnly("List tasks"),
 		Description: "List tasks in loop order (milestone position, then task position), optionally for one milestone or initiative and filtered by status. One-off tasks are included; a one-off task has one_off true and no milestone_id. Tasks of archived initiatives are hidden unless include_archived is set."}, t.taskList)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_get", Annotations: readOnly("Get task"),
+	addTool(ts, capRead, &mcp.Tool{Name: "task_get", Annotations: readOnly("Get task"),
 		Description: "Get a task with its notes, oldest first, and the statuses it may move to."}, t.taskGet)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_update", Annotations: write("Update task"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_update", Annotations: write("Update task"),
 		Description: "Edit a task's title, description, acceptance criteria, or position. Omitted fields are unchanged. DONE and CANCELLED tasks cannot be edited."}, t.taskUpdate)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_set_status", Annotations: write("Set task status"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_set_status", Annotations: write("Set task status"),
 		Description: "Move a task to a new status. TODO requires a description and acceptance criteria; BLOCKED requires a reason. " +
 			"A failed iteration (IN_PROGRESS to TODO) counts toward the stall threshold, after which the task is BLOCKED automatically."}, t.taskSetStatus)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_add_note", Annotations: write("Add task note"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_add_note", Annotations: write("Add task note"),
 		Description: "Append a note to a task. Use ITERATION notes to leave context for the next loop iteration, KICKBACK to explain a return to articulation, SUGGESTION for optional or unrequired work to put to a person."}, t.taskAddNote)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_next", Annotations: readOnly("Next task"),
+	addTool(ts, capRead, &mcp.Tool{Name: "task_next", Annotations: readOnly("Next task"),
 		Description: "Get the task the loop should work on next in a milestone: an interrupted IN_PROGRESS task, else the first TODO. The task is null, with a message, when nothing is loopable."}, t.taskNext)
-	mcp.AddTool(s, &mcp.Tool{Name: "task_delete", Annotations: destructive("Delete task"),
+	addTool(ts, capWrite, &mcp.Tool{Name: "task_delete", Annotations: destructive("Delete task"),
 		Description: deletePolicy + forcePolicy + "Cascades to the task's notes. " +
-			"Refused without force when the task is IN_PROGRESS or DONE, and while a loop is running on its milestone."}, t.taskDelete)
-	mcp.AddTool(s, &mcp.Tool{Name: "note_delete", Annotations: destructive("Delete task note"),
+			"Refused without force when the task is IN_PROGRESS or DONE, and while " + t.claimed() + " on its milestone."}, t.taskDelete)
+	addTool(ts, capWrite, &mcp.Tool{Name: "note_delete", Annotations: destructive("Delete task note"),
 		Description: deletePolicy + "Takes a note ID such as N-3, shown by task_get. Removes only that note. " +
-			"Refused while a loop is running on the note's milestone."}, t.noteDelete)
+			"Refused while " + t.claimed() + " on the note's milestone."}, t.noteDelete)
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengearig/ralph/internal/apikey"
 	"github.com/bengearig/ralph/internal/domain"
 )
 
@@ -133,10 +134,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	if probe.status == http.StatusMethodNotAllowed {
 		w.Header().Set("Allow", probe.header.Get("Allow"))
 		writeError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed,
-			fmt.Sprintf("method %s is not allowed for %s", r.Method, r.URL.Path))
+			fmt.Sprintf("method %s is not allowed for %s", r.Method, apikey.Redact(r.URL.Path)))
 		return
 	}
-	writeError(w, r, http.StatusNotFound, codeNotFound, fmt.Sprintf("no route for %s", r.URL.Path))
+	writeError(w, r, http.StatusNotFound, codeNotFound, fmt.Sprintf("no route for %s", apikey.Redact(r.URL.Path)))
 }
 
 // probe is a response writer that keeps the status and headers only.

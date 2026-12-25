@@ -49,6 +49,11 @@ type Options struct {
 	Tracker func() (issuetracker.Tracker, error)
 	// Version is the build that clients must match. Zero means version.Get.
 	Version version.Info
+	// ConfirmOutline is receive.confirm_outline, which the MCP endpoint tells
+	// its clients.
+	ConfirmOutline bool
+	// PublicHosts is server.public_hosts.
+	PublicHosts []string
 }
 
 type server struct {
@@ -64,6 +69,9 @@ type server struct {
 	env            func(name string) (string, bool)
 	tracker        func() (issuetracker.Tracker, error)
 	version        version.Info
+	confirmOutline bool
+	publicHosts    []publicHost
+	crossOrigin    *http.CrossOriginProtection
 	mux            *http.ServeMux
 	// patterns are the registered routes, so that tests can require each to be
 	// accounted for.
@@ -91,6 +99,9 @@ func newServer(opts Options) *server {
 		env:            opts.Env,
 		tracker:        opts.Tracker,
 		version:        opts.Version,
+		confirmOutline: opts.ConfirmOutline,
+		publicHosts:    publicHosts(opts.PublicHosts),
+		crossOrigin:    http.NewCrossOriginProtection(),
 		mux:            http.NewServeMux(),
 	}
 	if s.log == nil {
@@ -138,6 +149,7 @@ func newServer(opts Options) *server {
 	s.claimRoutes()
 	s.planRoutes()
 	s.importRoutes()
+	s.mcpRoutes()
 	return s
 }
 
@@ -148,7 +160,7 @@ func noTracker() (issuetracker.Tracker, error) {
 }
 
 func (s *server) handler() http.Handler {
-	return s.withRequestID(s.withAccessLog(s.withRecovery(s.withBodyLimit(s.withAuthentication(s.withClientVersion(http.HandlerFunc(s.route)))))))
+	return s.withRequestID(s.withAccessLog(s.withRecovery(s.withBodyLimit(s.withMCPGuard(s.withAuthentication(s.withClientVersion(http.HandlerFunc(s.route))))))))
 }
 
 type healthView struct {

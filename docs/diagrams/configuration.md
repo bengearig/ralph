@@ -89,5 +89,6 @@ The `server` settings are those of `ralph serve`, which does not read a project'
 - `server.shutdown_timeout`: how long requests, deliveries and embeddings in flight may take to finish when the server
   stops.
 - `server.max_body_bytes`: the largest request body.
+- `server.public_hosts`: the host names, besides loopback ones, that the MCP endpoint answers to.
 - `server.processor`: whether the server delivers events, updates cards and issues, embeds queued text and runs card jobs.
   On by default.

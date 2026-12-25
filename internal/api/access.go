@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/bengearig/ralph/internal/apikey"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
@@ -118,7 +119,7 @@ func (s *server) findAccess(ctx context.Context, slug string) (projectAccess, er
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		// The store's error would tell the two apart.
-		return projectAccess{}, fmt.Errorf("project %q: %w", slug, store.ErrNotFound)
+		return projectAccess{}, fmt.Errorf("project %q: %w", apikey.Redact(slug), store.ErrNotFound)
 	}
 	if err != nil {
 		return projectAccess{}, storeFailure("authorizing", err)

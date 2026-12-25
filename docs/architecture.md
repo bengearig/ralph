@@ -5,8 +5,7 @@ interfaces over a single application layer. Everything that touches the outside 
 adapter can be swapped by configuration. The written description of each system is in ralph's architecture document. For
 using ralph, see the [user guide](guide/README.md).
 
-The diagrams here show the whole design and mark what is not built yet: "planned" is work still to be done, and "future"
-is outside the current plans.
+The diagrams here show the whole design and mark what is not built: "future" is outside the current plans.
 
 ## System overview
 
@@ -21,7 +20,7 @@ flowchart TB
     subgraph interfaces["Interfaces: thin adapters, no business rules"]
         cli["CLI"]
         mcpstdio["MCP server<br/>(stdio)"]
-        mcphttp["MCP server<br/>(HTTP, planned)"]
+        mcphttp["MCP server<br/>(HTTP)"]
         api["API server<br/>(HTTP)"]
     end
 
@@ -174,6 +173,26 @@ Administering a server's principals, API keys, grants and projects lives in `int
 over the database directly, and the API's administration routes run the same operations for the calling principal. Only
 the API applies the last-admin rule.
 
+## MCP servers
+
+`internal/mcpserver` builds both MCP servers, so they share their tool code. Each tool needs one capability, and a server
+registers the tools of the capabilities it has: reading the plan, which every server has; changing the plan; or a
+checkout, for tools that need its files or git, whether or not they write. A prompt is served only when the server has
+every capability its workflow needs.
+
+`ralph mcp`, the stdio server, has them all. `ralph serve` also serves MCP over streamable HTTP, at
+`/projects/{slug}/mcp` on the API's listener, outside `/v1` and the OpenAPI description. That endpoint keeps no MCP
+session. It authenticates and authorizes every `POST` as the API does, then builds a server for that request alone, from
+the grant and the project's state at that moment: it reads and changes the plan with a `write` grant on an active
+project, and only reads with a `read` grant or on an archived project. It never has the checkout capability. Before
+authentication it checks the request's host name and origin.
+
+The hosted server words its instructions, prompts, tool descriptions and error hints for a client without a checkout. It
+sends the text of an error only where the API would, or where the client's own input is at fault; anything else,
+a panic included, is logged and answered as an internal error with the request ID. The
+[hosted request flow](diagrams/hosted-request-flow.md#mcp-over-http) shows a request, and the
+[guide to hosted MCP](guide/integrations/hosted-mcp.md) covers connecting an agent.
+
 ## Connected clones
 
 A connected clone works on a project that a `ralph serve` holds. The CLI, the stdio MCP server and the loop still run on
@@ -284,7 +303,7 @@ flowchart LR
         l4["Loop in a local process"]
     end
     subgraph hosted["Hosted"]
-        h1["API server<br/>(HTTP MCP planned)"]
+        h1["ralph serve:<br/>API server and MCP over HTTP"]
         h2["SQLite on the server's disk,<br/>or Postgres"]
         h3["Vertex AI, a local embeddings model<br/>or none"]
         h4["Loop in a hosted worker<br/>(future)"]

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -293,7 +294,9 @@ func TestEveryRouteOnAnArchivedProject(t *testing.T) {
 		"DELETE /v1/grants/{principal}/{project}": {"/v1/grants/bob/alpha", "", http.StatusNoContent},
 	}
 
-	registered := newArchiveFixture(t).server.patterns
+	// TestMCPOnAnArchivedProject covers MCP, whose requests are not the API's.
+	registered := slices.DeleteFunc(slices.Clone(newArchiveFixture(t).server.patterns),
+		func(route string) bool { return route == mcpRoute })
 	for _, pattern := range registered {
 		if _, ok := routes[pattern]; !ok {
 			t.Errorf("route %q is not listed: say what it answers for an archived project", pattern)

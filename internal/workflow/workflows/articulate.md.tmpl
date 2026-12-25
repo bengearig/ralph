@@ -14,14 +14,14 @@ unplanned tasks) came from {{cmd "receive"}}.
 
 Scope: {{args}}
 
-Work with the user, using the `{{server}}` MCP tools:
+Work with the user, using the `{{server}}` MCP tools:{{if hosted}} This server has no checkout. Importing files and reconciling drift are not offered here; the user does them in a clone connected to the project.{{end}}
 
 1. Resolve the scope: an initiative (`initiative_get`), a milestone (`milestone_get`), or a single task (`task_get`).
    If no ID was given, call `status` and ask which to articulate.
 2. Load context: the initiative's brief, its documents and the project-wide ones (`doc_list` for the initiative and
    with `project_only`, then `doc_get` for anything relevant), and `search` for prior decisions and related work.
 3. Take the `PROPOSED` tasks in scope one at a time, in milestone order and then position order. For each task:
-   - read the code it will touch;
+   - read the code it will touch{{if hosted}}, if you have it; if not, ask the user which files, interfaces and behavior it touches{{end}};
    - ask the user about the low-level details, a few questions at a time: exact behavior, interfaces and data, edge
      cases and error handling, and which tests or commands will prove it works;
    - store decisions that matter beyond this one task as `design` or `decision` documents;
@@ -30,7 +30,7 @@ Work with the user, using the `{{server}}` MCP tools:
      runs tests names the narrowest command that proves the task: the package or packages the task touches, and any
      tests it adds by name or filter, not the whole suite. The whole-suite command belongs only on the last task of a
      milestone, or in the milestone's final check. Never write a task so that it needs the whole suite run
-     repeatedly;
+     repeatedly{{if hosted}}. Without the code, ask the user for the command{{end}};
    - as soon as both are settled, promote the task with `task_set_status` to `TODO`, giving a short reason. Do not
      ask for separate permission to promote.
 4. Within a milestone, and with the user's agreement, you may add tasks (`task_create`), split or merge them, reorder
@@ -43,6 +43,6 @@ Work with the user, using the `{{server}}` MCP tools:
    problem, and suggest {{cmd "receive"}} for <initiative ID> (the Kickback Clause) rather than guessing.
 6. Leave `TODO` tasks alone unless the user wants to revisit one; move it back to `PROPOSED` first.
 7. Finish with `status` and summarize: which tasks were promoted, which remain `PROPOSED` and why, and
-   `{{binary}} loop --milestone <ID>` for each milestone that is now `READY`.
+   `{{binary}} loop --milestone <ID>`{{if hosted}}, to be run in a clone connected to the project (`{{connect}}`),{{end}} for each milestone that is now `READY`.
 
 Do not write production code in this phase.

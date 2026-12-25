@@ -113,7 +113,8 @@ sequenceDiagram
 ## Connected clone
 
 The person, the harness, the checkout and the loop are on their own machine, and the plan is on the server. The harness
-starts the same stdio `ralph mcp` as in local use, which calls the API. MCP over HTTP is planned and not built. The
+starts the same stdio `ralph mcp` as in local use, which calls the API. An agent without a checkout can instead plan
+through the server's [MCP endpoint](../guide/integrations/hosted-mcp.md), which is not shown. The
 [connected clones](../architecture.md#connected-clones) section describes approval, claims, pushing and unreported
 results.
 

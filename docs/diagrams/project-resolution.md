@@ -1,6 +1,6 @@
 # Project resolution
 
-How a request becomes a project: local use, a hosted request, and a connected clone. MCP over HTTP is planned and not built. `ralph connect` is not shown: it is what sets up and approves a connection. Administration routes of the API act on the server and need an administrator, not a grant.
+How a request becomes a project: local use, a hosted request, and a connected clone. `ralph connect` is not shown: it is what sets up and approves a connection. Administration routes of the API act on the server and need an administrator, not a grant.
 
 ```mermaid
 flowchart TD
@@ -22,8 +22,8 @@ flowchart TD
         p5 --> l5
     end
 
-    subgraph hosted["Hosted: an API request"]
-        h1["Request to /v1/projects/{slug}/... with an API key"] --> h2{"API key valid?"}
+    subgraph hosted["Hosted: an API or MCP request"]
+        h1["Request to /v1/projects/{slug}/... or /projects/{slug}/mcp with an API key"] --> h2{"API key valid?"}
         h2 -- no --> h3["Reject: unauthenticated"]
         h2 -- yes --> h4["Resolve the key to its principal"]
         h4 --> h5{"Principal has access to the project named in the path?"}

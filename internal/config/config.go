@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -485,6 +486,36 @@ type ServerConfig struct {
 	ShutdownTimeout   time.Duration `koanf:"shutdown_timeout" json:"shutdown_timeout"`
 	MaxBodyBytes      int64         `koanf:"max_body_bytes" json:"max_body_bytes"`
 	Processor         bool          `koanf:"processor" json:"processor"`
+	PublicHosts       []string      `koanf:"public_hosts" json:"public_hosts"`
+}
+
+var hostNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+
+// ParseHost splits a host name or IP address, an IPv6 one in brackets, from the
+// port that may follow it. host is in a form that can be compared, and port is 0
+// when there is none.
+func ParseHost(s string) (host string, port uint16, ok bool) {
+	host = s
+	// A colon before the closing bracket is part of an IPv6 address.
+	if i := strings.LastIndexByte(s, ':'); i > strings.LastIndexByte(s, ']') {
+		n, err := strconv.ParseUint(s[i+1:], 10, 16)
+		if err != nil || n == 0 {
+			return "", 0, false
+		}
+		host, port = s[:i], uint16(n)
+	}
+	if inner, bracketed := strings.CutPrefix(host, "["); bracketed {
+		inner, closed := strings.CutSuffix(inner, "]")
+		addr, err := netip.ParseAddr(inner)
+		if !closed || err != nil || !addr.Is6() || addr.Zone() != "" {
+			return "", 0, false
+		}
+		return addr.String(), port, true
+	}
+	if !hostNameRE.MatchString(host) {
+		return "", 0, false
+	}
+	return strings.ToLower(host), port, true
 }
 
 func (s ServerConfig) validate() []error {
@@ -512,6 +543,11 @@ func (s ServerConfig) validate() []error {
 	}
 	if s.MaxBodyBytes < 1 {
 		errs = append(errs, fmt.Errorf("server.max_body_bytes: %d is not valid; it must be at least 1", s.MaxBodyBytes))
+	}
+	for _, h := range s.PublicHosts {
+		if _, _, ok := ParseHost(h); !ok {
+			errs = append(errs, fmt.Errorf("server.public_hosts: %q is not valid; it must be a host name or IP address, an IPv6 one in brackets, optionally with :port, and no scheme, path or wildcard", h))
+		}
 	}
 	return errs
 }
