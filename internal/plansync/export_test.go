@@ -28,7 +28,9 @@ func (f *fixture) base(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, r := range must(f.st.ListSyncBase(t.Context(), f.projectID)) {
-		out[r.Kind+"/"+r.Key] = r.Content
+		if !isCounterKind(r.Kind) {
+			out[r.Kind+"/"+r.Key] = r.Content
+		}
 	}
 	return out
 }
@@ -141,6 +143,7 @@ func TestExportUpdatesChangedResource(t *testing.T) {
 		t.Fatalf("report = %+v", r)
 	}
 	after := snapshot(t, dir)
+	before["counters/"+f.storeID] = "2\n"
 	for p, v := range before {
 		if p == path {
 			if after[p] == v || !strings.Contains(after[p], "Task B renamed") {
@@ -245,6 +248,7 @@ func TestExportForceOverwrites(t *testing.T) {
 	if r.Refused || len(r.Unimported) != 3 || r.Changed.Count != 1 || r.Added.Count != 1 || r.Removed.Count != 1 {
 		t.Fatalf("report = %+v", r)
 	}
+	want["counters/"+f.storeID] = "2\n"
 	if !mapsEqual(want, snapshot(t, dir)) {
 		t.Error("files do not match the database")
 	}

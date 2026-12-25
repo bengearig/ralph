@@ -101,6 +101,10 @@ type ImportReport struct {
 	Conflicts []Conflict `json:"conflicts"`
 	Unchanged int        `json:"unchanged"`
 	Notes     []string   `json:"notes"`
+	// Stale lists the stores whose exports the files lack, when the files differ.
+	Stale []StaleStore `json:"stale"`
+	// Refused is whether stale files were not allowed, so nothing was applied.
+	Refused bool `json:"-"`
 }
 
 // Counts returns the number of resources added, updated and deleted, and the
@@ -134,6 +138,7 @@ func (r ImportReport) normalized() ImportReport {
 	r.Changes = foldChanges(r.Changes)
 	r.Conflicts = foldConflicts(r.Conflicts)
 	r.Notes = append([]string{}, r.Notes...)
+	r.Stale = append([]StaleStore{}, r.Stale...)
 	return r
 }
 

@@ -13,7 +13,8 @@ import (
 )
 
 // ExportOptions changes what Export does. DryRun reports without writing and
-// Force replaces files that hold changes the database has not imported.
+// Force replaces files that hold changes the database has not imported, or that
+// are older than the last sync.
 // GenerateStoreID replaces store.GenerateStoreID when set.
 type ExportOptions struct {
 	DryRun, Force   bool
@@ -71,6 +72,10 @@ type ExportReport struct {
 	Removed    ExportSet    `json:"removed"`
 	Unchanged  ExportSet    `json:"unchanged"`
 	Unimported []Unimported `json:"unimported"`
+	// Stale lists the stores whose exports the files lack, when the files differ.
+	Stale []StaleStore `json:"stale"`
+	// CounterWritten is whether this store's counter file was written.
+	CounterWritten bool `json:"-"`
 }
 
 // baseKind returns the name of the kind in the sync base.
@@ -111,6 +116,9 @@ func compareSides(local, disk []planfile.File, baseRows []store.SyncBaseRow) sid
 		}
 	}
 	for _, r := range baseRows {
+		if isCounterKind(r.Kind) {
+			continue
+		}
 		k := planfile.Kind(r.Kind)
 		if r.Kind == "task_note" {
 			k = planfile.KindNote
@@ -128,7 +136,7 @@ func compareSides(local, disk []planfile.File, baseRows []store.SyncBaseRow) sid
 }
 
 // SyncBase is the record of what the last export or import left in the plan
-// files.
+// files, and of the export counters.
 type SyncBase interface {
 	Rows(ctx context.Context) ([]store.SyncBaseRow, error)
 	// Update saves rows and deletes gone, all or nothing.
@@ -184,15 +192,24 @@ func Export(ctx context.Context, st store.Store, projectID int64, dir string, op
 // files and not imported is never lost without Force. This clone's ID file is
 // always written; other ID files are left alone. produce is given the
 // identifiers that name an ID file in dir, and opts.GenerateStoreID is not used.
+// Stale files are not replaced either without Force, and this store's counter is
+// raised when a resource file is.
 // A nil base is for a plan that is never imported from the files: they are
-// replaced and removed without that check, and nothing is recorded.
+// replaced and removed without those checks, no counter is read or written, and
+// nothing is recorded.
 func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bool) (planfile.Plan, error),
 	base SyncBase, dir string, opts ExportOptions,
 ) (ExportReport, error) {
-	report := ExportReport{Dir: dir, DryRun: opts.DryRun}
+	report := ExportReport{Dir: dir, DryRun: opts.DryRun, Stale: []StaleStore{}}
 	onDisk, err := planfile.ReadDir(dir)
 	if err != nil {
 		return report, err
+	}
+	var counters map[string]int64
+	if base != nil {
+		if counters, err = planfile.ReadCounters(dir); err != nil {
+			return report, err
+		}
 	}
 	plan, err := produce(ctx, idFileKeys(onDisk))
 	if err != nil {
@@ -212,6 +229,19 @@ func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bo
 		}
 	}
 	all := compareSides(plan.Files, onDisk, baseRows)
+	seen, issued, err := counterRows(baseRows)
+	if err != nil {
+		return report, err
+	}
+	behind := behindStores(seen, counters)
+	differ := all.differ()
+	if differ {
+		report.Stale = behind
+	}
+	if len(report.Stale) > 0 && !opts.Force {
+		report.Refused = true
+		return report, nil
+	}
 
 	var final []planfile.File
 	var staleBase []store.SyncBaseKey
@@ -265,6 +295,7 @@ func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bo
 		report.Added, report.Changed, report.Removed = ExportSet{}, ExportSet{}, ExportSet{}
 		return report, nil
 	}
+	resourcesMove := report.Added.Count+report.Changed.Count+report.Removed.Count > 0
 	if own != nil {
 		var cur []byte
 		for _, f := range onDisk {
@@ -286,20 +317,44 @@ func ExportFrom(ctx context.Context, produce func(context.Context, map[string]bo
 		return report, nil
 	}
 
+	now := time.Now().UTC()
+	var rows []store.SyncBaseRow
+	var gone []store.SyncBaseKey
+	if base != nil && own != nil {
+		id := own.Key
+		high := max(issued[id], seen[id], counters[id])
+		n := high
+		// An import of stale files leaves seen below issued, and the number
+		// last issued must not then name other files.
+		if resourcesMove || high == 0 || seen[id] < issued[id] {
+			n++
+		}
+		// Before the files, so that no failure leaves them changed under an old number.
+		if n != counters[id] {
+			if err := planfile.WriteCounter(dir, id, n); err != nil {
+				return report, err
+			}
+			report.CounterWritten = true
+		}
+		rows = append(rows, counterRow(kindCounterIssued, id, n, now), counterRow(kindCounterSeen, id, n, now))
+		if opts.Force || len(behind) > 0 && !differ {
+			others := slices.DeleteFunc(storesOf(seen, counters), func(s string) bool { return s == id })
+			accepted, dropped := seenChanges(others, counters, now)
+			rows, gone = append(rows, accepted...), append(gone, dropped...)
+		}
+	}
 	if _, err := planfile.WriteDir(dir, final); err != nil {
 		return report, err
 	}
 	if base == nil {
 		return report, nil
 	}
-	now := time.Now().UTC()
-	var rows []store.SyncBaseRow
 	for _, f := range final {
 		if f.Kind != planfile.KindIDs {
 			rows = append(rows, store.SyncBaseRow{Kind: baseKind(f.Kind), Key: f.Key, Content: string(f.Data), SyncedAt: now})
 		}
 	}
-	gone := staleBase
+	gone = append(gone, staleBase...)
 	for k, keys := range report.Removed.Keys {
 		for _, key := range keys {
 			gone = append(gone, store.SyncBaseKey{Kind: baseKind(k), Key: key})

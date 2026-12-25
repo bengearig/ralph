@@ -73,10 +73,11 @@ type statusDetail struct {
 }
 
 type statusPlanSummary struct {
-	InSync   bool `json:"in_sync"`
-	ToExport int  `json:"to_export"`
-	ToImport int  `json:"to_import"`
-	Diverged int  `json:"diverged"`
+	InSync   bool                  `json:"in_sync"`
+	ToExport int                   `json:"to_export"`
+	ToImport int                   `json:"to_import"`
+	Diverged int                   `json:"diverged"`
+	Stale    []plansync.StaleStore `json:"stale"`
 }
 
 func fetchStatus(a *app, initiativeID int64, archived bool) func(context.Context) (statusDetail, error) {
@@ -137,7 +138,7 @@ func (a *app) newPlanSummary() func(context.Context) (*statusPlanSummary, error)
 			}
 			return nil, nil
 		}
-		return &statusPlanSummary{InSync: r.InSync, ToExport: r.ToExport, ToImport: r.ToImport, Diverged: r.Diverged}, nil
+		return &statusPlanSummary{InSync: r.InSync, ToExport: r.ToExport, ToImport: r.ToImport, Diverged: r.Diverged, Stale: r.Stale}, nil
 	}
 }
 
@@ -146,7 +147,10 @@ func writeStatus(w io.Writer, v statusDetail) error {
 		return err
 	}
 	line := "in sync"
-	if !v.Plan.InSync {
+	switch {
+	case len(v.Plan.Stale) > 0:
+		line = fmt.Sprintf("the files are older than the last sync; see %s plan status", names.Binary)
+	case !v.Plan.InSync:
 		line = planDifferences(v.Plan.ToExport, v.Plan.ToImport, v.Plan.Diverged)
 	}
 	_, err := fmt.Fprintf(w, "plan: %s\n", line)

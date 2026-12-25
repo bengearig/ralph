@@ -43,7 +43,8 @@ type StatusItem struct {
 
 // StatusReport says how the plan files and the database differ. InSync means
 // there is nothing to export, import or reconcile, and Exists that the
-// directory holds a plan.
+// directory holds a plan. Stale lists the stores whose exports the files lack,
+// when the files differ, and then neither direction is to be followed.
 type StatusReport struct {
 	Dir      string                          `json:"dir"`
 	InSync   bool                            `json:"in_sync"`
@@ -53,13 +54,14 @@ type StatusReport struct {
 	Diverged int                             `json:"diverged"`
 	Counts   map[State]map[planfile.Kind]int `json:"counts"`
 	Items    []StatusItem                    `json:"items"`
+	Stale    []StaleStore                    `json:"stale"`
 }
 
 // Status compares the files of dir, the sync base and the database, and writes
 // to none of them. A one-off's hidden initiative and milestone, with their
 // source and cards, are reported as part of its task.
 func Status(ctx context.Context, st store.Store, projectID int64, dir string) (StatusReport, error) {
-	report := StatusReport{Dir: dir, Counts: map[State]map[planfile.Kind]int{}, Items: []StatusItem{}}
+	report := StatusReport{Dir: dir, Counts: map[State]map[planfile.Kind]int{}, Items: []StatusItem{}, Stale: []StaleStore{}}
 	var err error
 	if report.Exists, err = planfile.Exists(dir); err != nil {
 		return report, err
@@ -68,7 +70,12 @@ func Status(ctx context.Context, st store.Store, projectID int64, dir string) (S
 	if err != nil {
 		return report, err
 	}
+	counters, err := planfile.ReadCounters(dir)
+	if err != nil {
+		return report, err
+	}
 	var all sides
+	var seen map[string]int64
 	err = st.InTx(ctx, func(tx store.Store) error {
 		c := &collector{ctx: ctx, st: tx, projectID: projectID}
 		if err := c.collect(); err != nil {
@@ -79,7 +86,8 @@ func Status(ctx context.Context, st store.Store, projectID int64, dir string) (S
 			return err
 		}
 		all = compareSides(c.plan.Files, onDisk, rows)
-		return nil
+		seen, _, err = counterRows(rows)
+		return err
 	})
 	if err != nil {
 		return report, err
@@ -101,6 +109,9 @@ func Status(ctx context.Context, st store.Store, projectID int64, dir string) (S
 		report.Counts[item.State][item.Kind]++
 	}
 	report.InSync = len(report.Items) == 0
+	if all.differ() {
+		report.Stale = behindStores(seen, counters)
+	}
 	return report, nil
 }
 

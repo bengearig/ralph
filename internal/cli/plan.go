@@ -38,7 +38,9 @@ func (b *builder) planExportCommand() *cobra.Command {
 		Short: "Write the plan into the plan files",
 		Long: "Write the plan into the plan directory, one file per resource, and record what was written as the\n" +
 			"base for later imports. A file that holds a change the database has not imported is not replaced:\n" +
-			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.\n\n" +
+			"the export refuses and writes nothing, unless --force replaces those files with this clone's state.\n" +
+			"It refuses in the same way when the files are older than the last sync, as on an older branch or\n" +
+			"commit.\n\n" +
 			"A connected clone writes the server's plan and records no base, as it does not import: files that\n" +
 			"differ are replaced or removed, with or without --force.",
 		Args: cobra.NoArgs,
@@ -50,7 +52,7 @@ func (b *builder) planExportCommand() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&opts.DryRun, "dry-run", false, "report what would change without writing")
-	f.BoolVar(&opts.Force, "force", false, "replace files that hold changes the database has not imported")
+	f.BoolVar(&opts.Force, "force", false, "replace files that hold changes the database has not imported, or are older than the last sync")
 	return cmd
 }
 
@@ -85,7 +87,9 @@ func (b *builder) planImportCommand() *cobra.Command {
 		Long: "Merge the plan files into the database, one field at a time, against what was last synced. It never\n" +
 			"writes the files. What changed on both sides is left as a conflict while everything else is applied,\n" +
 			"and the command exits 3. Settle a conflict with --take and the side and ID, as in\n" +
-			"\"--take theirs T-3\", or every conflict with --all.",
+			"\"--take theirs T-3\", or every conflict with --all.\n\n" +
+			"Files older than the last sync, as on an older branch or commit, would undo newer work, so they are\n" +
+			"refused as a whole with exit 3: update the checkout, or pass --allow-stale to import them anyway.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := pairTakes(&opts, sides, args); err != nil {
 				return err
@@ -97,6 +101,7 @@ func (b *builder) planImportCommand() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&opts.DryRun, "dry-run", false, "report what would change without writing")
+	f.BoolVar(&opts.AllowStale, "allow-stale", false, "import files that are older than the last sync")
 	f.StringArrayVar(&sides, "take", nil, "settle the conflict of the ID that follows with theirs or ours; repeats")
 	f.StringVar(&opts.All, "all", "", "settle every conflict with theirs or ours")
 	return cmd
@@ -131,13 +136,18 @@ func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error
 	if err != nil {
 		return err
 	}
-	if a.json {
+	switch {
+	case a.json:
 		err = writeJSON(a.rt.Out, report)
-	} else {
+	case !report.Refused || report.DryRun:
 		err = a.writePlanImport(ctx, local, report)
 	}
 	if err != nil {
 		return err
+	}
+	if report.Refused {
+		return planStaleRefusal(report.Stale, fmt.Sprintf(
+			"run %s plan import --allow-stale to import these files anyway", names.Binary))
 	}
 	if report.NeedsPerson() {
 		return &errs.ExitError{Code: 3}
@@ -148,6 +158,9 @@ func (a *app) planImport(ctx context.Context, opts plansync.ImportOptions) error
 func (a *app) writePlanImport(ctx context.Context, local *localBackend, r plansync.ImportReport) error {
 	if err := plansync.RenderImport(a.rt.Out, r, a.displayPlanDir(r.Dir)); err != nil {
 		return err
+	}
+	if r.Refused {
+		return nil
 	}
 	next := plansync.NextSteps(r)
 	if next == "" && !r.DryRun {
@@ -170,8 +183,8 @@ func (b *builder) planStatusCommand() *cobra.Command {
 		Use:         "status",
 		Short:       "Report how the plan files and the database differ",
 		Long: "Report what is to be exported to the plan files, what is to be imported from them, and what changed\n" +
-			"on both sides since the last sync. It writes nothing. With --check it exits 3 unless everything is\n" +
-			"in sync and the plan directory holds a plan.",
+			"on both sides since the last sync, or that the files are older than it. It writes nothing. With\n" +
+			"--check it exits 3 unless everything is in sync and the plan directory holds a plan.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return b.withApp(cmd, func(ctx context.Context, a *app) error {
@@ -214,6 +227,8 @@ func planDifferences(toExport, toImport, diverged int) string {
 func (a *app) writePlanStatus(r plansync.StatusReport) error {
 	var b strings.Builder
 	switch {
+	case len(r.Stale) > 0:
+		a.writeStalePlanStatus(&b, r)
 	case !r.Exists:
 		fmt.Fprintf(&b, "no plan files: run %s plan export\n", names.Binary)
 	case r.InSync:
@@ -243,6 +258,20 @@ func (a *app) writePlanStatus(r plansync.StatusReport) error {
 	}
 	_, err := fmt.Fprint(a.rt.Out, b.String())
 	return err
+}
+
+// writeStalePlanStatus lists what differs without the directions, which would
+// advise undoing newer work.
+func (a *app) writeStalePlanStatus(b *strings.Builder, r plansync.StatusReport) {
+	override := fmt.Sprintf("override with %s plan export --force to keep the database", names.Binary)
+	if r.Exists {
+		override += fmt.Sprintf(", or %s plan import --allow-stale to take the files", names.Binary)
+	}
+	fmt.Fprintf(b, "plan files in %s: stale\n%s\n", a.displayPlanDir(r.Dir), plansync.StaleNotice(r.Stale, override))
+	b.WriteString("differing:\n")
+	for _, i := range r.Items {
+		fmt.Fprintf(b, "  %s %s (%s)\n", i.Kind, cmp.Or(i.Title, "-"), cmp.Or(i.Path, "-"))
+	}
 }
 
 func (b *builder) planRebuildCommand() *cobra.Command {
@@ -346,14 +375,22 @@ func (a *app) writePlanExport(r plansync.ExportReport) error {
 			fmt.Fprintf(&b, "  %s %s\n", labels[i], p)
 		}
 	}
-	if !r.DryRun && r.Added.Count+r.Changed.Count+r.Removed.Count > 0 {
+	if !r.DryRun && (r.CounterWritten || r.Added.Count+r.Changed.Count+r.Removed.Count > 0) {
 		b.WriteString("next: commit the plan files\n")
 	}
 	_, err := fmt.Fprint(a.rt.Out, b.String())
 	return err
 }
 
+func planStaleRefusal(stale []plansync.StaleStore, override string) error {
+	return fmt.Errorf("%w: %s", errs.ErrNeedsHuman, plansync.StaleNotice(stale, override))
+}
+
 func planExportRefusal(r plansync.ExportReport) error {
+	if len(r.Stale) > 0 {
+		return planStaleRefusal(r.Stale, fmt.Sprintf(
+			"run %s plan export --force to replace them with this clone's state", names.Binary))
+	}
 	var b strings.Builder
 	b.WriteString("the plan files hold changes the database has not imported:")
 	for _, u := range r.Unimported {

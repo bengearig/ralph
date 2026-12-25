@@ -57,7 +57,7 @@ var errNotReproduced = errors.New("the rebuilt plan differs from the files")
 // Files whose dependencies form a cycle are refused. The load is verified by
 // collecting it again and comparing it with the files; a difference rolls it
 // back and is listed in the report. It emits no events, creates no search chunks,
-// sets the sync base to the files read and records the other clones' display
+// sets the sync base to the files and counters read and records the other clones' display
 // IDs. It also deletes the card records that outlived their resource, and warns
 // of the cards they name.
 //
@@ -71,6 +71,10 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 	}
 	if len(files) == 0 {
 		return report, fmt.Errorf("no plan files in %s: %w", dir, store.ErrNotFound)
+	}
+	counters, err := planfile.ReadCounters(dir)
+	if err != nil {
+		return report, err
 	}
 	recs, err := decodePlan(files)
 	if err != nil {
@@ -134,7 +138,8 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		if err != nil {
 			return err
 		}
-		if _, err := store.EnsureFreeStoreID(ctx, tx, opts.GenerateStoreID, idFileKeys(files)); err != nil {
+		storeID, err := store.EnsureFreeStoreID(ctx, tx, opts.GenerateStoreID, idFileKeys(files))
+		if err != nil {
 			return err
 		}
 		if orphans, err = restorer.ListOrphanCards(ctx, projectID); err != nil {
@@ -143,7 +148,7 @@ func Rebuild(ctx context.Context, st store.Store, projectID, primaryRepositoryID
 		if err := restorer.RestorePlan(ctx, snap); err != nil {
 			return err
 		}
-		if err := replaceSyncBase(ctx, tx, projectID, files); err != nil {
+		if err := replaceSyncBase(ctx, tx, projectID, storeID, files, counters); err != nil {
 			return err
 		}
 		if err := replaceOrigins(ctx, tx, projectID, recs.ids, numbers.ids); err != nil {
@@ -198,8 +203,11 @@ func orphanWarnings(orphans []taskmanager.Record, verb string) []string {
 	return out
 }
 
-// replaceSyncBase makes the sync base hold exactly the resource files.
-func replaceSyncBase(ctx context.Context, st store.Store, projectID int64, files []planfile.File) error {
+// replaceSyncBase makes the sync base hold exactly the resource files and the
+// seen counters of the files. The issued counter of the store never goes down.
+func replaceSyncBase(ctx context.Context, st store.Store, projectID int64, storeID string,
+	files []planfile.File, counters map[string]int64,
+) error {
 	old, err := st.ListSyncBase(ctx, projectID)
 	if err != nil {
 		return err
@@ -214,9 +222,17 @@ func replaceSyncBase(ctx context.Context, st store.Store, projectID int64, files
 		rows = append(rows, store.SyncBaseRow{Kind: baseKind(f.Kind), Key: f.Key, Content: string(f.Data), SyncedAt: now})
 		kept[store.SyncBaseKey{Kind: baseKind(f.Kind), Key: f.Key}] = true
 	}
-	var gone []store.SyncBaseKey
+	seen, issued, err := counterRows(old)
+	if err != nil {
+		return err
+	}
+	accepted, gone := seenChanges(storesOf(seen, counters), counters, now)
+	rows = append(rows, accepted...)
+	if n := counters[storeID]; n > 0 {
+		rows = append(rows, counterRow(kindCounterIssued, storeID, max(n, issued[storeID]), now))
+	}
 	for _, r := range old {
-		if k := (store.SyncBaseKey{Kind: r.Kind, Key: r.Key}); !kept[k] {
+		if k := (store.SyncBaseKey{Kind: r.Kind, Key: r.Key}); !kept[k] && !isCounterKind(r.Kind) {
 			gone = append(gone, k)
 		}
 	}

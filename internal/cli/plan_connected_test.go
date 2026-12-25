@@ -80,7 +80,10 @@ func TestConnectedClonePlanExportMatchesALocalExport(t *testing.T) {
 		if _, err := plansync.Export(t.Context(), st, project.ID, local, plansync.ExportOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if want, got := treeFiles(t, local), treeFiles(t, remoteDir); !maps.Equal(want, got) {
+		want, got := treeFiles(t, local), treeFiles(t, remoteDir)
+		// Only an export that records a base counts.
+		maps.DeleteFunc(want, func(p, _ string) bool { return strings.HasPrefix(p, "counters/") })
+		if !maps.Equal(want, got) {
 			t.Errorf("the directories differ:\nlocal  %v\nserver %v", want, got)
 		}
 	}

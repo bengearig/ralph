@@ -199,7 +199,7 @@ func TestRenderImportFoldsOneOffParents(t *testing.T) {
 func TestImportReportJSON(t *testing.T) {
 	t.Parallel()
 	got := string(must(json.Marshal(ImportReport{})))
-	if want := `{"dir":"","dry_run":false,"changes":[],"conflicts":[],"unchanged":0,"notes":[]}`; got != want {
+	if want := `{"dir":"","dry_run":false,"changes":[],"conflicts":[],"unchanged":0,"notes":[],"stale":[]}`; got != want {
 		t.Errorf("empty report:\n got %s\nwant %s", got, want)
 	}
 
@@ -226,7 +226,7 @@ func TestImportReportJSON(t *testing.T) {
 		`{"kind":"task","key":"b","ref":"T-10","title":"","action":"add","fields":[],"notes":[]}],"conflicts":[` +
 		`{"kind":"task","key":"t","ref":"T-1","title":"T","reason":"delete_refused","detail":"why","fields":[]},` +
 		`{"kind":"document","key":"d","ref":"D-1","title":"","reason":"both_changed","detail":"","fields":[` +
-		`{"field":"body","local":"` + strings.ReplaceAll(long, "\n", `\n`) + `","incoming":"y"}]}],"unchanged":2,"notes":["n"]}`
+		`{"field":"body","local":"` + strings.ReplaceAll(long, "\n", `\n`) + `","incoming":"y"}]}],"unchanged":2,"notes":["n"],"stale":[]}`
 	if got := string(must(json.Marshal(r))); got != want {
 		t.Errorf("report:\n got %s\nwant %s", got, want)
 	}
