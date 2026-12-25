@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -25,9 +26,10 @@ const (
 
 // ImportOptions changes what Import does. DryRun reports without writing.
 // TakeTheirs and TakeOurs name resources in conflict by display ID, and All,
-// empty or one of the sides, settles every other conflict.
+// empty or one of the sides, settles every other conflict. AllowStale imports
+// files that are older than the last sync.
 type ImportOptions struct {
-	DryRun               bool
+	DryRun, AllowStale   bool
 	TakeTheirs, TakeOurs []string
 	All                  string
 }
@@ -72,8 +74,10 @@ var errRollback = errors.New("rolled back")
 // stable ID, moves the sync base to the files of everything that is settled and
 // records the other clones' display IDs. It never writes a file. What it cannot
 // merge is listed in the report's conflicts while everything else is applied.
+// Stale files are refused as a whole without AllowStale, which the report says;
+// a dry run still lists what they would change.
 func Import(ctx context.Context, st store.Store, svc *service.Service, projectID int64, dir string, opts ImportOptions) (ImportReport, error) {
-	report := ImportReport{Dir: dir, DryRun: opts.DryRun}
+	report := ImportReport{Dir: dir, DryRun: opts.DryRun, Stale: []StaleStore{}}
 	chosen, err := opts.takes()
 	if err != nil {
 		return report, err
@@ -82,6 +86,21 @@ func Import(ctx context.Context, st store.Store, svc *service.Service, projectID
 	if err != nil {
 		return report, err
 	}
+	behind, differ, err := im.behind(ctx, st)
+	if err != nil {
+		return report, err
+	}
+	if differ {
+		report.Stale = behind
+	}
+	if len(report.Stale) > 0 && !opts.AllowStale {
+		report.Refused = true
+		if !opts.DryRun {
+			return report, nil
+		}
+	}
+	// Otherwise a counter only rises, as an export may have run since.
+	accept := opts.AllowStale || len(behind) > 0 && !differ
 	var refused map[fileID]bool
 	if chosen.any() {
 		// A refused delete is a conflict too, which only applying can tell.
@@ -101,10 +120,14 @@ func Import(ctx context.Context, st store.Store, svc *service.Service, projectID
 		return report, nil
 	}
 	err = st.InTx(ctx, func(tx store.Store) error {
-		if err := tx.SaveSyncBase(ctx, projectID, done.rows); err != nil {
+		rows, gone, err := im.seenCounters(ctx, tx, accept)
+		if err != nil {
 			return err
 		}
-		if err := tx.DeleteSyncBase(ctx, projectID, done.gone); err != nil {
+		if err := tx.SaveSyncBase(ctx, projectID, append(rows, done.rows...)); err != nil {
+			return err
+		}
+		if err := tx.DeleteSyncBase(ctx, projectID, append(gone, done.gone...)); err != nil {
 			return err
 		}
 		numbers, err := localNumbers(ctx, tx, projectID)
@@ -125,6 +148,53 @@ type importer struct {
 	files     []planfile.File
 	records   map[fileID]planfile.Record
 	ids       []planfile.IDFile
+	counters  map[string]int64
+}
+
+// behind returns the stores whose counter in the files is below the one seen,
+// and then whether a resource file differs from the database.
+func (im *importer) behind(ctx context.Context, st store.Store) (behind []StaleStore, differ bool, err error) {
+	err = st.InTx(ctx, func(tx store.Store) error {
+		rows, err := tx.ListSyncBase(ctx, im.projectID)
+		if err != nil {
+			return err
+		}
+		seen, _, err := counterRows(rows)
+		if err != nil {
+			return err
+		}
+		if behind = behindStores(seen, im.counters); len(behind) == 0 {
+			return nil
+		}
+		c := &collector{ctx: ctx, st: tx, projectID: im.projectID}
+		if err := c.collect(); err != nil {
+			return err
+		}
+		differ = compareSides(c.plan.Files, im.files, rows).differ()
+		return nil
+	})
+	return behind, differ, err
+}
+
+// seenCounters returns what records the counters of the imported files. accept
+// takes them as they are, where otherwise a seen counter is never lowered.
+func (im *importer) seenCounters(ctx context.Context, st store.Store, accept bool) ([]store.SyncBaseRow, []store.SyncBaseKey, error) {
+	rows, err := st.ListSyncBase(ctx, im.projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	seen, _, err := counterRows(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	numbers := maps.Clone(im.counters)
+	if !accept {
+		for id, n := range seen {
+			numbers[id] = max(n, numbers[id])
+		}
+	}
+	saved, gone := seenChanges(storesOf(seen, im.counters), numbers, time.Now().UTC())
+	return saved, gone, nil
 }
 
 func readImport(projectID int64, dir string) (*importer, error) {
@@ -140,7 +210,11 @@ func readImport(projectID int64, dir string) (*importer, error) {
 		return nil, fmt.Errorf("%w: no plan files in %s: run \"%s plan export\" on the clone that has the plan, "+
 			"or \"%s plan rebuild\" here when this database is empty", store.ErrNotFound, dir, names.Binary, names.Binary)
 	}
-	im := &importer{projectID: projectID, files: files, records: map[fileID]planfile.Record{}}
+	counters, err := planfile.ReadCounters(dir)
+	if err != nil {
+		return nil, err
+	}
+	im := &importer{projectID: projectID, files: files, records: map[fileID]planfile.Record{}, counters: counters}
 	for _, f := range files {
 		r, err := planfile.DecodeFile(f)
 		if err != nil {

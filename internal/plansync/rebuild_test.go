@@ -663,7 +663,9 @@ func TestRebuildSavesSyncBase(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, r := range must(g.st.ListSyncBase(t.Context(), g.projectID)) {
-		got[r.Kind+"/"+r.Key] = r.Content
+		if !isCounterKind(r.Kind) {
+			got[r.Kind+"/"+r.Key] = r.Content
+		}
 	}
 	if len(want) != resourceFiles || !mapsEqual(want, got) {
 		t.Errorf("base = %d rows, want the %d files read", len(got), len(want))

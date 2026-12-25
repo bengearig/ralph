@@ -72,8 +72,8 @@ git push
 ```
 
 Import and export on the branch that holds the current plan, here `main`. A milestone's branch carries the plan files as
-they were when it was made, and [importing there](../systems/plan-sharing.md#every-day) reverts newer changes. The loop
-never commits `.ralph`, so exporting after a run is up to you.
+they were when it was made, and [ralph refuses them](../systems/plan-sharing.md#older-plan-files) once your clone has
+seen newer ones. The loop never commits `.ralph`, so exporting after a run is up to you.
 
 Task and milestone numbers can [differ between your clones](../systems/plan-sharing.md#display-ids). When you talk about
 one, use its title.

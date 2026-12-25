@@ -29,6 +29,8 @@ func TestExportRebuildExportIsStable(t *testing.T) {
 	ids.Store = own
 	want["ids/"+own+".md"] = string(must(planfile.Encode(ids)))
 	delete(want, sourceIDs)
+	want["counters/"+own] = want["counters/"+f.storeID]
+	delete(want, "counters/"+f.storeID)
 	for path, data := range want {
 		if got[path] != data {
 			t.Errorf("%s:\n%q\nwant\n%q", path, got[path], data)

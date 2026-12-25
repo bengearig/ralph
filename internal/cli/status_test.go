@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/plansync"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 )
@@ -129,7 +131,7 @@ func TestStatusShowsPlanLineOnlyWithDirectory(t *testing.T) {
 	}
 	var v statusDetail
 	e.mustJSON(&v, "status")
-	if v.Plan == nil || *v.Plan != (statusPlanSummary{InSync: true}) {
+	if v.Plan == nil || !reflect.DeepEqual(*v.Plan, statusPlanSummary{InSync: true, Stale: []plansync.StaleStore{}}) {
 		t.Errorf("plan = %+v", v.Plan)
 	}
 
@@ -140,11 +142,11 @@ func TestStatusShowsPlanLineOnlyWithDirectory(t *testing.T) {
 		t.Errorf("differing: %q", out)
 	}
 	e.mustJSON(&v, "status")
-	if v.Plan == nil || *v.Plan != (statusPlanSummary{ToExport: 1, ToImport: 1}) {
+	if v.Plan == nil || !reflect.DeepEqual(*v.Plan, statusPlanSummary{ToExport: 1, ToImport: 1, Stale: []plansync.StaleStore{}}) {
 		t.Errorf("plan = %+v", v.Plan)
 	}
 	raw := e.mustRun("status", "--json")
-	for _, key := range []string{`"in_sync": false`, `"to_export": 1`, `"to_import": 1`, `"diverged": 0`} {
+	for _, key := range []string{`"in_sync": false`, `"to_export": 1`, `"to_import": 1`, `"diverged": 0`, `"stale": []`} {
 		if !strings.Contains(raw, key) {
 			t.Errorf("JSON lacks %s:\n%s", key, raw)
 		}

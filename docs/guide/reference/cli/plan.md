@@ -36,6 +36,8 @@ ralph plan export [flags]
 Write the plan into the plan directory, one file per resource, and record what was written as the
 base for later imports. A file that holds a change the database has not imported is not replaced:
 the export refuses and writes nothing, unless --force replaces those files with this clone's state.
+It refuses in the same way when the files are older than the last sync, as on an older branch or
+commit.
 
 A connected clone writes the server's plan and records no base, as it does not import: files that
 differ are replaced or removed, with or without --force.
@@ -43,7 +45,7 @@ differ are replaced or removed, with or without --force.
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--dry-run` |  | bool | `false` | report what would change without writing |
-| `--force` |  | bool | `false` | replace files that hold changes the database has not imported |
+| `--force` |  | bool | `false` | replace files that hold changes the database has not imported, or are older than the last sync |
 
 ## ralph plan import
 
@@ -58,9 +60,13 @@ writes the files. What changed on both sides is left as a conflict while everyth
 and the command exits 3. Settle a conflict with --take and the side and ID, as in
 "--take theirs T-3", or every conflict with --all.
 
+Files older than the last sync, as on an older branch or commit, would undo newer work, so they are
+refused as a whole with exit 3: update the checkout, or pass --allow-stale to import them anyway.
+
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|
 | `--all` |  | string |  | settle every conflict with theirs or ours |
+| `--allow-stale` |  | bool | `false` | import files that are older than the last sync |
 | `--dry-run` |  | bool | `false` | report what would change without writing |
 | `--take` |  | stringArray | `[]` | settle the conflict of the ID that follows with theirs or ours; repeats |
 
@@ -91,8 +97,8 @@ ralph plan status [flags]
 ```
 
 Report what is to be exported to the plan files, what is to be imported from them, and what changed
-on both sides since the last sync. It writes nothing. With --check it exits 3 unless everything is
-in sync and the plan directory holds a plan.
+on both sides since the last sync, or that the files are older than it. It writes nothing. With
+--check it exits 3 unless everything is in sync and the plan directory holds a plan.
 
 | Flag | Shorthand | Type | Default | Description |
 |---|---|---|---|---|

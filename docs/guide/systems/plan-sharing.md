@@ -46,6 +46,7 @@ The [plan sharing diagram](../../diagrams/plan-sharing.md) and the
 | Documents | Events |
 | Jira card records and issue links | The search index |
 | A file of each clone's display IDs | The sync base: the plan as your clone last exported or imported it |
+| A [counter of each clone's exports](#older-plan-files) | The highest counters your clone has seen |
 
 Everything in these files, briefs included, can be read by anyone who can read the repository.
 
@@ -111,14 +112,39 @@ keeps the display IDs of one of the clones, the one whose ID file covers the mos
 
 5. Commit `.ralph/plan` and push.
 
-Import reads whatever files are checked out. On a branch or commit with older plan files, it takes them as newer
-changes: it reverts edits and deletes what those files lack, without reporting a conflict. Import on the branch that
-holds the current plan, and check with `--dry-run` when unsure. The same goes for exported files you discard in git
-before committing them.
+Import reads whatever files are checked out, so run it on the branch that holds the current plan. Files that are
+[older than your clone has seen](#older-plan-files) are refused.
 
 `ralph plan export`, `ralph plan import` and `ralph plan rebuild` each take `--dry-run` to report what they would do.
 
 What you import is applied as ordinary edits, so webhooks, Jira cards, issue write-back and search follow it.
+
+### Older plan files
+
+The files of an older branch or commit differ from your database just as edited files do, and taking them in would
+revert edits and delete newer work. To tell them apart, each clone that exports keeps a counter in
+`.ralph/plan/counters/<store identifier>`, a number that rises when its export adds, changes or removes a file of the
+plan. Your database remembers the highest number it has seen from each clone.
+
+The files are older when a counter in them is lower than that, or gone. If a file of the plan also differs from your
+database, `ralph plan import` and `ralph plan export` refuse as a whole: they apply and write nothing, name each such
+clone with both numbers and exit with code `3`. `ralph plan import --dry-run` still lists what the files would change.
+This is what happens on a branch or commit that lacks your latest export or import, and after you discard exported
+files in git, their counter included, before committing them.
+
+Usually the fix is to update the checkout: pull, or merge the branch that has the newer plan. If you mean to go back,
+say so:
+
+```sh
+ralph plan import --allow-stale
+ralph plan export --force
+```
+
+`--allow-stale` takes the older files into your database, deletes and all. `--force` replaces them with what your
+database holds.
+
+The check covers only what your database has seen. A new database, or a [copied](../operating/postgres.md) one, has
+seen no counter and refuses nothing until an export, import or rebuild has shown it one.
 
 ## Display IDs
 
@@ -192,9 +218,14 @@ text file, then run `ralph plan import`. What you leave in the file is what gets
 Remove every conflict marker. Import refuses a file whose front matter no longer parses, but a marker left inside a
 description or another long text is ordinary text and is imported.
 
+A conflict in a file under `counters/` means one database exported on two branches that had diverged. Keep the larger
+number.
+
 ## When export refuses
 
-Export replaces files with what your database holds. So that it cannot overwrite a teammate's change you have pulled
+Export refuses [older plan files](#older-plan-files), where importing first is not the answer.
+
+Export also replaces files with what your database holds. So that it cannot overwrite a teammate's change you have pulled
 but not imported, it first checks every file against the sync base. If a file holds such a change, export writes
 nothing, lists the files and exits with code `3`.
 
@@ -212,7 +243,8 @@ ralph plan export --force
 ```
 
 A clone connected to a [hosted ralph](../operating/hosted-server.md) does not import, so its export never refuses on
-these grounds. It writes the server's plan, replacing or removing whatever differs in the files.
+these grounds, or for older files. It writes the server's plan, replacing or removing whatever differs in the plan files,
+and leaves the counters as they are.
 
 ## Check the state
 
@@ -223,6 +255,8 @@ ralph plan status
 It writes nothing to the plan files or the plan. It lists what is waiting to be exported, what is waiting to be imported
 and what changed on both sides, and says what to run. A resource that changed on both sides may still merge cleanly.
 
+When the files are [older than your clone has seen](#older-plan-files), it says so in place of what to run.
+
 With `--check` it exits with code `3` unless the files and the database are in sync and the directory holds a plan. In a
 git hook, such as before a push, this catches a change you forgot to export. In CI there is no database, so load the
 files first, which checks that the committed files make a sound plan:
@@ -232,7 +266,8 @@ ralph plan rebuild
 ralph plan status --check
 ```
 
-Once a clone has a plan directory, `ralph status` also ends with a `plan:` line that says whether it is in sync.
+Once a clone has a plan directory, `ralph status` also ends with a `plan:` line that says whether it is in sync, or
+that the files are older.
 
 ## Share a database path
 
@@ -269,9 +304,9 @@ A shared path is not a way to share between machines. Use the committed export f
 ### With the committed export as well
 
 The sync base is in the database, but each checkout has its own copy of the plan files, on its own branch. Run
-`ralph plan import` and `ralph plan export` from only one of the sharing checkouts. From a checkout with older files,
-import reverts newer edits and deletes newer work, without reporting a conflict. There, `ralph plan status` and
-`ralph status` show differences that you should not import.
+`ralph plan import` and `ralph plan export` from only one of the sharing checkouts. A checkout with
+[older files](#older-plan-files) is refused, and `ralph plan status` and `ralph status` there say that its files are
+older.
 
 ## Limits
 

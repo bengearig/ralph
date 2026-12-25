@@ -18,17 +18,22 @@ sequenceDiagram
     A->>S: Read the plan
     Note over A,S: The per-clone git record, events, chunks, and delivery state are left out
     S-->>A: Plan resources
-    A->>F: Read the file of each resource
-    A->>S: Read the sync base from plan_sync_base
+    A->>F: Read the file of each resource and the export counters
+    A->>S: Read the sync base and the seen counters from plan_sync_base
     Note over A: For each resource compare the file on disk, the sync base, and what the database would write
-    alt A file holds a change the database has not imported (it differs from both the base and the database) and --force is not given
+    Note over A: The files are stale when a counter in them is below the one seen
+    alt The files are stale, a resource file differs from the database, and --force is not given
+        A-->>C: Refuse and name the stale stores
+        C-->>P: Nothing written, update the checkout, exit 3
+    else A file holds a change the database has not imported (it differs from both the base and the database) and --force is not given
         A-->>C: Refuse and list the files
         C-->>P: Nothing written, run ralph plan import first, exit 3
     else No such file, or --force is given
         opt Without --dry-run
+            A->>F: Raise this clone's counter when a resource file is added, changed, or removed
             A->>F: Write one file per resource named by stable ID
             A->>F: Remove the files of deleted resources
-            A->>S: Record each file's text in plan_sync_base
+            A->>S: Record each file's text and the counter in plan_sync_base
             Note over A,F: Export also writes this clone's own ID file under .ralph/plan/ids/ and never touches another clone's. An ID file is not subject to the unimported-change check
         end
         A-->>C: Files added, changed, and removed
@@ -43,9 +48,13 @@ sequenceDiagram
     Note over P,N: Import (in the other clone)
     P->>C: ralph plan import
     C->>A: Import the plan
-    A->>F: Read the files
-    A->>S: Read the sync base from plan_sync_base
+    A->>F: Read the files and the export counters
+    A->>S: Read the sync base and the seen counters from plan_sync_base
     A->>S: Read the local plan
+    alt The files are stale, a resource file differs from the database, and --allow-stale is not given
+        A-->>C: Refuse and name the stale stores
+        C-->>P: Nothing applied, update the checkout, exit 3 (--dry-run still lists the changes)
+    end
     loop Each resource, comparing base, local, and incoming
         alt Unchanged on both sides
             Note over A: Nothing to do
@@ -64,7 +73,7 @@ sequenceDiagram
     A->>S: Begin a transaction
     A->>S: Apply the changes through the services
     A->>S: Insert domain events into the event outbox
-    A->>S: Advance the base for every applied resource
+    A->>S: Advance the base for every applied resource, and record the seen counters
     A->>S: Commit
     A->>N: Events and the search index follow the changes
     A-->>C: Changes and conflicts
@@ -99,7 +108,7 @@ sequenceDiagram
             A->>S: Begin a transaction
             A->>S: Load the files through the restore path
             A->>S: Verify the loaded plan against the files
-            A->>S: Write the base to plan_sync_base
+            A->>S: Write the base and the counters to plan_sync_base
             A->>S: Commit
             Note over A,N: No events are emitted
             A-->>C: Plan restored
@@ -112,7 +121,9 @@ sequenceDiagram
     C->>A: Compare the plan
     A->>F: Read the files
     A->>S: Read the database and the base
-    alt The files lag the database
+    alt The files are stale and differ
+        A-->>C: Update the checkout
+    else The files lag the database
         A-->>C: Run ralph plan export
     else The database lags the files
         A-->>C: Run ralph plan import
