@@ -42,10 +42,10 @@ dependency check.
 
 ## Commit the setup
 
-Keep the loop's transcripts and lock file out of git, then commit:
+`ralph init` has told git to ignore the database and the loop's transcripts and lock file. Check the changes, then
+commit:
 
 ```sh
-printf '/.ralph/runs/\n/.ralph/loop.lock\n' >> .gitignore
 git diff
 git add .gitignore .mcp.json CLAUDE.md .claude/settings.json .claude/commands/ralph .ralph/config.yaml
 git commit -m "Set up ralph"

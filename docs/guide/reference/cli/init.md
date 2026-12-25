@@ -16,11 +16,11 @@ ralph init [flags]
 ```
 
 Creates .ralph/ with a commented config.yaml and the database, ignores the
-database in .gitignore, and wires the configured agent harness into the project (--no-harness skips
-that). Safe to rerun; existing config.yaml and integration files are left alone unless --force is
-given. Paths in init.ignore are never touched. With --dry-run nothing is written and the table says
-what would happen. A database on a network or virtual file system is refused unless
-storage.allow_unsafe_path is true.
+database, loop transcripts and loop lock in .gitignore, and wires the configured agent harness into
+the project (--no-harness skips that). Safe to rerun; existing config.yaml and integration files are
+left alone unless --force is given. Paths in init.ignore are never touched. With --dry-run nothing
+is written and the table says what would happen. A database on a network or virtual file system is
+refused unless storage.allow_unsafe_path is true.
 
 With storage.driver postgres there is no database file: storage.postgres.project names the
 checkout's project, which is created in the database when it is missing. The database must have

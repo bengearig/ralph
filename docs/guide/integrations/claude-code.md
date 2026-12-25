@@ -23,7 +23,7 @@ ralph init
 |---|---|
 | `.ralph/config.yaml` | The project's [settings](../configuration/README.md), all commented out. |
 | `.ralph/ralph.db` | The database that holds your plan, unless [`storage.path`](../configuration/project-and-storage.md) says otherwise. |
-| `.gitignore` | A line that keeps the database in `.ralph` out of git. |
+| `.gitignore` | Lines that keep the database, loop transcripts and loop lock in `.ralph` out of git. |
 | `.mcp.json` | The `ralph` MCP server, started as `ralph mcp`. |
 | `.claude/settings.json` | The permission rule `mcp__ralph`, which lets the agent use every tool of that server without asking, including the ones that change your plan. |
 | `CLAUDE.md` | A section that tells the agent how to work with the method, between `<!-- ralph:begin -->` and `<!-- ralph:end -->`. |
@@ -86,6 +86,11 @@ open your project, and `init.update` decides what happens:
 - `auto`, the default: ralph brings the files up to date and says how many it updated. A file or entry of its own that
   you removed comes back.
 - `manual`: ralph only says they are out of date, and you run `ralph init`.
+
+The check also covers ralph's lines in `.gitignore`. With `auto`, ralph adds the missing ones and says to commit the
+file; with `manual`, they count as out of date. The loop will not start on uncommitted changes, so the first loop run
+after an upgrade may stop until you commit the changed `.gitignore`. Listing `.gitignore` in `init.ignore` turns this
+off.
 
 A project with none of these files, as after `ralph init --no-harness`, is left alone. An update also keeps an MCP server
 entry that runs `mcp` under a command of your own, such as an absolute path. `ralph init` without `--ralph-command`

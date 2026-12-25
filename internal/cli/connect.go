@@ -18,6 +18,7 @@ import (
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/harness"
+	"github.com/bengearig/ralph/internal/integration"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/pr"
 	"github.com/bengearig/ralph/internal/remote"
@@ -26,12 +27,6 @@ import (
 )
 
 const fallbackBaseBranch = "main"
-
-// cloneIgnoreLines keep what belongs to one clone out of git.
-var cloneIgnoreLines = []string{
-	"/" + names.ProjectDir + "/" + names.CloneIDFile,
-	"/" + names.ProjectDir + "/" + names.UnreportedFile,
-}
 
 // connectOptions are the flags of connect.
 type connectOptions struct {
@@ -454,10 +449,10 @@ func installClone(dir string, cfg *config.Config, dryRun bool) ([]initRow, error
 	}
 	rows := []initRow{{Path: names.ProjectDir + "/", Action: action}}
 
-	giRow := initRow{Path: ".gitignore", Action: actionUnchanged}
+	giRow := initRow{Path: integration.GitignoreFile, Action: actionUnchanged}
 	if slices.Contains(cfg.Init.Ignore, giRow.Path) {
 		giRow.Note = ignoredNote
-	} else if giRow.Action, err = initGitignore(filepath.Join(dir, giRow.Path), dryRun, cloneIgnoreLines...); err != nil {
+	} else if giRow.Action, err = integration.AppendIgnore(filepath.Join(dir, giRow.Path), dryRun, integration.IgnoreLines(true)...); err != nil {
 		return nil, err
 	}
 	rows = append(rows, giRow)

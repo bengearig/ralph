@@ -389,7 +389,8 @@ func TestMCPShutdownWithConnectedClients(t *testing.T) {
 	t.Parallel()
 	f := newMCPFixture(t)
 	_, key := f.member("alice", domain.RoleWrite, f.alpha)
-	ctx, cancel := context.WithTimeout(t.Context(), mcpWait)
+	// Connecting is not what is timed, and is slow on a busy machine.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	// A client that asks to be told of changes subscribes when the server offers it.
 	listening := &mcp.ClientOptions{
@@ -406,7 +407,9 @@ func TestMCPShutdownWithConnectedClients(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.http.Config.Shutdown(ctx); err != nil {
+	stopping, stop := context.WithTimeout(t.Context(), mcpWait)
+	defer stop()
+	if err := f.http.Config.Shutdown(stopping); err != nil {
 		t.Errorf("shutdown: %v", err)
 	}
 }

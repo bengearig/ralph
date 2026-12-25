@@ -33,6 +33,9 @@ func install(t *testing.T, root string, cfg *config.Config) {
 	if _, err := inst.Install(root, harness.InstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := AppendIgnore(filepath.Join(root, GitignoreFile), false, IgnoreLines(cfg.Remote.URL != "")...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func snapshot(t *testing.T, root string) map[string]string {

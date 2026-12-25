@@ -111,8 +111,8 @@ exit "$status"
 
 Why it does what it does:
 
-- **`RALPH_INIT__UPDATE=manual`** stops ralph rewriting its integration files, which would leave uncommitted changes and
-  stop the loop.
+- **`RALPH_INIT__UPDATE=manual`** stops ralph rewriting its integration files and `.gitignore`, which would leave
+  uncommitted changes and stop the loop.
 - **The plan is rebuilt on `main`**, then the script switches to the milestone's branch if an earlier job pushed it.
   Without that switch the loop starts the branch again from `main`.
 - **The branch is pushed whatever the outcome**, because the loop pushes nothing and finished commits would be lost with

@@ -50,7 +50,8 @@ integration files are out of date; run "ralph init"
 <n> integration file(s) are customized; run "ralph init --force" to replace them, or list them in init.ignore
 ```
 
-**Cause:** the files that connect Claude Code differ from the ones your ralph ships. These are notices, not errors.
+**Cause:** the files that connect Claude Code differ from the ones your ralph ships, or `.gitignore` lacks one of
+ralph's lines. These are notices, not errors.
 **Fix:** see [updating the files](../integrations/claude-code.md#updating-the-files), and read about `--force` there
 before you use it.
 
