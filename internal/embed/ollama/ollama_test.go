@@ -195,6 +195,91 @@ func TestEmbedTimeout(t *testing.T) {
 	}
 }
 
+func TestPublicMessageLeavesOutServerDetails(t *testing.T) {
+	t.Parallel()
+	const secret = "s3cret-response-body"
+	answering := func(status int, body string) string {
+		return server(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}).URL
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	embedding := func(c *Client) error {
+		_, err := c.Embed(context.Background(), embed.Query, []string{"a"})
+		return err
+	}
+	listing := func(c *Client) error {
+		_, err := c.HasModel(context.Background())
+		return err
+	}
+
+	for name, tt := range map[string]struct {
+		url         string
+		call        func(*Client) error
+		local       string
+		public      string
+		unavailable bool
+	}{
+		"unreachable":        {closed.URL, embedding, closed.URL, "could not reach the server", true},
+		"server error":       {answering(http.StatusInternalServerError, secret), embedding, secret, "returned an error", true},
+		"missing model":      {answering(http.StatusNotFound, `{"error":"`+secret+` not found"}`), embedding, secret, "run `ollama pull m`", true},
+		"truncated response": {truncating(t), embedding, "reading response", "could not read", true},
+		"not json":           {answering(http.StatusOK, "<html>"), embedding, "'<'", "not usable", false},
+		"count mismatch":     {answering(http.StatusOK, `{"embeddings":[]}`), embedding, "0 embeddings", "not usable", false},
+		"empty vector":       {answering(http.StatusOK, `{"embeddings":[[]]}`), embedding, "dimensions", "not usable", false},
+		"tags unreachable":   {closed.URL, listing, closed.URL, "could not reach the server", true},
+		"tags error":         {answering(http.StatusInternalServerError, secret), listing, "500", "returned an error", true},
+		"tags not json":      {answering(http.StatusOK, "<html>"), listing, "'<'", "not usable", false},
+		"unparsable URL":     {"http://[" + secret, embedding, secret, "could not reach the server", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.call(New(Config{BaseURL: tt.url, Model: "m", Timeout: time.Second}))
+			var private interface{ PublicMessage() string }
+			if !errors.As(err, &private) {
+				t.Fatalf("err = %v, want one with a public message", err)
+			}
+			if !strings.Contains(err.Error(), tt.local) {
+				t.Errorf("error %q should contain %q", err, tt.local)
+			}
+			public := private.PublicMessage()
+			if !strings.Contains(public, tt.public) {
+				t.Errorf("public message %q should contain %q", public, tt.public)
+			}
+			for _, hidden := range []string{secret, tt.url, "127.0.0.1", "connection refused", "'<'", "500"} {
+				if strings.Contains(public, hidden) {
+					t.Errorf("public message %q holds %q", public, hidden)
+				}
+			}
+			if errors.Is(err, embed.ErrUnavailable) != tt.unavailable ||
+				strings.HasPrefix(public, embed.ErrUnavailable.Error()) != tt.unavailable {
+				t.Errorf("unavailable: error %q, public %q, want %v", err, public, tt.unavailable)
+			}
+		})
+	}
+}
+
+// truncating returns the URL of a server whose response ends early.
+func truncating(t *testing.T) string {
+	t.Helper()
+	return server(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("{"))
+	}).URL
+}
+
+func TestEmbedMatchesACanceledContext(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := New(Config{BaseURL: "http://127.0.0.1:1", Model: "m", Timeout: time.Second}).Embed(ctx, embed.Query, []string{"a"})
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, embed.ErrUnavailable) {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestHasModel(t *testing.T) {
 	t.Parallel()
 	srv := server(t, func(w http.ResponseWriter, r *http.Request) {

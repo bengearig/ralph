@@ -43,11 +43,14 @@ type Options struct {
 	ProjectID int64
 	Handlers  []Handler
 	Indexer   Indexer
-	Clock     func() time.Time
-	Log       *slog.Logger
-	Lease     time.Duration
-	Batch     int
-	Backoff   func(attempts int) time.Duration
+	// IndexError is the text recorded for a failed index item; nil records the
+	// error's own. The log always gets the error.
+	IndexError func(error) string
+	Clock      func() time.Time
+	Log        *slog.Logger
+	Lease      time.Duration
+	Batch      int
+	Backoff    func(attempts int) time.Duration
 }
 
 // DefaultBackoff waits 30 seconds after the first failed attempt, doubling with
@@ -109,6 +112,7 @@ type Processor struct {
 	project  int64
 	handlers []Handler
 	indexer  Indexer
+	indexErr func(error) string
 	names    []string
 	clock    func() time.Time
 	log      *slog.Logger
@@ -147,6 +151,7 @@ func New(o Options) (*Processor, error) {
 		project:  o.ProjectID,
 		handlers: append([]Handler(nil), o.Handlers...),
 		indexer:  o.Indexer,
+		indexErr: o.IndexError,
 		names:    names,
 		clock:    o.Clock,
 		log:      o.Log,
@@ -169,6 +174,9 @@ func New(o Options) (*Processor, error) {
 	}
 	if p.backoff == nil {
 		p.backoff = DefaultBackoff
+	}
+	if p.indexErr == nil {
+		p.indexErr = error.Error
 	}
 	return p, nil
 }
@@ -451,7 +459,7 @@ func (p *Processor) indexOne(ctx context.Context, o PassOptions, it store.IndexI
 		return nil
 	}
 	next := p.clock().Add(p.backoff(it.Attempts))
-	err := p.st.FailIndexItem(ctx, it.ID, truncate(ierr.Error(), maxErrorLength), next)
+	err := p.st.FailIndexItem(ctx, it.ID, truncate(p.indexErr(ierr), maxErrorLength), next)
 	// A row that is gone went with its project or was queued afresh.
 	if !errors.Is(err, store.ErrNotFound) {
 		p.log.Warn("indexing failed", "owner", domain.FormatID(it.Owner.Kind, it.Owner.ID), "error", ierr)

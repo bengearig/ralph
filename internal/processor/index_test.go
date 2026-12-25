@@ -3,6 +3,7 @@ package processor
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,27 @@ func TestPassDrainsIndexInbox(t *testing.T) {
 		if c.Embedding == nil || c.Model != "fake/bow" {
 			t.Errorf("chunk %d: model %q, embedded %v; want embedded with fake/bow", c.Seq, c.Model, c.Embedding != nil)
 		}
+	}
+}
+
+func TestIndexErrorIsWhatIsRecordedForAFailure(t *testing.T) {
+	t.Parallel()
+	w := newIndexWorld(t)
+	w.fake.FailWith(errEmbedDown)
+	w.queue(t, "Search")
+	var log strings.Builder
+	p := w.processorWith(t, Options{
+		Indexer:    w.index,
+		IndexError: func(error) string { return "for clients" },
+		Log:        slog.New(slog.NewTextHandler(&log, nil)),
+	})
+
+	once(t, p, PassOptions{})
+	if r := w.onlyRow(t); r.lastError != "for clients" {
+		t.Errorf("recorded %q", r.lastError)
+	}
+	if !strings.Contains(log.String(), errEmbedDown.Error()) {
+		t.Errorf("the log lacks the error: %s", log.String())
 	}
 }
 

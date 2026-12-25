@@ -361,6 +361,10 @@ api "$API/v1/projects/recipes/index"
 The command only queues the text; the running server embeds it. Restart the server first, so that it embeds with the new
 settings.
 
+While Ollama cannot embed, a search by meaning answers `503` with the code `unavailable`. That answer, a search over
+[MCP](../integrations/hosted-mcp.md) and the index status give a short message, which names a model that is not
+installed. The Ollama URL, the connection error and Ollama's response go to the server's log only.
+
 ### Embed with Vertex AI
 
 Enable the API and grant `roles/aiplatform.user` to the server's service account, as under

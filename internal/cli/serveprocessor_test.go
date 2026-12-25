@@ -507,3 +507,37 @@ func TestServeBindsNotifiersToEachProject(t *testing.T) {
 	h.awaitDelivered("alpha", "beta")
 	h.stop()
 }
+
+func TestServeRecordsNoOllamaDetailsForClients(t *testing.T) {
+	t.Parallel()
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	address := strings.TrimPrefix(closed.URL, "http://")
+	h := newHosted(t)
+	h.project("alpha")
+	h.start(nil, "RALPH_EMBEDDINGS__PROVIDER=ollama", "RALPH_EMBEDDINGS__OLLAMA__BASE_URL="+closed.URL)
+	h.initiative("alpha", "Zebra")
+	h.awaitLog("indexing failed", address)
+
+	// The failure is logged once it is recorded.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		"http://"+h.serve.address+"/v1/projects/alpha/index", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+h.key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var got service.IndexStatusView
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := "embedding provider unavailable: ollama: could not reach the server; the log has the details"
+	if len(got.Failed) != 1 || got.Failed[0].LastError != want {
+		t.Errorf("failures = %+v, want %q", got.Failed, want)
+	}
+	h.stop()
+}

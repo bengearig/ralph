@@ -77,7 +77,8 @@ func mapped(err error) bool {
 }
 
 // fail writes the response for an error met while serving r. Errors without a
-// mapping are logged and hidden from the client.
+// mapping are logged and hidden from the client, as are the private parts of
+// mapped ones.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(r.Context().Err(), context.Canceled) {
 		return
@@ -89,7 +90,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		for name, values := range m.Header {
 			w.Header()[name] = slices.Clone(values)
 		}
-		detail := errorDetail{Code: m.Code, Message: err.Error()}
+		detail := errorDetail{Code: m.Code, Message: publicerr.Message(err)}
+		if detail.Message != err.Error() {
+			s.log.ErrorContext(r.Context(), "request failed", "error", err, "request_id", requestID(r.Context()))
+		}
 		if choice, ok := errors.AsType[*service.DocumentChoiceError](err); ok {
 			detail.DocumentChoice = &documentChoiceDetail{
 				Initiative: choice.Initiative,
