@@ -100,9 +100,19 @@ func (h *hider) record(ctx context.Context, msg string, attrs ...any) {
 	h.log.ErrorContext(ctx, msg, append(attrs, "project", h.project, "request_id", h.requestID)...)
 }
 
+// public is err, a public error, without its private parts, which are logged.
+func (h *hider) public(ctx context.Context, err error, attrs ...any) error {
+	msg := publicerr.Message(err)
+	if msg == err.Error() {
+		return err
+	}
+	h.record(ctx, "request failed", append(attrs, "error", err)...)
+	return reworded{msg, err}
+}
+
 func (h *hider) tool(ctx context.Context, tool string, err error) error {
 	if publicerr.Is(err) {
-		return err
+		return h.public(ctx, err, "tool", tool)
 	}
 	h.record(ctx, "request failed", "error", err, "tool", tool)
 	return h.internal()
@@ -128,8 +138,11 @@ func (h *hider) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 		}()
 		res, err = next(ctx, method, req)
 		var protocol *jsonrpc.Error
-		if err == nil || errors.As(err, &protocol) || publicerr.Is(err) {
+		if err == nil || errors.As(err, &protocol) {
 			return res, err
+		}
+		if publicerr.Is(err) {
+			return res, h.public(ctx, err, attrs...)
 		}
 		h.record(ctx, "request failed", append(attrs, "error", err)...)
 		return nil, h.internal()

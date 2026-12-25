@@ -257,7 +257,7 @@ func wireApp(ctx context.Context, st store.Store, project store.ImplicitProject,
 		return nil, err
 	}
 	a.useLocal(svc, st, project)
-	if a.local.proc, err = a.newProcessor(svcOpts.Index); err != nil {
+	if a.local.proc, err = a.newProcessor(svcOpts.Index, nil); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -274,7 +274,7 @@ func newApp(rt Runtime, projectDir string, cfg *config.Config, log *slog.Logger,
 
 // newProcessor builds the processor of the app's project over its notifiers,
 // embedding with index when it has an embedder.
-func (a *app) newProcessor(index *search.Index) (*processor.Processor, error) {
+func (a *app) newProcessor(index *search.Index, indexError func(error) string) (*processor.Processor, error) {
 	list, err := a.notifierList()
 	if err != nil {
 		return nil, err
@@ -288,12 +288,13 @@ func (a *app) newProcessor(index *search.Index) (*processor.Processor, error) {
 		indexer = index
 	}
 	return processor.New(processor.Options{
-		Store:     a.local.st,
-		ProjectID: a.local.project.Project.ID,
-		Handlers:  handlers,
-		Indexer:   indexer,
-		Clock:     func() time.Time { return time.Now().UTC() },
-		Log:       a.log,
+		Store:      a.local.st,
+		ProjectID:  a.local.project.Project.ID,
+		Handlers:   handlers,
+		Indexer:    indexer,
+		IndexError: indexError,
+		Clock:      func() time.Time { return time.Now().UTC() },
+		Log:        a.log,
 	})
 }
 

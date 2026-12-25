@@ -5,6 +5,7 @@ package publicerr
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/embed"
@@ -69,4 +70,25 @@ func Is(err error) bool {
 		}
 	}
 	return false
+}
+
+// private is an error whose own text is not for clients.
+type private interface {
+	error
+	PublicMessage() string
+}
+
+// Message is what a client is told about err: its text, with that of a private
+// error in its chain replaced. A result that differs from err.Error() means the
+// server has to log err.
+func Message(err error) string {
+	p, ok := errors.AsType[private](err)
+	if !ok {
+		return err.Error()
+	}
+	before, after, found := strings.Cut(err.Error(), p.Error())
+	if !found {
+		return p.PublicMessage()
+	}
+	return before + p.PublicMessage() + after
 }

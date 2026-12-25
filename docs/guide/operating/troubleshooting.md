@@ -337,6 +337,9 @@ ollama model "<model>" is not installed (run `ollama pull <model>`)
 **Cause:** search by meaning needs Ollama running with the model. **Fix:** start it and pull the model, or set
 `embeddings.provider` to `none` for [keyword search](../systems/search.md).
 
+A client of a [hosted server](hosted-server.md) is not given the URL or Ollama's response. The message ends in
+`the log has the details`, or names the model to pull; the server's administrator finds the cause in the server's log.
+
 ```text
 embedding provider unavailable: vertex: <what went wrong>; the log has the details
 ```

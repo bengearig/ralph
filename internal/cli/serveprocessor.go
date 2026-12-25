@@ -15,6 +15,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
 	"github.com/bengearig/ralph/internal/processor"
+	"github.com/bengearig/ralph/internal/publicerr"
 	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -71,7 +72,8 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 			for _, o := range b.appOptions() {
 				o(a)
 			}
-			proc, err := a.newProcessor(services.Index())
+			// The API's index status sends recorded errors to clients.
+			proc, err := a.newProcessor(services.Index(), publicerr.Message)
 			if err != nil {
 				return nil, err
 			}

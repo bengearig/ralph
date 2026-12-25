@@ -113,6 +113,31 @@ type errorResponse struct {
 	Error string `json:"error"`
 }
 
+// failure is an error whose text, which can hold the base URL and the server's
+// response, is not for clients of ralph serve.
+type failure struct {
+	cause  error
+	public string
+}
+
+func (f *failure) Error() string         { return f.cause.Error() }
+func (f *failure) Unwrap() error         { return f.cause }
+func (f *failure) PublicMessage() string { return f.public }
+
+func fail(public string, cause error) error {
+	if errors.Is(cause, embed.ErrUnavailable) {
+		public = embed.ErrUnavailable.Error() + ": " + public
+	}
+	return &failure{cause: cause, public: public}
+}
+
+const (
+	msgUnreachable = "ollama: could not reach the server; the log has the details"
+	msgUnread      = "ollama: could not read the server's response; the log has the details"
+	msgRefused     = "ollama: the server returned an error; the log has the details"
+	msgUnusable    = "ollama: the server's response was not usable; the log has the details"
+)
+
 // Embed embeds texts in one request, each prefixed for purpose. Connection
 // failures wrap embed.ErrUnavailable; a missing model is reported with a pull
 // hint.
@@ -142,17 +167,17 @@ func (c *Client) Embed(ctx context.Context, purpose embed.Purpose, texts []strin
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/embed", bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("ollama: building request: %w", err)
+		return nil, fail(msgUnreachable, fmt.Errorf("ollama: building request: %w", err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: ollama at %s: %w", embed.ErrUnavailable, c.baseURL, unwrapURLError(err))
+		return nil, fail(msgUnreachable, fmt.Errorf("%w: ollama at %s: %w", embed.ErrUnavailable, c.baseURL, unwrapURLError(err)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
 	if err != nil {
-		return nil, fmt.Errorf("%w: ollama: reading response: %w", embed.ErrUnavailable, err)
+		return nil, fail(msgUnread, fmt.Errorf("%w: ollama: reading response: %w", embed.ErrUnavailable, err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		var e errorResponse
@@ -161,22 +186,22 @@ func (c *Client) Embed(ctx context.Context, purpose embed.Purpose, texts []strin
 			msg = e.Error
 		}
 		if resp.StatusCode == http.StatusNotFound && strings.Contains(msg, "not found") {
-			return nil, fmt.Errorf("%w: ollama model %q is not installed (run `ollama pull %s`): %s",
-				embed.ErrUnavailable, c.model, c.model, msg)
+			missing := fmt.Sprintf("ollama model %q is not installed (run `ollama pull %s`)", c.model, c.model)
+			return nil, fail(missing, fmt.Errorf("%w: %s: %s", embed.ErrUnavailable, missing, msg))
 		}
-		return nil, fmt.Errorf("%w: ollama returned %s: %s", embed.ErrUnavailable, resp.Status, msg)
+		return nil, fail(msgRefused, fmt.Errorf("%w: ollama returned %s: %s", embed.ErrUnavailable, resp.Status, msg))
 	}
 	var out embedResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("ollama: decoding response: %w", err)
+		return nil, fail(msgUnusable, fmt.Errorf("ollama: decoding response: %w", err))
 	}
 	if len(out.Embeddings) != len(texts) {
-		return nil, fmt.Errorf("ollama: got %d embeddings for %d inputs", len(out.Embeddings), len(texts))
+		return nil, fail(msgUnusable, fmt.Errorf("ollama: got %d embeddings for %d inputs", len(out.Embeddings), len(texts)))
 	}
 	dims := len(out.Embeddings[0])
 	for i, v := range out.Embeddings {
 		if len(v) == 0 || len(v) != dims {
-			return nil, fmt.Errorf("ollama: embedding %d has %d dimensions, expected %d", i, len(v), dims)
+			return nil, fail(msgUnusable, fmt.Errorf("ollama: embedding %d has %d dimensions, expected %d", i, len(v), dims))
 		}
 	}
 	return out.Embeddings, nil
@@ -186,15 +211,15 @@ func (c *Client) Embed(ctx context.Context, purpose embed.Purpose, texts []strin
 func (c *Client) HasModel(ctx context.Context) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/tags", nil)
 	if err != nil {
-		return false, err
+		return false, fail(msgUnreachable, err)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("%w: ollama at %s: %w", embed.ErrUnavailable, c.baseURL, unwrapURLError(err))
+		return false, fail(msgUnreachable, fmt.Errorf("%w: ollama at %s: %w", embed.ErrUnavailable, c.baseURL, unwrapURLError(err)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("%w: ollama returned %s", embed.ErrUnavailable, resp.Status)
+		return false, fail(msgRefused, fmt.Errorf("%w: ollama returned %s", embed.ErrUnavailable, resp.Status))
 	}
 	var tags struct {
 		Models []struct {
@@ -203,7 +228,7 @@ func (c *Client) HasModel(ctx context.Context) (bool, error) {
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tags); err != nil {
-		return false, fmt.Errorf("ollama: decoding tags: %w", err)
+		return false, fail(msgUnusable, fmt.Errorf("ollama: decoding tags: %w", err))
 	}
 	want := []string{c.model}
 	if !strings.Contains(c.model, ":") {
