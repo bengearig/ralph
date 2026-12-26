@@ -118,7 +118,7 @@ func New(svc application.Application, version string, log *slog.Logger, opts Opt
 		Logger:       log,
 		SchemaCache:  opts.SchemaCache,
 	})
-	t := &tools{hosted: opts.Hosted, connected: opts.Connected, svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
+	t := &tools{hosted: opts.Hosted, project: opts.ProjectSlug, connected: opts.Connected, svc: svc, confirmOutline: opts.ConfirmOutline, projectRoot: opts.ProjectRoot, importMaxBytes: opts.ImportMaxFileBytes, lister: opts.Lister, driftInput: opts.DriftInput}
 	if opts.NoCheckout {
 		t.driftInput = nil
 	}
@@ -239,6 +239,8 @@ type tools struct {
 	driftInput     func(ctx context.Context, milestoneID int64) (drift.Input, error)
 	connected      bool
 	hosted         bool
+	// project is the hosted server's project slug.
+	project string
 }
 
 // claimed says, in a tool description, what makes a change wait for a loop.

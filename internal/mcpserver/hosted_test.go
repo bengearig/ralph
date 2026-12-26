@@ -369,7 +369,7 @@ func TestHostedLoopRunningHint(t *testing.T) {
 
 func TestHostedSearchNamesTheAdministrator(t *testing.T) {
 	t.Parallel()
-	const reindex = "ask the server's administrator to run `ralph server reindex`"
+	const reindex = "ask the server's administrator to run `ralph server reindex alpha`"
 	const who = " (tell the user; the server's administrator looks after its search index)"
 	args := map[string]any{"query": "q"}
 	for name, c := range map[string]struct {
@@ -393,6 +393,13 @@ func TestHostedSearchNamesTheAdministrator(t *testing.T) {
 			}
 		})
 	}
+	t.Run("prompt", func(t *testing.T) {
+		t.Parallel()
+		got := getPrompt(t, connectApp(t, failingApp{}, nil, hostedRead), "search")
+		if !strings.Contains(got, "`ralph server reindex alpha`") {
+			t.Errorf("search prompt lacks the reindex command: %s", got)
+		}
+	})
 	t.Run("warning", func(t *testing.T) {
 		t.Parallel()
 		app := failingApp{found: service.SearchView{Mode: search.ModeVector, Hits: []service.HitView{},

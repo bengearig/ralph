@@ -70,10 +70,19 @@ var shipped = func() *set {
 
 // ConnectCommand joins a clone to the project with the slug.
 func ConnectCommand(slug string) string {
+	return names.Binary + " connect <url> --project " + orPlaceholder(slug)
+}
+
+// ReindexCommand is what a server's administrator runs to reindex the project with the slug.
+func ReindexCommand(slug string) string {
+	return names.Binary + " server reindex " + orPlaceholder(slug)
+}
+
+func orPlaceholder(slug string) string {
 	if slug == "" {
-		slug = "<slug>"
+		return "<slug>"
 	}
-	return names.Binary + " connect <url> --project " + slug
+	return slug
 }
 
 // load parses every source in fsys and checks that each one renders for every
@@ -150,6 +159,7 @@ func (s *set) render(name string, d Data) (string, error) {
 		"hosted":     func() bool { return hosted },
 		"readOnly":   func() bool { return hosted && d.ReadOnly },
 		"connect":    func() string { return ConnectCommand(d.Project) },
+		"reindex":    func() string { return ReindexCommand(d.Project) },
 		"server":     func() string { return names.MCPServerName },
 		"binary":     func() string { return names.Binary },
 	}

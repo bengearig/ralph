@@ -11,7 +11,7 @@ Query (may be empty): (none given)
    relevant hits with a one-line summary each. If nothing relevant was found, say so plainly.
 5. Archived items are hidden from results unless asked for. If the user wants them, pass `include_archived`.
 6. When the embedding provider is unavailable or nothing is indexed, search fails with a clear error; tell the user
-   to ask the server's administrator, who can check the provider or run `ralph server reindex`. When the server's
+   to ask the server's administrator, who can check the provider or run `ralph server reindex <slug>`. When the server's
    `embeddings.provider` is `none`, results are keyword-only.
 
 Do not change anything.

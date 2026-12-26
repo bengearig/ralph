@@ -172,7 +172,7 @@ func (t *tools) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn)
 	v, err := t.svc.Search(ctx, service.SearchInput{Query: in.Query, Kinds: kinds, InitiativeID: iID, Limit: in.Limit, IncludeArchived: in.IncludeArchived})
 	if t.hosted {
 		for i, w := range v.Warnings {
-			v.Warnings[i] = askToReindex(w)
+			v.Warnings[i] = t.askToReindex(w)
 		}
 	}
 	return nil, v, t.searchError(err)
@@ -181,7 +181,7 @@ func (t *tools) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn)
 func (t *tools) searchError(err error) error {
 	if errors.Is(err, embed.ErrUnavailable) || errors.Is(err, search.ErrNotIndexed) {
 		if t.hosted && errors.Is(err, search.ErrNotIndexed) {
-			err = reworded{askToReindex(err.Error()), err}
+			err = reworded{t.askToReindex(err.Error()), err}
 		}
 		if t.connected || t.hosted {
 			return fmt.Errorf("%w (tell the user; the server's administrator looks after its search index)", err)
