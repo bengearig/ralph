@@ -98,9 +98,10 @@ reports such an entry as skipped.
 
 ### Files you changed
 
-A slash command file that differs from the one your ralph ships is not overwritten, and neither is a `ralph` MCP server
-entry you rewrote. ralph reports them as customized on each check. A command file that an older version wrote can be
-reported this way even if you never edited it.
+A slash command file you edited is not overwritten, and neither is a `ralph` MCP server entry you rewrote. ralph
+reports them as customized on each check. A command file that an earlier release wrote and you never edited does not
+count as changed: ralph updates it like any other out-of-date file. One that differs only in line endings is left as it
+is.
 
 - To take ralph's version of one command file, delete it and run `ralph init`.
 - To keep your own, list its path in [`init.ignore`](../configuration/receive-import-and-init.md#init). ralph then never
