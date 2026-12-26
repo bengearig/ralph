@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -18,11 +21,14 @@ import (
 	"github.com/bengearig/ralph/internal/cards"
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/domain"
+	"github.com/bengearig/ralph/internal/embed"
 	"github.com/bengearig/ralph/internal/event"
 	"github.com/bengearig/ralph/internal/issuetracker"
 	fakeissues "github.com/bengearig/ralph/internal/issuetracker/fake"
 	"github.com/bengearig/ralph/internal/notifier"
+	"github.com/bengearig/ralph/internal/processor"
 	"github.com/bengearig/ralph/internal/service"
+	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/taskmanager"
 	faketasks "github.com/bengearig/ralph/internal/taskmanager/fake"
 	"github.com/bengearig/ralph/internal/webhook"
@@ -540,4 +546,71 @@ func TestServeRecordsNoOllamaDetailsForClients(t *testing.T) {
 		t.Errorf("failures = %+v, want %q", got.Failed, want)
 	}
 	h.stop()
+}
+
+// chunkFailStore fails to load the chunks to embed.
+type chunkFailStore struct {
+	store.Store
+	err error
+}
+
+func (s chunkFailStore) OwnerChunks(context.Context, store.Owner) ([]store.Chunk, error) {
+	return nil, s.err
+}
+
+type privateError struct{}
+
+func (privateError) Error() string         { return "private detail" }
+func (privateError) PublicMessage() string { return "public text" }
+
+func TestServeRecordsOnlyPublicIndexErrors(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		err  error
+		want string
+	}{
+		"unmapped":         {errors.New("private detail"), "internal error"},
+		"wrapped unmapped": {fmt.Errorf("query: %w", errors.New("private detail")), "internal error"},
+		"mapped":           {embed.ErrUnavailable, "load chunks: embedding provider unavailable"},
+		"public message":   {fmt.Errorf("%w: %w", embed.ErrUnavailable, privateError{}), "load chunks: embedding provider unavailable: public text"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHosted(t)
+			h.project("alpha")
+			st := h.open()
+			p, err := st.GetProjectBySlug(t.Context(), "alpha")
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := config.Load(config.Sources{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			server := newBuilder(h.rt).newServerProcessor(chunkFailStore{st, tt.err}, loaded.Config,
+				slog.New(slog.NewTextHandler(&log, nil)), appservice.NewFactory(st, loaded.Config, nil))
+			project, err := server.build(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.EnqueueIndex(t.Context(), p.ID, store.Owner{Kind: domain.KindInitiative, ID: 1}, time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := project.proc.Once(t.Context(), processor.PassOptions{}); err != nil {
+				t.Fatal(err)
+			}
+
+			items, err := st.ListIndexItems(t.Context(), p.ID, true, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(items) != 1 || items[0].LastError != tt.want {
+				t.Errorf("failures = %+v, want %q", items, tt.want)
+			}
+			if !strings.Contains(log.String(), "indexing failed") || !strings.Contains(log.String(), tt.err.Error()) {
+				t.Errorf("log = %s, want the whole cause %q", log.String(), tt.err)
+			}
+		})
+	}
 }

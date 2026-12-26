@@ -37,7 +37,7 @@ const (
 	codeInternal               = "internal"
 )
 
-const messageInternal = "internal error"
+const messageInternal = publicerr.MessageInternal
 
 type errorBody struct {
 	Error errorDetail `json:"error"`

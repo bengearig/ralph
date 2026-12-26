@@ -73,7 +73,7 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 				o(a)
 			}
 			// The API's index status sends recorded errors to clients.
-			proc, err := a.newProcessor(services.Index(), publicerr.Message)
+			proc, err := a.newProcessor(services.Index(), clientIndexError)
 			if err != nil {
 				return nil, err
 			}
@@ -84,6 +84,13 @@ func (b *builder) newServerProcessor(st store.Store, cfg *config.Config, log *sl
 		jobLease:   cmp.Or(b.cardJobLease, defaultCardJobLease),
 		processors: map[int64]*projectProcessor{},
 	}
+}
+
+func clientIndexError(err error) string {
+	if !publicerr.Is(err) {
+		return publicerr.MessageInternal
+	}
+	return publicerr.Message(err)
 }
 
 // run processes every project and its card jobs each interval until ctx is
