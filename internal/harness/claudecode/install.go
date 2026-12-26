@@ -40,7 +40,7 @@ const Name = config.HarnessClaudeCode
 // it.
 type Harness struct {
 	cfg config.ClaudeCodeConfig
-	// earlier maps command file names to digests of earlier versions.
+	// earlier maps command file names to digests of shipped versions.
 	earlier map[string][]string
 }
 
@@ -314,7 +314,7 @@ func (h *Harness) installCommands(root string, opts harness.InstallOptions) ([]h
 			c.Action = harness.Created
 		case err != nil:
 			return changes, err
-		case bytes.Equal(cur, want):
+		case bytes.Equal(normalizeEOL(cur), normalizeEOL(want)):
 			c.Action = harness.Unchanged
 		case shippedEarlier(h.earlier, file, cur):
 			c.Action = harness.Updated
