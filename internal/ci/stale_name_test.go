@@ -12,9 +12,6 @@ import (
 )
 
 var staleNameAllowlist = []string{
-	"docs/parity-audit/",
-	"tools/parity/",
-	"docs/cutover.md",
 	"internal/ci/stale_name_test.go",
 }
 
