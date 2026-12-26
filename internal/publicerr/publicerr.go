@@ -32,6 +32,9 @@ const (
 	CodeUnavailable            = "unavailable"
 )
 
+// MessageInternal is what a client is told about an error that is hidden.
+const MessageInternal = "internal error"
+
 // Mapping is how the API answers an error that wraps Target.
 type Mapping struct {
 	Target error

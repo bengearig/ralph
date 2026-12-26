@@ -368,6 +368,9 @@ While Ollama cannot embed, a search by meaning answers `503` with the code `unav
 [MCP](../integrations/hosted-mcp.md) and the index status give a short message, which names a model that is not
 installed. The Ollama URL, the connection error and Ollama's response go to the server's log only.
 
+For an indexing failure that is not meant for clients, such as a database error, the index status says `internal error`.
+The server's log has the cause.
+
 ### Embed with Vertex AI
 
 Enable the API and grant `roles/aiplatform.user` to the server's service account, as under

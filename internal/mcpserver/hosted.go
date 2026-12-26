@@ -87,9 +87,9 @@ type hider struct {
 
 func (h *hider) internal() error {
 	if h.requestID == "" {
-		return errors.New("internal error")
+		return errors.New(publicerr.MessageInternal)
 	}
-	return fmt.Errorf("internal error (request ID %s)", h.requestID)
+	return fmt.Errorf("%s (request ID %s)", publicerr.MessageInternal, h.requestID)
 }
 
 func (h *hider) record(ctx context.Context, msg string, attrs ...any) {
