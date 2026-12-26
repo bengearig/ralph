@@ -55,8 +55,8 @@ var (
 	reindexCommand   = regexp.MustCompile(`run "` + names.Binary + ` [^"]*"`)
 )
 
-func askToReindex(msg string) string {
-	return reindexCommand.ReplaceAllLiteralString(msg, "ask the server's administrator to run `"+names.Binary+" server reindex`")
+func (t *tools) askToReindex(msg string) string {
+	return reindexCommand.ReplaceAllLiteralString(msg, "ask the server's administrator to run `"+workflow.ReindexCommand(t.project)+"`")
 }
 
 // hostedToolError is toolError for a client that has no checkout.

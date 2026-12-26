@@ -76,6 +76,19 @@ func TestHostedRenderingFillsInTheProject(t *testing.T) {
 	}
 }
 
+func TestHostedSearchNamesTheProjectToReindex(t *testing.T) {
+	t.Parallel()
+	for _, readOnly := range []bool{false, true} {
+		got, err := Render("search", Data{Target: Hosted, ReadOnly: readOnly, Project: "alpha"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "`ralph server reindex alpha`") || strings.Contains(got, "<slug>") {
+			t.Errorf("read-only %v: reindex command lacks the slug: %s", readOnly, got)
+		}
+	}
+}
+
 func TestReadOnlyAndProjectAreHostedOnly(t *testing.T) {
 	t.Parallel()
 	for _, w := range List() {
