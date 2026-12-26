@@ -32,7 +32,7 @@ Every `ralph` command, with its usage and flags. Each command also prints this w
 - [ralph receive](receive.md): Create an initiative, or with --task a one-off, from an issue
 - [ralph remote](remote.md): Administer a server over its API
 - [ralph search](search.md): Search initiatives, milestones, tasks and documents
-- [ralph serve](serve.md): Serve the HTTP API
+- [ralph serve](serve.md): Serve the HTTP API, and MCP at /projects/\<slug>/mcp
 - [ralph server](server.md): Administer a server's database
 - [ralph source](source.md): Check and accept differences in an initiative's source issue
 - [ralph status](status.md): Summarize initiatives, milestones, and task progress

@@ -9,13 +9,14 @@ order: 22
 
 The [global flags](README.md#global-flags) apply here too.
 
-Serve the HTTP API
+Serve the HTTP API, and MCP at /projects/\<slug>/mcp
 
 ```text
 ralph serve [flags]
 ```
 
-Serves the HTTP API from a database until interrupted.
+Serves the HTTP API from a database until interrupted, and MCP for each
+of its projects at /projects/\<slug>/mcp.
 
 It needs no project: it reads no project config file, and --project-dir has no
 effect. Settings come from the user config file, --config, RALPH\_\* environment
@@ -34,8 +35,8 @@ are not used. serve never migrates the database: run "ralph db migrate" with
 the server's settings before the first start, and again after an upgrade that
 asks for it.
 
-Every request but GET /v1/health needs an API key, sent as
-"Authorization: Bearer \<key>".
+Every request but GET /v1/health and GET /v1/openapi.yaml needs an API key,
+those for MCP included, sent as "Authorization: Bearer \<key>".
 
 While it serves, it also does the work of "ralph process" for every
 project: every processor.interval it delivers recorded events to webhooks, Jira

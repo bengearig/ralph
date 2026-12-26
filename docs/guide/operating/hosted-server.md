@@ -21,6 +21,9 @@ access to it is granted key by key. The API covers planning, documents, search, 
 plan export and administration. It does nothing that needs a checkout: no loop, git drift or reconcile, pull requests,
 milestone merge or file import.
 
+The same server serves each project's plan to agents over MCP, at `/projects/<slug>/mcp`, with the same API keys and
+grants. [Hosted MCP](../integrations/hosted-mcp.md) describes how to connect one.
+
 - **One process.** Run a single `ralph serve` for a database. `ralph server` commands may run beside it.
 - **SQLite or Postgres.** The database is a SQLite file on a local disk, the default, or a
   [Postgres](postgres.md) database.

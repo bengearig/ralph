@@ -24,8 +24,9 @@ func (b *builder) serveCommand() *cobra.Command {
 	var allowNonLoopback, noProcessor bool
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the HTTP API",
-		Long: `Serves the HTTP API from a database until interrupted.
+		Short: "Serve the HTTP API, and MCP at /projects/<slug>/mcp",
+		Long: `Serves the HTTP API from a database until interrupted, and MCP for each
+of its projects at /projects/<slug>/mcp.
 
 It needs no project: it reads no project config file, and --project-dir has no
 effect. Settings come from the user config file, --config, ` + config.EnvPrefix + `* environment
@@ -44,8 +45,8 @@ are not used. serve never migrates the database: run "` + names.Binary + ` db mi
 the server's settings before the first start, and again after an upgrade that
 asks for it.
 
-Every request but GET /v1/health needs an API key, sent as
-"Authorization: Bearer <key>".
+Every request but GET /v1/health and GET /v1/openapi.yaml needs an API key,
+those for MCP included, sent as "Authorization: Bearer <key>".
 
 While it serves, it also does the work of "` + names.Binary + ` process" for every
 project: every processor.interval it delivers recorded events to webhooks, Jira
