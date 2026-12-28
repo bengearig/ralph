@@ -15,9 +15,13 @@ Check this checkout and say how to fix what is wrong
 ralph doctor [flags]
 ```
 
-Checks that there is a project directory and that its configuration loads, and
+Checks that there is a project directory and that its configuration loads. It
 checks git: that its version is recent enough, that the project is in a work
-tree and that it knows who commits.
+tree, that it knows who commits and that the base branch is ready for the loop,
+judged by what was last fetched. It checks the database: that it is usable, its
+schema matches this build, it holds this checkout's project and it is the one
+the checkout last used. With remote.url set, the server holds the plan, and the
+database and base branch checks are skipped.
 
 Every check is listed with its status (ok, warning, failure or skipped), and
 each problem with how to fix it. A check whose prerequisite failed is skipped.

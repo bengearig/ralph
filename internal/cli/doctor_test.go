@@ -20,7 +20,8 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 )
 
-var doctorChecks = []string{"project.directory", "project.config", "git.version", "git.repository", "git.identity"}
+var doctorChecks = []string{"project.directory", "project.config", "git.version", "git.repository", "git.identity",
+	"git.base-branch", "database.path", "database.schema", "database.project", "database.store-id"}
 
 // doctorEnv is a runtime whose git sees no configuration but the repository's.
 func doctorEnv(t *testing.T) *planEnv {
@@ -39,11 +40,23 @@ func doctorEnv(t *testing.T) *planEnv {
 	return &planEnv{t: t, rt: rt, out: out, errOut: errOut}
 }
 
+// initRepo makes dir a repository whose base branch the loop accepts.
 func initRepo(t *testing.T, dir string) {
 	t.Helper()
 	gitIn(t, dir, "init", "-q", "-b", "main")
 	gitIn(t, dir, "config", "user.name", "Test")
 	gitIn(t, dir, "config", "user.email", "test@example.com")
+	publishMain(t, dir)
+}
+
+// publishMain commits to main and pushes it to a new origin.
+func publishMain(t *testing.T, dir string) {
+	t.Helper()
+	gitIn(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "base")
+	remote := t.TempDir()
+	gitIn(t, remote, "init", "-q", "--bare", "-b", "main")
+	gitIn(t, dir, "remote", "add", "origin", remote)
+	gitIn(t, dir, "push", "-q", "origin", "main")
 }
 
 // doctorRun runs doctor both ways, checks that they agree and returns the JSON
@@ -161,23 +174,23 @@ func TestDoctorFailures(t *testing.T) {
 	}{
 		"no project directory": {
 			setup: func(t *testing.T, e *planEnv) { initRepo(t, e.rt.WorkDir) },
-			want:  []doctor.Status{failure, skip, ok, skip, skip},
+			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip},
 			says:  "no " + names.ProjectDir + " directory found",
 		},
 		"project-dir that does not exist": {
 			setup: healthy,
 			args:  []string{"--project-dir", "absent"},
-			want:  []doctor.Status{failure, skip, ok, skip, skip},
+			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip},
 			says:  "absent",
 		},
 		"unknown setting": {
 			setup: configured("nope: 1\n"),
-			want:  []doctor.Status{ok, failure, ok, ok, ok},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
 			says:  `unknown setting "nope"`,
 		},
 		"invalid values": {
 			setup: configured("log:\n  level: loud\n  format: xml\n"),
-			want:  []doctor.Status{ok, failure, ok, ok, ok},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
 			says:  "log.format",
 		},
 		"invalid variable": {
@@ -185,27 +198,28 @@ func TestDoctorFailures(t *testing.T) {
 				healthy(t, e)
 				e.rt.Environ = append(e.rt.Environ, "RALPH_LOG__LEVEL=loud")
 			},
-			want: []doctor.Status{ok, failure, ok, ok, ok},
+			want: []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
 			says: "log.level",
 		},
 		"missing extra file": {
 			setup: healthy,
 			args:  []string{"--config", "absent.yaml"},
-			want:  []doctor.Status{ok, failure, ok, ok, ok},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
 			says:  "absent.yaml",
 		},
 		"outside git": {
 			setup: func(t *testing.T, e *planEnv) { initProject(t, e.rt) },
-			want:  []doctor.Status{ok, ok, ok, failure, skip},
+			want:  []doctor.Status{ok, ok, ok, failure, skip, skip, ok, ok, ok, ok},
 			says:  "is not in a git work tree",
 		},
 		"no git identity": {
 			setup: func(t *testing.T, e *planEnv) {
 				gitIn(t, e.rt.WorkDir, "init", "-q", "-b", "main")
 				gitIn(t, e.rt.WorkDir, "config", "user.useConfigOnly", "true")
+				publishMain(t, e.rt.WorkDir)
 				initProject(t, e.rt)
 			},
-			want: []doctor.Status{ok, ok, ok, ok, failure},
+			want: []doctor.Status{ok, ok, ok, ok, failure, ok, ok, ok, ok, ok},
 			says: "git cannot tell who commits",
 		},
 	} {
@@ -240,7 +254,8 @@ func TestDoctorFailures(t *testing.T) {
 	}
 }
 
-// snapshot maps every path under the directories to its content.
+// snapshot maps every path under the directories to its content, leaving out
+// the files SQLite may create beside a database it only reads.
 func snapshot(t *testing.T, dirs ...string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -248,6 +263,9 @@ func snapshot(t *testing.T, dirs ...string) map[string]string {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
+			}
+			if strings.HasSuffix(path, ".db-wal") || strings.HasSuffix(path, ".db-shm") {
+				return nil
 			}
 			if d.IsDir() {
 				files[path] = ""

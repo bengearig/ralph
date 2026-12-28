@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/doctor"
 	"github.com/bengearig/ralph/internal/errs"
 )
@@ -18,9 +19,13 @@ func (b *builder) doctorCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Check this checkout and say how to fix what is wrong",
-		Long: `Checks that there is a project directory and that its configuration loads, and
+		Long: `Checks that there is a project directory and that its configuration loads. It
 checks git: that its version is recent enough, that the project is in a work
-tree and that it knows who commits.
+tree, that it knows who commits and that the base branch is ready for the loop,
+judged by what was last fetched. It checks the database: that it is usable, its
+schema matches this build, it holds this checkout's project and it is the one
+the checkout last used. With remote.url set, the server holds the plan, and the
+database and base branch checks are skipped.
 
 Every check is listed with its status (ok, warning, failure or skipped), and
 each problem with how to fix it. A check whose prerequisite failed is skipped.
@@ -47,13 +52,17 @@ func (b *builder) runDoctor(cmd *cobra.Command, _ []string) error {
 	}
 	checkout := doctor.Checkout{
 		ProjectDir: func() (string, error) { return findProjectDir(b.rt, flagDir) },
-		LoadConfig: func(dir string) error {
-			_, err := loadConfig(b.rt, dir, flags)
-			return err
+		LoadConfig: func(dir string) (*config.Config, error) {
+			loaded, err := loadConfig(b.rt, dir, flags)
+			if err != nil {
+				return nil, err
+			}
+			return loaded.Config, nil
 		},
-		Git: doctor.ExecGit(b.rt.Environ),
+		StoreOptions: b.rt.openOptions,
+		Git:          doctor.ExecGit(b.rt.Environ),
 	}
-	report, err := doctor.Run(cmd.Context(), checkout.Specs())
+	report, err := checkout.Run(cmd.Context())
 	if err != nil {
 		return err
 	}

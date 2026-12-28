@@ -63,6 +63,9 @@ func TestOpenRefusesADatabaseThatIsBehindOrAhead(t *testing.T) {
 
 	_, err := Open(t.Context(), url, testOptions(schema)...)
 	refused(err, "database schema version 0 is behind this build", "run 'ralph db migrate'")
+	if !errors.Is(err, ErrSchemaBehind) || errors.Is(err, ErrSchemaNewer) {
+		t.Errorf("err = %v, want ErrSchemaBehind", err)
+	}
 	var exists bool
 	observer, err := connect(t.Context(), url, testOptions(schema)...)
 	if err != nil {
@@ -87,6 +90,9 @@ func TestOpenRefusesADatabaseThatIsBehindOrAhead(t *testing.T) {
 
 	_, err = Open(t.Context(), url, testOptions(schema)...)
 	refused(err, "is newer than this build supports", "upgrade ralph")
+	if !errors.Is(err, ErrSchemaNewer) || errors.Is(err, ErrSchemaBehind) {
+		t.Errorf("err = %v, want ErrSchemaNewer", err)
+	}
 	_, err = Migrate(t.Context(), url, migrateOptions(schema)...)
 	refused(err, "is newer than this build supports", "upgrade ralph")
 }

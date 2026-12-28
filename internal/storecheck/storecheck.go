@@ -27,9 +27,15 @@ func Verify(stateDir, databasePath, id string) error {
 		return Record(stateDir, id)
 	}
 	if last != strings.TrimSpace(id) {
-		return changedError{last: last, database: databasePath, id: id, record: Path(stateDir)}
+		return Changed(stateDir, last, databasePath, id)
 	}
 	return nil
+}
+
+// Changed is the error of Verify for a record that names last where the
+// database holds id.
+func Changed(stateDir, last, databasePath, id string) error {
+	return changedError{last: last, database: databasePath, id: id, record: Path(stateDir)}
 }
 
 // Record replaces the record with id.

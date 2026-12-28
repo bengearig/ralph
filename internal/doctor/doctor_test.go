@@ -7,11 +7,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/storeopen"
 )
 
 func found(f Finding) func(context.Context) Finding {
 	return func(context.Context) Finding { return f }
+}
+
+func loadDefault(string) (*config.Config, error) {
+	return &config.Config{Storage: config.StorageConfig{Driver: config.StorageDriverSQLite}}, nil
+}
+
+// noStore names a directory without a database.
+func noStore(dir string, cfg *config.Config) storeopen.Options {
+	return storeopen.Options{Config: cfg, BaseDir: dir}
 }
 
 func TestDoctorRunOrdersByGroupAndCounts(t *testing.T) {
@@ -123,19 +134,22 @@ func TestDoctorGitVersion(t *testing.T) {
 
 func TestDoctorGitThatDoesNotRun(t *testing.T) {
 	t.Parallel()
-	report, err := Run(t.Context(), Checkout{
-		ProjectDir: func() (string, error) { return t.TempDir(), nil },
-		LoadConfig: func(string) error { return nil },
+	report, err := Checkout{
+		ProjectDir:   func() (string, error) { return t.TempDir(), nil },
+		LoadConfig:   loadDefault,
+		StoreOptions: noStore,
 		Git: func(context.Context, string, ...string) (string, error) {
 			return "", errors.New("executable file not found")
 		},
-	}.Specs())
+	}.Run(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]Status{
 		checkProjectDirectory: OK, checkProjectConfig: OK,
-		checkGitVersion: Failure, checkGitRepository: Skipped, checkGitIdentity: Skipped,
+		checkGitVersion: Failure, checkGitRepository: Skipped, checkGitIdentity: Skipped, checkBaseBranch: Skipped,
+		checkDatabasePath: OK, checkDatabaseSchema: Failure,
+		checkDatabaseProject: Skipped, checkDatabaseStoreID: Skipped,
 	}
 	got := map[string]Status{}
 	for _, c := range report.Checks {
@@ -148,14 +162,15 @@ func TestDoctorGitThatDoesNotRun(t *testing.T) {
 
 func TestDoctorConfigSkippedWithoutProject(t *testing.T) {
 	t.Parallel()
-	report, err := Run(t.Context(), Checkout{
+	report, err := Checkout{
 		ProjectDir: func() (string, error) { return "", store.ErrNotFound },
-		LoadConfig: func(string) error {
+		LoadConfig: func(dir string) (*config.Config, error) {
 			t.Error("the configuration was loaded without a project")
-			return nil
+			return loadDefault(dir)
 		},
-		Git: func(context.Context, string, ...string) (string, error) { return "git version 2.40.0", nil },
-	}.Specs())
+		StoreOptions: noStore,
+		Git:          func(context.Context, string, ...string) (string, error) { return "git version 2.40.0", nil },
+	}.Run(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

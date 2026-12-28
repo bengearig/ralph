@@ -9,6 +9,7 @@ import (
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
+	"github.com/bengearig/ralph/internal/storeopen"
 )
 
 const (
@@ -25,19 +26,31 @@ type Checkout struct {
 	// store.ErrNotFound means there is none.
 	ProjectDir func() (string, error)
 	// LoadConfig loads and validates the configuration of the project in dir.
-	LoadConfig func(dir string) error
-	Git        Git
+	LoadConfig func(dir string) (*config.Config, error)
+	// StoreOptions is how commands open the store of the project in dir.
+	StoreOptions func(dir string, cfg *config.Config) storeopen.Options
+	Git          Git
 }
 
-// Specs returns the checks of the checkout. They share what they find, so they
-// are good for one run.
-func (c Checkout) Specs() []Spec {
+// Run runs the checks of the checkout.
+func (c Checkout) Run(ctx context.Context) (Report, error) {
+	specs, closeStore := c.specs()
+	// Nothing was written, so a failed close loses nothing.
+	defer func() { _ = closeStore() }()
+	return Run(ctx, specs)
+}
+
+// specs returns the checks, which share what they find and so are good for one
+// run, and what releases the store they open.
+func (c Checkout) specs() ([]Spec, func() error) {
 	var (
 		dir     string
+		cfg     *config.Config
 		gitRuns bool
 		repo    git.Repo
 	)
-	return []Spec{
+	db := &database{}
+	specs := []Spec{
 		{ID: checkProjectDirectory, Run: func(context.Context) Finding {
 			found, err := c.ProjectDir()
 			switch {
@@ -50,9 +63,14 @@ func (c Checkout) Specs() []Spec {
 			return ok(dir)
 		}},
 		{ID: checkProjectConfig, Needs: []string{checkProjectDirectory}, Run: func(context.Context) Finding {
-			if err := c.LoadConfig(dir); err != nil {
+			loaded, err := c.LoadConfig(dir)
+			if err != nil {
 				return failure(err.Error(), fmt.Sprintf("edit the file, %s* variable or flag that sets what the message names",
 					config.EnvPrefix))
+			}
+			cfg = loaded
+			if cfg.Remote.URL == "" {
+				db.dir, db.cfg, db.opts = dir, cfg, c.StoreOptions(dir, cfg)
 			}
 			return ok("configuration loads")
 		}},
@@ -87,4 +105,25 @@ func (c Checkout) Specs() []Spec {
 			return ok("git has a committer identity")
 		}},
 	}
+	// local is a check that only a checkout with a database of its own has.
+	local := func(id string, run func(context.Context) Finding, needs ...string) Spec {
+		return Spec{ID: id, Needs: append([]string{checkProjectConfig}, needs...), Run: func(ctx context.Context) Finding {
+			if cfg.Remote.URL != "" {
+				return skipped("remote.url is set: the server holds the plan")
+			}
+			return run(ctx)
+		}}
+	}
+	return append(specs,
+		local(checkDatabasePath, db.path),
+		local(checkDatabaseSchema, db.schema),
+		local(checkDatabaseProject, db.project),
+		local(checkDatabaseStoreID, db.storeID),
+		local(checkBaseBranch, func(ctx context.Context) Finding {
+			if !db.projectUsable {
+				return needs(checkDatabaseProject)
+			}
+			return baseBranch(ctx, repo, cfg.Git, db.baseBranch)
+		}, checkGitRepository),
+	), db.close
 }
