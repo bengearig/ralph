@@ -51,15 +51,15 @@ func (b *builder) initCommand() *cobra.Command {
 		Short: "Set up " + names.Binary + " in a directory",
 		Long: "Creates " + names.ProjectDir + "/ with a commented config.yaml and the database, ignores the\n" +
 			"database, loop transcripts and loop lock in .gitignore, and wires the configured agent harness into\n" +
-			"the project (--no-harness skips that). Safe to rerun; existing config.yaml and integration files are\n" +
-			"left alone unless --force is given. Paths in init.ignore are never touched. With --dry-run nothing\n" +
-			"is written and the table says what would happen. A database on a network or virtual file system is\n" +
-			"refused unless storage.allow_unsafe_path is true.\n\n" +
+			"the project (--no-harness skips that). Safe to rerun; an existing config.yaml is never overwritten,\n" +
+			"and customized integration files are left alone unless --force is given. Paths in init.ignore are\n" +
+			"never touched. With --dry-run nothing is written and the table says what would happen. A database\n" +
+			"on a network or virtual file system is refused unless storage.allow_unsafe_path is true.\n\n" +
 			"With storage.driver postgres there is no database file: storage.postgres.project names the\n" +
 			"checkout's project, which is created in the database when it is missing. The database must have\n" +
 			"been prepared with " + names.Binary + " db migrate.\n\n" +
 			"In a connected clone (remote.url is set, see " + names.Binary + " connect) no database is made or opened, the\n" +
-			"files of this clone are ignored in .gitignore instead, and --force keeps config.yaml.",
+			"files of this clone are ignored in .gitignore instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := cmd.Flags().GetString("project-dir")
@@ -87,7 +87,7 @@ func (b *builder) initCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "show what would change without writing anything")
-	cmd.Flags().BoolVar(&opts.force, "force", false, "overwrite an existing config.yaml and customized integration files")
+	cmd.Flags().BoolVar(&opts.force, "force", false, "replace customized integration files; config.yaml is kept")
 	cmd.Flags().BoolVar(&opts.noHarness, "no-harness", false, "skip wiring the agent harness into the project")
 	cmd.Flags().StringVar(&opts.ralphCommand, "ralph-command", names.Binary,
 		"command the harness runs to start the MCP server; use an absolute path if it is not on PATH")
@@ -129,35 +129,32 @@ func runInit(ctx context.Context, rt Runtime, cmd *cobra.Command, dir string, o 
 
 	cfgPath := config.ProjectPath(dir)
 	cfgRow := initRow{Path: relPath(dir, cfgPath)}
-	// The config file is read for init.ignore only after it exists, so an
-	// ignore list in an existing file protects the file itself.
-	existing, err := loadConfig(rt, dir, cmd.Flags())
-	if err != nil {
-		return nil, err
-	}
-	ignored := func(path string) bool {
-		return slices.Contains(existing.Config.Init.Ignore, filepath.ToSlash(path))
-	}
-	switch {
-	case ignored(cfgRow.Path):
-		cfgRow.Action, cfgRow.Note = label(actionUnchanged), ignoredNote
-	case force && connected(existing.Config):
-		cfgRow.Action, cfgRow.Note = label(actionUnchanged), "kept: it holds the connection to the server"
-	default:
-		if action, err = initConfigFile(cfgPath, force, dryRun); err != nil {
-			return nil, err
-		}
-		cfgRow.Action = label(action)
-	}
-	rows = append(rows, cfgRow)
-
+	// Loaded before the file is created: the template sets nothing.
 	loaded, err := loadConfig(rt, dir, cmd.Flags())
 	if err != nil {
 		return nil, err
 	}
-	ignored = func(path string) bool {
+	ignored := func(path string) bool {
 		return slices.Contains(loaded.Config.Init.Ignore, filepath.ToSlash(path))
 	}
+	if ignored(cfgRow.Path) {
+		cfgRow.Action, cfgRow.Note = label(actionUnchanged), ignoredNote
+	} else {
+		action, edited, err := initConfigFile(cfgPath, dryRun)
+		if err != nil {
+			return nil, err
+		}
+		cfgRow.Action = label(action)
+		switch {
+		case !force || !edited:
+		case connected(loaded.Config):
+			cfgRow.Note = "kept: it holds the connection to the server"
+		default:
+			cfgRow.Note = "kept: --force replaces only integration files"
+		}
+	}
+	rows = append(rows, cfgRow)
+
 	// A connected clone has no database.
 	if !connected(loaded.Config) {
 		storeOpts := rt.openOptions(dir, loaded.Config)
@@ -243,28 +240,26 @@ func initDir(path string, dryRun bool) (string, error) {
 	return actionCreated, nil
 }
 
-func initConfigFile(path string, force, dryRun bool) (string, error) {
+// initConfigFile creates a missing config file from the template and never
+// rewrites one. edited reports an existing file that differs from the template.
+func initConfigFile(path string, dryRun bool) (action string, edited bool, err error) {
 	want := config.Template()
 	have, err := os.ReadFile(path)
-	action := actionCreated
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return "", err
-	case !force || bytes.Equal(have, want):
-		return actionUnchanged, nil
-	default:
-		action = actionUpdated
+	case err == nil:
+		return actionUnchanged, !bytes.Equal(have, want), nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", false, err
 	}
 	if !dryRun {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
+			return "", false, err
 		}
 		if err := os.WriteFile(path, want, 0o644); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
-	return action, nil
+	return actionCreated, false, nil
 }
 
 // initDatabase opens the store, unless dryRun, and gives it its project. The

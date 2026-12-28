@@ -194,7 +194,7 @@ func TestConnectedCloneOpensNoDatabase(t *testing.T) {
 	e.ok("status")
 	e.ok("task", "quick", "One")
 	wantOutput(t, e.ok("init"), ".gitignore", "unchanged")
-	wantOutput(t, e.ok("init", "--force"), "kept")
+	wantOutput(t, e.ok("init", "--force"), "kept: it holds the connection to the server")
 	if after := e.files(); !maps.Equal(before, after) {
 		t.Errorf("the files changed:\nbefore %v\nafter  %v", before, after)
 	}

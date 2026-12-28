@@ -38,7 +38,7 @@ Commit these files, apart from the database, so that every clone of the reposito
 |---|---|
 | `--no-harness` | Set up `.ralph` only, and write nothing for Claude Code. |
 | `--ralph-command <command>` | What Claude Code runs to start the MCP server. Give an absolute path when `ralph` is not on its `PATH`. An entry that is already there is kept, so remove it first. |
-| `--force` | Replace files you changed. This includes `.ralph/config.yaml`, which goes back to the commented template. |
+| `--force` | Replace integration files you changed. An existing `.ralph/config.yaml` is kept; to reset it, delete it and run `ralph init`. |
 
 ## Approve the MCP server
 
@@ -106,8 +106,8 @@ is.
 - To take ralph's version of one command file, delete it and run `ralph init`.
 - To keep your own, list its path in [`init.ignore`](../configuration/receive-import-and-init.md#init). ralph then never
   touches it and stops reporting it.
-- `ralph init --force`, which the message suggests, replaces every customized file and resets `.ralph/config.yaml`.
-  Copy your settings first, or list that file in `init.ignore`.
+- `ralph init --force`, which the message suggests, replaces every customized file that `init.ignore` does not list.
+  Your changes to those files are lost, so copy any you want first. It keeps your `.ralph/config.yaml`.
 
 `init.ignore` also protects `CLAUDE.md`, `.mcp.json` and `.claude/settings.json`:
 
