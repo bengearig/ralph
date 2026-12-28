@@ -1,6 +1,6 @@
 ---
 title: Hosted server
-order: 4
+order: 5
 ---
 
 # Hosted server
@@ -126,6 +126,19 @@ ralph server project create Recipes --slug recipes --config "$SERVER_CONFIG"
 The slug names the project in API paths and cannot be changed. Without `--slug` it is derived from the name. A new
 project is empty, and nobody has access to it yet. An administrator can also create one with `POST /v1/projects`, and
 manage its repository records under `/v1/projects/{slug}/repositories`.
+
+## Check the setup
+
+With the database, a key and a project in place, check what `ralph serve` will use. Run this where `serve` runs, with
+the same settings and environment:
+
+```sh
+ralph server doctor --config "$SERVER_CONFIG"
+```
+
+It changes nothing. Search by meaning uses Ollama unless you [say otherwise](#processing-and-reindexing), so it reports
+a failure if Ollama does not answer or lacks the model. Run it again after you change the settings or the environment;
+[check a setup with doctor](doctor.md) explains the report.
 
 ## Principals, keys and access
 
@@ -343,6 +356,8 @@ api "$API/v1/projects/recipes/webhook-deliveries"
 ```
 
 The test reports a failure in its `ok` and `error` fields. A failed delivery is retried by itself.
+`ralph server doctor`, run with the server's environment, warns about a webhook whose secret variable is unset and about
+failed deliveries.
 
 ## Processing and reindexing
 

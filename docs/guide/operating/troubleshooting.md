@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-order: 3
+order: 4
 ---
 
 # Troubleshooting
@@ -10,6 +10,24 @@ Setup problems and error messages, each with its cause and fix. ralph prints an 
 paths, names and numbers. For a run that stopped partway, see [recover when stuck](../journeys/recover-when-stuck.md).
 
 In Claude Code, you can paste a message to the agent and ask what it means.
+
+## Start with doctor
+
+In the project, run:
+
+```sh
+ralph doctor
+```
+
+On a [hosted server](hosted-server.md)'s machine, run `ralph server doctor` with the settings `ralph serve` has:
+
+```sh
+ralph server doctor --config "$SERVER_CONFIG"
+```
+
+Each problem it finds comes with a fix, and neither command changes anything.
+[Check a setup with doctor](doctor.md) explains the report. If it finds nothing, or you need the cause of a message,
+look below.
 
 ## Setting up
 

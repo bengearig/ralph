@@ -66,6 +66,15 @@ git commit -m "Set up ralph"
 
 `git status` now reports a clean working tree.
 
+Check the setup:
+
+```sh
+ralph doctor
+```
+
+It lists what it checked, and here ends with `0 failure(s), 0 warning(s)`. If it does not, do what the `fix:` lines
+say; [check a setup with doctor](operating/doctor.md) explains the report.
+
 ## Open Claude Code
 
 In the project directory, run:

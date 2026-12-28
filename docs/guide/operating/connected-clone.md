@@ -1,6 +1,6 @@
 ---
 title: Connect a clone to a hosted server
-order: 5
+order: 6
 ---
 
 # Connect a clone to a hosted server
@@ -61,6 +61,9 @@ git push
 Then start `claude` from a shell that has the key variable,
 [approve the MCP server](../integrations/claude-code.md#approve-the-mcp-server) and ask `/ralph:status`. The same
 slash commands and tools as in a local project now work on the server's plan.
+
+To check the connection and what the loop needs, run [`ralph doctor`](doctor.md#in-a-connected-clone) from the same
+shell.
 
 `ralph connect` refuses to change a `remote.*` setting that `config.yaml` already holds; `--force` replaces it.
 

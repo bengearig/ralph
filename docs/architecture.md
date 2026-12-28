@@ -295,6 +295,19 @@ The [configuration guide](guide/configuration/project-and-storage.md#storage) li
 [configuration](diagrams/configuration.md), [search and indexing](diagrams/search-indexing.md) and
 [data model](diagrams/data-model.md) diagrams.
 
+## Doctor
+
+`ralph doctor` checks a checkout, local or connected, and `ralph server doctor` what `ralph serve` would use.
+`internal/doctor` holds the report and the checks of both, runs them in order and skips those whose prerequisite did not
+pass. `internal/cli` gives it the configuration and environment and renders the report. A problem is a finding in the
+report, never an error: a failure makes the command exit `3`, and a warning does not. The
+[guide to doctor](guide/operating/doctor.md) covers using them.
+
+A check only reads, and a new one has to keep to that. So doctor does not open a project or a server's database as other
+commands do, which creates, migrates, records and processes. It opens SQLite with `sqlite.OpenReadOnly`, which never
+migrates, and uses a store only when its schema matches the build. It only dry-runs the Postgres upgrade, does not fetch
+from git, sends a hosted server only `GET` requests and is exempt from the integration freshness check.
+
 ## Deployment profiles
 
 ```mermaid
