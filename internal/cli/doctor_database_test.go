@@ -149,6 +149,18 @@ func TestDoctorSQLiteDatabase(t *testing.T) {
 		"no store identifier": {
 			want: map[string]expected{"database.store-id": want(doctorOK, "no identifier yet")},
 		},
+		"empty record and no store identifier": {
+			setup: func(t *testing.T, e *planEnv, _ string) { writeFile(t, e.recordPath(), " \n") },
+			want:  map[string]expected{"database.store-id": want(doctorOK, "no identifier yet")},
+		},
+		"unreadable record and no store identifier": {
+			setup: func(t *testing.T, e *planEnv, _ string) {
+				if err := os.Mkdir(e.recordPath(), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: map[string]expected{"database.store-id": want(doctorOK, "no identifier yet")},
+		},
 		"no record of the store": {
 			setup: func(t *testing.T, e *planEnv, _ string) {
 				e.mustRun("status")
@@ -258,6 +270,17 @@ func TestDoctorSQLiteDatabase(t *testing.T) {
 			doctorExpect(e, c.want)
 		})
 	}
+}
+
+func TestDoctorStoreRecordWithoutIdentifier(t *testing.T) {
+	t.Parallel()
+	e, db := doctorProject(t)
+	writeFile(t, e.recordPath(), "zzz\n")
+	message := "this checkout last used store zzz, recorded in " + e.recordPath() + ", but " + db + " has no identifier"
+	fix := "if the change is intended, delete " + e.recordPath() +
+		"; otherwise point the storage settings back at store zzz"
+	// doctorExpect holds the record and the database to being unchanged.
+	doctorExpect(e, map[string]expected{"database.store-id": want(doctorFailure, message, fix)})
 }
 
 func TestDoctorBaseBranch(t *testing.T) {

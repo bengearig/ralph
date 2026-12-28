@@ -218,23 +218,40 @@ func (d *database) storeID(ctx context.Context) Finding {
 	}
 	ctx, cancel := context.WithTimeout(ctx, networkTimeout)
 	defer cancel()
+	stateDir := filepath.Join(d.dir, names.ProjectDir)
+	record := storecheck.Path(stateDir)
 	id, err := store.StoreID(ctx, d.st)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return ok("the database has no identifier yet")
+		last := recordedStore(record)
+		if last == "" {
+			return ok("the database has no identifier yet")
+		}
+		// A command would generate an identifier, which Verify then refuses.
+		return failure(fmt.Sprintf("this checkout last used store %s, recorded in %s, but %s has no identifier",
+			last, record, storeopen.Location(d.opts)), storeChangedFix(record, last))
 	case err != nil:
 		return failure(err.Error(), "resolve the problem the message names")
 	}
-	stateDir := filepath.Join(d.dir, names.ProjectDir)
-	record := storecheck.Path(stateDir)
-	data, err := os.ReadFile(record)
-	last := strings.TrimSpace(string(data))
-	if err != nil || last == "" {
+	last := recordedStore(record)
+	if last == "" {
 		return ok("this checkout has no record of a store yet")
 	}
 	if last != strings.TrimSpace(id) {
-		return failure(storecheck.Changed(stateDir, last, storeopen.Location(d.opts), id).Error(),
-			fmt.Sprintf("if the change is intended, delete %s; otherwise point the storage settings back at store %s", record, last))
+		return failure(storecheck.Changed(stateDir, last, storeopen.Location(d.opts), id).Error(), storeChangedFix(record, last))
 	}
 	return ok(fmt.Sprintf("store %s is the one this checkout last used", last))
+}
+
+// recordedStore is empty for a record that Verify would write.
+func recordedStore(record string) string {
+	data, err := os.ReadFile(record)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func storeChangedFix(record, last string) string {
+	return fmt.Sprintf("if the change is intended, delete %s; otherwise point the storage settings back at store %s", record, last)
 }
