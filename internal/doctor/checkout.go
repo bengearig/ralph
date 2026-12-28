@@ -30,6 +30,8 @@ type Checkout struct {
 	// StoreOptions is how commands open the store of the project in dir.
 	StoreOptions func(dir string, cfg *config.Config) storeopen.Options
 	Git          Git
+	// LookupEnv reads the environment of the command being run.
+	LookupEnv func(string) (string, bool)
 }
 
 // Run runs the checks of the checkout.
@@ -50,6 +52,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 		repo    git.Repo
 	)
 	db := &database{}
+	ready := &readiness{lookupEnv: c.LookupEnv}
 	specs := []Spec{
 		{ID: checkProjectDirectory, Run: func(context.Context) Finding {
 			found, err := c.ProjectDir()
@@ -69,6 +72,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 					config.EnvPrefix))
 			}
 			cfg = loaded
+			ready.dir, ready.cfg = dir, cfg
 			if cfg.Remote.URL == "" {
 				db.dir, db.cfg, db.opts = dir, cfg, c.StoreOptions(dir, cfg)
 			}
@@ -114,6 +118,9 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			return run(ctx)
 		}}
 	}
+	loop := func(id string, run func(context.Context) Finding) Spec {
+		return Spec{ID: id, Needs: []string{checkProjectConfig}, Run: run}
+	}
 	return append(specs,
 		local(checkDatabasePath, db.path),
 		local(checkDatabaseSchema, db.schema),
@@ -125,5 +132,9 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			}
 			return baseBranch(ctx, repo, cfg.Git, db.baseBranch)
 		}, checkGitRepository),
+		loop(checkLoopHarness, ready.harness),
+		loop(checkLoopIntegration, ready.integrationFiles),
+		loop(checkLoopMCP, ready.mcp),
+		loop(checkLoopGitignore, ready.gitignore),
 	), db.close
 }

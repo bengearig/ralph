@@ -21,7 +21,8 @@ import (
 )
 
 var doctorChecks = []string{"project.directory", "project.config", "git.version", "git.repository", "git.identity",
-	"git.base-branch", "database.path", "database.schema", "database.project", "database.store-id"}
+	"git.base-branch", "database.path", "database.schema", "database.project", "database.store-id",
+	"loop.harness", "loop.integration", "loop.mcp", "loop.gitignore"}
 
 // doctorEnv is a runtime whose git sees no configuration but the repository's.
 func doctorEnv(t *testing.T) *planEnv {
@@ -32,12 +33,31 @@ func doctorEnv(t *testing.T) *planEnv {
 	rt, out, errOut := testRuntime(t)
 	home := t.TempDir()
 	rt.ConfigDir = func() (string, error) { return home, nil }
-	rt.Environ = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+	rt.Environ = doctorEnviron(t, home)
+	return &planEnv{t: t, rt: rt, out: out, errOut: errOut}
+}
+
+// doctorEnviron has, ahead of the rest of PATH, the programs the loop runs.
+func doctorEnviron(t *testing.T, home string) []string {
+	t.Helper()
+	bin := t.TempDir()
+	for _, name := range []string{"claude", names.Binary} {
+		writeProgram(t, filepath.Join(bin, name))
+	}
+	environ := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "RALPH_") || strings.HasPrefix(kv, "EMAIL=")
 	})
-	rt.Environ = append(rt.Environ, "HOME="+home, "XDG_CONFIG_HOME="+home,
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
-	return &planEnv{t: t, rt: rt, out: out, errOut: errOut}
+	return append(environ, "HOME="+home, "XDG_CONFIG_HOME="+home,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func writeProgram(t *testing.T, path string) {
+	t.Helper()
+	writeFile(t, path, "#!/bin/sh\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // initRepo makes dir a repository whose base branch the loop accepts.
@@ -174,23 +194,23 @@ func TestDoctorFailures(t *testing.T) {
 	}{
 		"no project directory": {
 			setup: func(t *testing.T, e *planEnv) { initRepo(t, e.rt.WorkDir) },
-			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "no " + names.ProjectDir + " directory found",
 		},
 		"project-dir that does not exist": {
 			setup: healthy,
 			args:  []string{"--project-dir", "absent"},
-			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "absent",
 		},
 		"unknown setting": {
 			setup: configured("nope: 1\n"),
-			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  `unknown setting "nope"`,
 		},
 		"invalid values": {
 			setup: configured("log:\n  level: loud\n  format: xml\n"),
-			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "log.format",
 		},
 		"invalid variable": {
@@ -198,18 +218,18 @@ func TestDoctorFailures(t *testing.T) {
 				healthy(t, e)
 				e.rt.Environ = append(e.rt.Environ, "RALPH_LOG__LEVEL=loud")
 			},
-			want: []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
+			want: []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says: "log.level",
 		},
 		"missing extra file": {
 			setup: healthy,
 			args:  []string{"--config", "absent.yaml"},
-			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "absent.yaml",
 		},
 		"outside git": {
 			setup: func(t *testing.T, e *planEnv) { initProject(t, e.rt) },
-			want:  []doctor.Status{ok, ok, ok, failure, skip, skip, ok, ok, ok, ok},
+			want:  []doctor.Status{ok, ok, ok, failure, skip, skip, ok, ok, ok, ok, ok, ok, ok, ok},
 			says:  "is not in a git work tree",
 		},
 		"no git identity": {
@@ -219,7 +239,7 @@ func TestDoctorFailures(t *testing.T) {
 				publishMain(t, e.rt.WorkDir)
 				initProject(t, e.rt)
 			},
-			want: []doctor.Status{ok, ok, ok, ok, failure, ok, ok, ok, ok, ok},
+			want: []doctor.Status{ok, ok, ok, ok, failure, ok, ok, ok, ok, ok, ok, ok, ok, ok},
 			says: "git cannot tell who commits",
 		},
 	} {
@@ -285,6 +305,7 @@ func snapshot(t *testing.T, dirs ...string) map[string]string {
 func TestDoctorChangesNothing(t *testing.T) {
 	t.Parallel()
 	rt, out, errOut, _ := staleProject(t, "auto")
+	rt.Environ = doctorEnviron(t, t.TempDir())
 	initRepo(t, rt.WorkDir)
 	configDir := t.TempDir()
 	rt.ConfigDir = func() (string, error) { return configDir, nil }

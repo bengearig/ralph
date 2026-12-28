@@ -25,7 +25,11 @@ tree, that it knows who commits and that the base branch is ready for the loop,
 judged by what was last fetched. It checks the database: that it is usable, its
 schema matches this build, it holds this checkout's project and it is the one
 the checkout last used. With remote.url set, the server holds the plan, and the
-database and base branch checks are skipped.
+database and base branch checks are skipped. It checks that the loop can run:
+that the harness binary and the command of the MCP server in .mcp.json are
+found, that the integration files are current and that .gitignore has ralph's
+lines. Files listed in init.ignore are not reported as stale, customized or
+lacking lines.
 
 Every check is listed with its status (ok, warning, failure or skipped), and
 each problem with how to fix it. A check whose prerequisite failed is skipped.
@@ -61,6 +65,7 @@ func (b *builder) runDoctor(cmd *cobra.Command, _ []string) error {
 		},
 		StoreOptions: b.rt.openOptions,
 		Git:          doctor.ExecGit(b.rt.Environ),
+		LookupEnv:    func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) },
 	}
 	report, err := checkout.Run(cmd.Context())
 	if err != nil {

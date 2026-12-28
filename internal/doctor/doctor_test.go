@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bengearig/ralph/internal/config"
+	_ "github.com/bengearig/ralph/internal/harness/claudecode" // registers the claude_code harness
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/storeopen"
 )
@@ -17,8 +18,14 @@ func found(f Finding) func(context.Context) Finding {
 }
 
 func loadDefault(string) (*config.Config, error) {
-	return &config.Config{Storage: config.StorageConfig{Driver: config.StorageDriverSQLite}}, nil
+	loaded, err := config.Load(config.Sources{})
+	if err != nil {
+		return nil, err
+	}
+	return loaded.Config, nil
 }
+
+func noEnv(string) (string, bool) { return "", false }
 
 // noStore names a directory without a database.
 func noStore(dir string, cfg *config.Config) storeopen.Options {
@@ -138,6 +145,7 @@ func TestDoctorGitThatDoesNotRun(t *testing.T) {
 		ProjectDir:   func() (string, error) { return t.TempDir(), nil },
 		LoadConfig:   loadDefault,
 		StoreOptions: noStore,
+		LookupEnv:    noEnv,
 		Git: func(context.Context, string, ...string) (string, error) {
 			return "", errors.New("executable file not found")
 		},
@@ -150,6 +158,7 @@ func TestDoctorGitThatDoesNotRun(t *testing.T) {
 		checkGitVersion: Failure, checkGitRepository: Skipped, checkGitIdentity: Skipped, checkBaseBranch: Skipped,
 		checkDatabasePath: OK, checkDatabaseSchema: Failure,
 		checkDatabaseProject: Skipped, checkDatabaseStoreID: Skipped,
+		checkLoopHarness: Failure, checkLoopIntegration: Warning, checkLoopMCP: Skipped, checkLoopGitignore: Warning,
 	}
 	got := map[string]Status{}
 	for _, c := range report.Checks {
@@ -169,6 +178,7 @@ func TestDoctorConfigSkippedWithoutProject(t *testing.T) {
 			return loadDefault(dir)
 		},
 		StoreOptions: noStore,
+		LookupEnv:    noEnv,
 		Git:          func(context.Context, string, ...string) (string, error) { return "git version 2.40.0", nil },
 	}.Run(t.Context())
 	if err != nil {
@@ -176,5 +186,29 @@ func TestDoctorConfigSkippedWithoutProject(t *testing.T) {
 	}
 	if report.Failures != 1 {
 		t.Errorf("report = %+v, want only the project directory to fail", report)
+	}
+}
+
+func TestDoctorUnknownHarness(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*config.Config){
+		"default": func(c *config.Config) { c.Harness.Default = "nope" },
+		"loop step with a model": func(c *config.Config) {
+			c.Steps.Loop = config.StepConfig{Harness: "nope", Model: "any"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := loadDefault("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			set(cfg)
+			got := (&readiness{cfg: cfg, dir: t.TempDir(), lookupEnv: noEnv}).harness(t.Context())
+			if got.Status != Failure || !strings.Contains(got.Message, `unknown harness "nope"`) ||
+				!strings.Contains(got.Fix, config.HarnessClaudeCode) {
+				t.Errorf("harness = %+v", got)
+			}
+		})
 	}
 }
