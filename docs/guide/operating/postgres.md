@@ -1,6 +1,6 @@
 ---
 title: Postgres
-order: 6
+order: 7
 ---
 
 # Postgres

@@ -87,7 +87,7 @@ func newBuilder(rt Runtime) *builder {
 	f.Bool("json", false, "write results as JSON")
 
 	root.AddCommand(
-		a.versionCommand(), a.configCommand(), a.initCommand(), a.connectCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
+		a.versionCommand(), a.configCommand(), a.doctorCommand(), a.initCommand(), a.connectCommand(), a.initiativeCommand(), a.receiveCommand(), a.milestoneCommand(),
 		a.taskCommand(), a.noteCommand(), a.docCommand(), a.statusCommand(), a.mcpCommand(), a.projectCommand(), a.webhookCommand(), a.searchCommand(), a.indexCommand(), a.processCommand(), a.migrateCommand(), a.planCommand(), a.importCommand(), a.loopCommand(), a.prCommand(), a.syncCommand(), a.cardsCommand(), a.updateCommand(), a.sourceCommand(), a.serveCommand(), a.serverCommand(), a.remoteCommand(), a.dbCommand(),
 	)
 	a.root = root

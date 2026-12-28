@@ -51,6 +51,23 @@ func EnsureImplicitProject(ctx context.Context, st Store, name string) (Implicit
 	return out, nil
 }
 
+// FindImplicitProject is EnsureImplicitProject without creating: found is false
+// when the database holds no project.
+func FindImplicitProject(ctx context.Context, st Store) (out ImplicitProject, found bool, err error) {
+	projects, err := st.ListProjects(ctx)
+	if err != nil {
+		return ImplicitProject{}, false, fmt.Errorf("list projects: %w", err)
+	}
+	switch len(projects) {
+	case 0:
+		return ImplicitProject{}, false, nil
+	case 1:
+		out, err = existingImplicitProject(ctx, st, projects[0])
+		return out, err == nil, err
+	}
+	return ImplicitProject{}, false, severalProjectsError(len(projects))
+}
+
 // ProjectBySlug returns the project with the slug and its primary repository,
 // or an error wrapping ErrNotFound when either is missing. It creates nothing.
 func ProjectBySlug(ctx context.Context, st Store, slug string) (ImplicitProject, error) {

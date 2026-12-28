@@ -1,6 +1,6 @@
 ---
 title: ralph server
-order: 23
+order: 24
 ---
 
 <!-- Generated from the command tree; do not edit. Rewrite with: go test ./internal/cli -run Reference -update -->
@@ -16,16 +16,18 @@ ralph server [flags]
 ```
 
 Administers the principals, API keys, grants, projects and search index in the
-database that "ralph serve" serves, by opening it directly. It works while the
-server is running, and a change applies to the next request.
+database that "ralph serve" serves, by opening it directly, and checks what serve
+would use. It works while the server is running, and a change applies to the
+next request.
 
 The database is chosen as "ralph serve" chooses it, by storage.driver and the
 settings that go with it, in the user config file, a --config file or the
 environment. No project config file is read, and --project-dir has no effect.
 With sqlite, the default, it is the file at storage.path, which has no default
-and is created or migrated as needed. With postgres the connection URL is read
-from the environment variable that storage.postgres.url_env names, and the
-database must already have been migrated with "ralph db migrate".
+and is created or migrated as needed by every command but doctor, which changes
+nothing. With postgres the connection URL is read from the environment variable
+that storage.postgres.url_env names, and the database must already have been
+migrated with "ralph db migrate".
 
 Anyone who can open the database can use these commands. They are not held to
 the API's rule that a usable administrator key must remain, so they are how to
@@ -40,6 +42,7 @@ RALPH_STORAGE__PATH=/var/lib/ralph/server.db ralph server project list
 
 Subcommands:
 
+- [ralph server doctor](#ralph-server-doctor): Check what serve would use and say how to fix what is wrong
 - [ralph server grant](#ralph-server-grant): Manage who may read or write each project
 - [ralph server grant list](#ralph-server-grant-list): List the grants
 - [ralph server grant remove](#ralph-server-grant-remove): Take away a principal's access to a project
@@ -61,6 +64,49 @@ Subcommands:
 - [ralph server project list](#ralph-server-project-list): List the projects
 - [ralph server project unarchive](#ralph-server-project-unarchive): Make an archived project writable again
 - [ralph server reindex](#ralph-server-reindex): Rebuild the search index and queue its text for embedding
+
+## ralph server doctor
+
+Check what serve would use and say how to fix what is wrong
+
+```text
+ralph server doctor [flags]
+```
+
+Checks what "ralph serve" would use, with the settings it would load: the user
+config file, --config, RALPH\_\* variables and flags. Run it where serve runs, with
+serve's environment and working directory. It needs no project directory and
+does not contact a running server.
+
+It checks that the configuration loads; that the database can be used and its
+schema matches this build; that it holds a project and an API key that is neither
+revoked nor expired; and whether server.listen needs serve's
+--allow-non-loopback. It checks the configured services: that the environment
+variables named for the issue tracker, the task manager and the webhook secrets
+of every project are set, without showing their values, that Ollama answers and
+has the embedding model, and that Vertex AI credentials give a token, without
+embedding anything. For every project that is not archived it checks what is
+queued: that no delivery or index item has failed and, with server.processor
+false, that no event waits to be dispatched.
+
+Every check is listed with its status (ok, warning, failure or skipped), and
+each problem with how to fix it. A check of one project names it. A check whose
+prerequisite failed is skipped. It changes nothing: it neither creates nor
+migrates the database.
+
+Exit status:
+
+```text
+0  no check failed; warnings alone do not fail
+1  the checks could not be run or the report could not be written
+3  a check failed
+```
+
+Examples:
+
+```sh
+ralph server doctor --config /etc/ralph/server.yaml
+```
 
 ## ralph server grant
 

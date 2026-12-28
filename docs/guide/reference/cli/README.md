@@ -16,6 +16,7 @@ Every `ralph` command, with its usage and flags. Each command also prints this w
 - [ralph connect](connect.md): Connect this clone to a project on a hosted ralph
 - [ralph db](db.md): Administer a Postgres database
 - [ralph doc](doc.md): Manage documents
+- [ralph doctor](doctor.md): Check this checkout and say how to fix what is wrong
 - [ralph import](import.md): Queue files and directories for import as documents
 - [ralph index](index.md): Embed every chunk that is not embedded yet
 - [ralph init](init.md): Set up ralph in a directory

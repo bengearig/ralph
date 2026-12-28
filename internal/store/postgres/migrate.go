@@ -31,6 +31,22 @@ const (
 
 const migrateCommand = names.Binary + " db migrate"
 
+// The errors of a schema that this build does not use.
+var (
+	ErrSchemaBehind = errors.New("the database schema is behind this build")
+	ErrSchemaNewer  = errors.New("the database schema is newer than this build")
+)
+
+// schemaError reads as its message and matches the sentinel of its kind.
+type schemaError struct {
+	message string
+	kind    error
+}
+
+func (e *schemaError) Error() string { return e.message }
+
+func (e *schemaError) Unwrap() error { return e.kind }
+
 var errVectorMissing = errors.New("the vector extension is not installed; ask the database administrator to run CREATE EXTENSION vector in this database")
 
 // Migrate applies the pending migrations, creating the schema and the vector
@@ -214,7 +230,8 @@ func (s *Store) checkSchema(ctx context.Context, migrations fs.FS) error {
 	case have > len(ms):
 		return newerSchemaError(have, len(ms))
 	case have < len(ms):
-		return fmt.Errorf("database schema version %d is behind this build (%d); run '%s'", have, len(ms), migrateCommand)
+		return &schemaError{kind: ErrSchemaBehind,
+			message: fmt.Sprintf("database schema version %d is behind this build (%d); run '%s'", have, len(ms), migrateCommand)}
 	case installed == "":
 		// Migrating would not restore it: its migration is already recorded.
 		return errVectorMissing
@@ -223,7 +240,8 @@ func (s *Store) checkSchema(ctx context.Context, migrations fs.FS) error {
 }
 
 func newerSchemaError(have, known int) error {
-	return fmt.Errorf("database schema version %d is newer than this build supports (%d); upgrade %s", have, known, names.Binary)
+	return &schemaError{kind: ErrSchemaNewer,
+		message: fmt.Sprintf("database schema version %d is newer than this build supports (%d); upgrade %s", have, known, names.Binary)}
 }
 
 func (s *Store) checkServer(ctx context.Context) error {

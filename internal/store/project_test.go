@@ -243,3 +243,30 @@ func TestEnsureProjectAddsTheMissingRepository(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestDoctorFindImplicitProject(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st := newProjectStore(t)
+
+	if _, found, err := store.FindImplicitProject(ctx, st); found || err != nil {
+		t.Fatalf("empty database: found %v, err %v", found, err)
+	}
+	if projects, err := st.ListProjects(ctx); err != nil || len(projects) != 0 {
+		t.Fatalf("projects = %v, %v; want none created", projects, err)
+	}
+	created, err := store.EnsureImplicitProject(ctx, st, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.FindImplicitProject(ctx, st)
+	if err != nil || !found || got.Project.ID != created.Project.ID || got.Repository.ID != created.Repository.ID {
+		t.Fatalf("one project = %+v, %v, %v, want %+v", got, found, err, created)
+	}
+	if err := st.CreateProject(ctx, &domain.Project{Slug: "other", Name: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.FindImplicitProject(ctx, st); found || !errors.Is(err, store.ErrConflict) {
+		t.Errorf("several projects: found %v, err %v, want ErrConflict", found, err)
+	}
+}

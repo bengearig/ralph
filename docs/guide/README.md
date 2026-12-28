@@ -64,4 +64,5 @@ For whoever installs, configures and looks after ralph.
 4. [Look after your data](journeys/look-after-your-data.md)
 5. [Run unattended](journeys/run-unattended.md)
 6. [Events and processing](systems/events-and-processing.md)
-7. [Updating](operating/updating.md) and [troubleshooting](operating/troubleshooting.md)
+7. [Updating](operating/updating.md), [checking a setup](operating/doctor.md) and
+   [troubleshooting](operating/troubleshooting.md)
