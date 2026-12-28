@@ -159,6 +159,33 @@ func (o *outbox) load() ([]unreported, error) {
 	return file.Entries, nil
 }
 
+// UnreportedResult is a task's result that the server may not have.
+type UnreportedResult struct {
+	Task, Milestone string
+	OneOff          bool
+	// Elsewhere marks a result for a server or project the clone is not
+	// connected to, which a run refuses to report.
+	Elsewhere bool
+}
+
+// Unreported reads the results a connected clone has still to report, changing
+// nothing. A local project has none.
+func Unreported(cfg *config.Config, projectDir string) ([]UnreportedResult, error) {
+	box := newOutbox(cfg, projectDir)
+	entries, err := box.load()
+	if err != nil {
+		return nil, err
+	}
+	var results []UnreportedResult
+	for _, u := range entries {
+		results = append(results, UnreportedResult{
+			Task: u.Task, Milestone: u.Milestone, OneOff: u.OneOff,
+			Elsewhere: u.URL != box.url || u.Project != box.project,
+		})
+	}
+	return results, nil
+}
+
 // save replaces the entry of u's task, removing it when nothing remains.
 func (o *outbox) save(u *unreported) error {
 	if o == nil {

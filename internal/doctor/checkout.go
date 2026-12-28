@@ -11,6 +11,7 @@ import (
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/storeopen"
+	"github.com/bengearig/ralph/internal/version"
 )
 
 const (
@@ -33,6 +34,12 @@ type Checkout struct {
 	Git          Git
 	// LookupEnv reads the environment of the command being run.
 	LookupEnv func(string) (string, bool)
+	// ConfigDir is the user config directory, which holds the servers approved
+	// for a connected clone.
+	ConfigDir func() (string, error)
+	// BuildVersion is the build a connected clone's server must match. Zero
+	// means version.Get.
+	BuildVersion version.Info
 	// VertexOptions replace how the Vertex check reaches Google; only tests set them.
 	VertexOptions []vertex.Option
 }
@@ -57,6 +64,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 	db := &database{}
 	ready := &readiness{lookupEnv: c.LookupEnv}
 	external := &services{lookupEnv: c.LookupEnv, vertexOptions: c.VertexOptions}
+	connected := &connection{lookupEnv: c.LookupEnv, configDir: c.ConfigDir, build: c.BuildVersion}
 	specs := []Spec{
 		{ID: checkProjectDirectory, Run: func(context.Context) Finding {
 			found, err := c.ProjectDir()
@@ -78,6 +86,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			cfg = loaded
 			ready.dir, ready.cfg = dir, cfg
 			external.cfg = cfg
+			connected.dir, connected.cfg = dir, cfg
 			if cfg.Remote.URL == "" {
 				db.dir, db.cfg, db.opts = dir, cfg, c.StoreOptions(dir, cfg)
 			}
@@ -114,14 +123,26 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			return ok("git has a committer identity")
 		}},
 	}
-	// local is a check that only a checkout with a database of its own has.
-	local := func(id string, run func(context.Context) Finding, needs ...string) Spec {
+	// either is a check that a connected clone makes another way.
+	either := func(id string, own, served func(context.Context) Finding, needs ...string) Spec {
 		return Spec{ID: id, Needs: append([]string{checkProjectConfig}, needs...), Run: func(ctx context.Context) Finding {
 			if cfg.Remote.URL != "" {
-				return skipped("remote.url is set: the server holds the plan")
+				return served(ctx)
 			}
-			return run(ctx)
+			return own(ctx)
 		}}
+	}
+	// local is a check that only a checkout with a database of its own has.
+	local := func(id string, run func(context.Context) Finding, needs ...string) Spec {
+		return either(id, run, func(context.Context) Finding {
+			return skipped("remote.url is set: the server holds the plan")
+		}, needs...)
+	}
+	// hosted is a check that only a connected clone has.
+	hosted := func(id string, run func(context.Context) Finding) Spec {
+		return either(id, func(context.Context) Finding {
+			return skipped("remote.url is not set: the plan is in this checkout's database")
+		}, run)
 	}
 	// configured is a check of both a checkout and a connected clone.
 	configured := func(id string, run func(context.Context) Finding) Spec {
@@ -137,8 +158,8 @@ func (c Checkout) specs() ([]Spec, func() error) {
 		}}
 	}
 	// queued is a check of the queues of the checkout's project.
-	queued := func(id string, check func(delivery, context.Context) Finding) Spec {
-		return local(id, func(ctx context.Context) Finding {
+	queued := func(id string, check func(delivery, context.Context) Finding, served func(context.Context) Finding) Spec {
+		return either(id, func(ctx context.Context) Finding {
 			if !db.projectUsable {
 				return needs(checkDatabaseProject)
 			}
@@ -148,19 +169,31 @@ func (c Checkout) specs() ([]Spec, func() error) {
 				st: db.st, projectID: db.projectID, automatic: cfg.Processor.Auto,
 				deliveriesFix: retry, indexFix: retry, waitFix: fmt.Sprintf("run %q", once),
 			}, ctx)
-		})
+		}, served)
+	}
+	unshown := func(context.Context) Finding {
+		return skipped("remote.url is set: the server holds this queue, which the client cannot read")
 	}
 	return append(specs,
 		local(checkDatabasePath, db.path),
 		local(checkDatabaseSchema, db.schema),
 		local(checkDatabaseProject, db.project),
 		local(checkDatabaseStoreID, db.storeID),
-		local(checkBaseBranch, func(ctx context.Context) Finding {
+		hosted(checkServerAPIKey, connected.apiKey),
+		hosted(checkServer, connected.server),
+		hosted(checkServerRepository, func(ctx context.Context) Finding { return connected.matchRepository(ctx, repo) }),
+		either(checkBaseBranch, func(ctx context.Context) Finding {
 			if !db.projectUsable {
 				return needs(checkDatabaseProject)
 			}
 			return baseBranch(ctx, repo, cfg.Git, db.baseBranch)
+		}, func(ctx context.Context) Finding {
+			if connected.repository == nil {
+				return needs(checkServerRepository)
+			}
+			return baseBranch(ctx, repo, cfg.Git, connected.repository.BaseBranch)
 		}, checkGitRepository),
+		hosted(checkServerUnreported, connected.unreported),
 		configured(checkLoopHarness, ready.harness),
 		configured(checkLoopIntegration, ready.integrationFiles),
 		configured(checkLoopMCP, ready.mcp),
@@ -175,8 +208,8 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			return external.webhooks(ctx, db.st, db.projectID)
 		}),
 		owned(checkServicesEmbeddings, external.embeddings),
-		queued(checkDeliveryDeliveries, delivery.deliveries),
-		queued(checkDeliveryIndex, delivery.index),
-		queued(checkDeliveryEvents, delivery.events),
+		queued(checkDeliveryDeliveries, delivery.deliveries, connected.deliveries),
+		queued(checkDeliveryIndex, delivery.index, unshown),
+		queued(checkDeliveryEvents, delivery.events, unshown),
 	), db.close
 }

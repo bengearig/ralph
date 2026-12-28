@@ -17,8 +17,8 @@ const (
 	checkDeliveryEvents     = "delivery.events"
 )
 
-// More events waiting to be dispatched are not counted.
-const eventLimit = 1000
+// Longer lists of events or deliveries are not counted to their end.
+const listLimit = 1000
 
 // delivery is what the checks of one project's queues read; a server host has
 // one per project. Its checks find warnings at most: queued work holds nothing up.
@@ -88,14 +88,14 @@ func (d delivery) events(ctx context.Context) Finding {
 	waiting := 0
 	// A consumer without a mark starts after the events there are.
 	if found {
-		events, err := d.st.ListEvents(ctx, d.projectID, event.Filter{AfterID: mark, Limit: eventLimit})
+		events, err := d.st.ListEvents(ctx, d.projectID, event.Filter{AfterID: mark, Limit: listLimit})
 		if err != nil {
 			return unreadable(err)
 		}
 		waiting = len(events)
 	}
 	count := strconv.Itoa(waiting)
-	if waiting == eventLimit {
+	if waiting == listLimit {
 		count += " or more"
 	}
 	message := count + " event(s) not dispatched yet"

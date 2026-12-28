@@ -237,7 +237,7 @@ func TestDoctorConnectedServices(t *testing.T) {
 		t.Errorf("services.pr = %+v, want ok", c)
 	}
 	for _, id := range []string{"services.issue-tracker", "services.task-manager", "services.webhooks",
-		"services.embeddings", "delivery.deliveries", "delivery.index", "delivery.events"} {
+		"services.embeddings", "delivery.index", "delivery.events"} {
 		if c := got[id]; c.Status != doctor.Skipped || !strings.Contains(c.Message, "server") {
 			t.Errorf("%s = %+v, want it left to the server", id, c)
 		}

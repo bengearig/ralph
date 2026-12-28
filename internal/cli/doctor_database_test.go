@@ -44,6 +44,13 @@ func doctorExpect(e *planEnv, wants map[string]expected) {
 		}
 		e.t.Errorf("%d paths before, %d after", len(before), len(after))
 	}
+	checkDoctorReport(e.t, report, code, wants)
+}
+
+// checkDoctorReport compares the checks that wants names, and the exit status
+// with the report.
+func checkDoctorReport(t *testing.T, report doctor.Report, code int, wants map[string]expected) {
+	t.Helper()
 	failed, seen := 0, 0
 	for _, c := range report.Checks {
 		if c.Status == doctor.Failure {
@@ -55,22 +62,22 @@ func doctorExpect(e *planEnv, wants map[string]expected) {
 		}
 		seen++
 		if c.Status != w.status {
-			e.t.Errorf("%s = %s %q, want %s", c.ID, c.Status, c.Message, w.status)
+			t.Errorf("%s = %s %q, want %s", c.ID, c.Status, c.Message, w.status)
 		}
 		for _, s := range w.says {
 			if !strings.Contains(c.Message+"\n"+c.Fix, s) {
-				e.t.Errorf("%s = %q, fix %q, want %q", c.ID, c.Message, c.Fix, s)
+				t.Errorf("%s = %q, fix %q, want %q", c.ID, c.Message, c.Fix, s)
 			}
 		}
 		if problem := c.Status == doctor.Warning || c.Status == doctor.Failure; problem == (c.Fix == "") {
-			e.t.Errorf("%s is %s with the fix %q", c.ID, c.Status, c.Fix)
+			t.Errorf("%s is %s with the fix %q", c.ID, c.Status, c.Fix)
 		}
 	}
 	if seen != len(wants) {
-		e.t.Errorf("report lacks a check of %v: %+v", wants, report.Checks)
+		t.Errorf("report lacks a check of %v: %+v", wants, report.Checks)
 	}
 	if code != failed {
-		e.t.Errorf("exit %d, want %d", code, failed)
+		t.Errorf("exit %d, want %d", code, failed)
 	}
 }
 
@@ -233,8 +240,10 @@ func TestDoctorSQLiteDatabase(t *testing.T) {
 				"database.schema":     want(doctorSkipped, "remote.url is set"),
 				"database.project":    want(doctorSkipped, "remote.url is set"),
 				"database.store-id":   want(doctorSkipped, "remote.url is set"),
-				"git.base-branch":     want(doctorSkipped, "remote.url is set"),
-				"delivery.deliveries": want(doctorSkipped, "remote.url is set"),
+				"server.api-key":      want(doctorFailure, "not approved on this machine", "ralph connect"),
+				"server.server":       want(doctorSkipped, "needs server.api-key"),
+				"git.base-branch":     want(doctorSkipped, "needs server.repository"),
+				"delivery.deliveries": want(doctorSkipped, "needs server.server"),
 				"delivery.index":      want(doctorSkipped, "remote.url is set"),
 				"delivery.events":     want(doctorSkipped, "remote.url is set"),
 			},

@@ -159,6 +159,7 @@ func TestDoctorGitThatDoesNotRun(t *testing.T) {
 		checkGitVersion: Failure, checkGitRepository: Skipped, checkGitIdentity: Skipped, checkBaseBranch: Skipped,
 		checkDatabasePath: OK, checkDatabaseSchema: Failure,
 		checkDatabaseProject: Skipped, checkDatabaseStoreID: Skipped,
+		checkServerAPIKey: Skipped, checkServer: Skipped, checkServerRepository: Skipped, checkServerUnreported: Skipped,
 		checkLoopHarness: Failure, checkLoopIntegration: Warning, checkLoopMCP: Skipped, checkLoopGitignore: Warning,
 		checkServicesPR: Skipped, checkServicesIssueTracker: Skipped, checkServicesTaskManager: Skipped,
 		checkServicesWebhooks: Skipped, checkServicesEmbeddings: Skipped,
