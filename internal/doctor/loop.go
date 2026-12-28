@@ -113,12 +113,7 @@ func (r *readiness) integrationFiles(ctx context.Context) Finding {
 	}
 	if len(res.Customized) > 0 {
 		messages = append(messages, "customized: "+changedPaths(res.Customized))
-		fix := fmt.Sprintf("run %q to replace the customized files, or list them in init.ignore", names.Binary+" init --force")
-		configFile := filepath.ToSlash(config.ProjectPath(""))
-		if r.cfg.Remote.URL == "" && !slices.Contains(r.cfg.Init.Ignore, configFile) {
-			fix += fmt.Sprintf(" (--force also resets %s unless init.ignore lists it)", configFile)
-		}
-		fixes = append(fixes, fix)
+		fixes = append(fixes, fmt.Sprintf("run %q to replace the customized files, or list them in init.ignore", names.Binary+" init --force"))
 	}
 	if len(messages) > 0 {
 		return warning(strings.Join(messages, "; "), strings.Join(fixes, "; "))

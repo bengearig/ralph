@@ -148,8 +148,8 @@ ralph only warns that files are out of date, and you run:
 ralph init
 ```
 
-`ralph init` treats your changes the same way. With `--force` it replaces the changed files, and also resets your
-project's `config.yaml` to the default. Add `--dry-run` to see what it would do first.
+`ralph init` treats your changes the same way. With `--force` it replaces the changed files, but keeps your project's
+`config.yaml`. Add `--dry-run` to see what it would do first.
 
 ## Database backups
 

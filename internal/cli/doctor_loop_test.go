@@ -91,17 +91,8 @@ func TestDoctorIntegration(t *testing.T) {
 			mcp:         served,
 		},
 		"customized file": {
-			setup: customize,
-			integration: want(doctorWarning, "customized: "+status, `"ralph init --force"`, "init.ignore",
-				"resets .ralph/config.yaml"),
-			mcp: served,
-		},
-		"customized file and an ignored configuration": {
-			setup: func(t *testing.T, e *planEnv) {
-				ignore(t, e, ".ralph/config.yaml")
-				customize(t, e)
-			},
-			integration: want(doctorWarning, "list them in init.ignore"),
+			setup:       customize,
+			integration: want(doctorWarning, "customized: "+status, `"ralph init --force"`, "init.ignore"),
 			mcp:         served,
 		},
 		"stale and customized": {

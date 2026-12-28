@@ -80,14 +80,14 @@ does not contact a running server.
 
 It checks that the configuration loads; that the database can be used and its
 schema matches this build; that it holds a project and an API key that is neither
-revoked nor expired; and whether server.listen needs serve's
---allow-non-loopback. It checks the configured services: that the environment
-variables named for the issue tracker, the task manager and the webhook secrets
-of every project are set, without showing their values, that Ollama answers and
-has the embedding model, and that Vertex AI credentials give a token, without
-embedding anything. For every project that is not archived it checks what is
-queued: that no delivery or index item has failed and, with server.processor
-false, that no event waits to be dispatched.
+revoked nor expired and belongs to an enabled principal; and whether
+server.listen needs serve's --allow-non-loopback. It checks the configured
+services: that the environment variables named for the issue tracker, the task
+manager and the webhook secrets of every project are set, without showing their
+values, that Ollama answers and has the embedding model, and that Vertex AI
+credentials give a token, without embedding anything. For every project that is
+not archived it checks what is queued: that no delivery or index item has failed
+and, with server.processor false, that no event waits to be dispatched.
 
 Every check is listed with its status (ok, warning, failure or skipped), and
 each problem with how to fix it. A check of one project names it. A check whose

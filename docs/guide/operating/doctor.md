@@ -49,8 +49,9 @@ Give it the `--config`, `RALPH_*` variables, environment and working directory t
 directory and does not contact a running server.
 
 It checks the configuration, the database, that there is a project and a usable API key, the listen address, the
-services, and the background work of every project that is not archived. Webhook secrets are checked for every project.
-A check of one project names it.
+services, and the background work of every project that is not archived. A usable key is neither revoked nor expired and
+belongs to a principal that is not disabled. Webhook secrets are checked for every project. A check of one project names
+it.
 
 ## Read the report
 
@@ -65,9 +66,9 @@ warnings.
 | `skipped` | The check did not run: an earlier one it needs did not pass, or it does not apply here. The message says which. |
 
 Failures include a missing project directory, a configuration that does not load, a git that is too old or has no
-committer identity, a database that cannot be used, a base branch the loop would refuse, a harness or MCP server command
-that cannot be run, an embedding provider that does not answer or lacks the model, and, for a server or a connected
-clone, no usable API key.
+committer identity, a database that cannot be used, a checkout or connected clone whose project is archived, a base
+branch the loop would refuse, a harness or MCP server command that cannot be run, an embedding provider that does not
+answer or lacks the model, and, for a server or a connected clone, no usable API key.
 
 Warnings include stale or customized integration files, missing `.gitignore` lines, an unset variable for a token or
 webhook secret, failed deliveries or index items, and a database that the next command or `ralph serve` will migrate.

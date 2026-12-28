@@ -122,12 +122,80 @@ func TestInitIsIdempotent(t *testing.T) {
 		t.Errorf(".gitignore = %q, want %q", ignore, want)
 	}
 
-	rows = runInitCmd(t, rt, out, "--no-harness", "--force")
-	if !strings.HasSuffix(rows[1], "updated") || !strings.HasPrefix(rows[1], filepath.Join(names.ProjectDir, "config.yaml")) {
-		t.Errorf("config row = %q, want updated", rows[1])
+}
+
+func TestInitForceKeepsConfig(t *testing.T) {
+	t.Parallel()
+	rt, out, _ := testRuntime(t)
+	cfgRel := names.ProjectDir + "/config.yaml"
+	cfgPath := config.ProjectPath(rt.WorkDir)
+	cmdRel := ".claude/commands/" + names.CommandNamespace + "/receive.md"
+	cmdPath := filepath.Join(rt.WorkDir, filepath.FromSlash(cmdRel))
+	const (
+		edited = "# mine\nloop:\n  stall_threshold: 5\n"
+		kept   = "unchanged kept: --force replaces only integration files"
+	)
+	runInitCmd(t, rt, out)
+
+	// The template needs no note.
+	if got := initRows(t, rt, out, "--force")[cfgRel]; got != "unchanged" {
+		t.Errorf("template config row = %q, want unchanged", got)
 	}
-	if body, _ := os.ReadFile(cfgPath); !bytes.Equal(body, config.Template()) {
-		t.Errorf("config = %q, want the template", body)
+
+	writeConfig := func() {
+		t.Helper()
+		for path, body := range map[string]string{cfgPath: edited, cmdPath: "mine\n"} {
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	writeConfig()
+	for _, args := range [][]string{nil, {"--dry-run"}} {
+		if got := initRows(t, rt, out, args...)[cfgRel]; strings.Contains(got, "kept") {
+			t.Errorf("%v: config row = %q, want no note without --force", args, got)
+		}
+	}
+
+	before := listTree(t, rt.WorkDir)
+	rows := initRows(t, rt, out, "--force", "--dry-run")
+	if rows[cfgRel] != "would be "+kept || rows[cmdRel] != "would be updated" {
+		t.Errorf("dry run rows = %v", rows)
+	}
+	if after := listTree(t, rt.WorkDir); !reflect.DeepEqual(before, after) {
+		t.Errorf("tree changed: %q -> %q", before, after)
+	}
+	for path, want := range map[string]string{cfgPath: edited, cmdPath: "mine\n"} {
+		if body, err := os.ReadFile(path); err != nil || string(body) != want {
+			t.Errorf("dry run: %s = %q, %v", path, body, err)
+		}
+	}
+
+	rows = initRows(t, rt, out, "--force")
+	if rows[cfgRel] != kept || rows[cmdRel] != "updated" {
+		t.Errorf("forced rows = %v", rows)
+	}
+	if body, err := os.ReadFile(cfgPath); err != nil || string(body) != edited {
+		t.Errorf("config = %q, %v, want it untouched", body, err)
+	}
+	if body, err := os.ReadFile(cmdPath); err != nil || string(body) == "mine\n" {
+		t.Errorf("command = %q, %v, want it replaced", body, err)
+	}
+
+	if err := os.Remove(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := initRows(t, rt, out, "--force", "--dry-run")[cfgRel]; got != "would be created" {
+		t.Errorf("dry run row for a missing config = %q, want 'would be created'", got)
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Errorf("dry run: err = %v, want no config", err)
+	}
+	if got := initRows(t, rt, out, "--force")[cfgRel]; got != "created" {
+		t.Errorf("row for a missing config = %q, want created", got)
+	}
+	if body, err := os.ReadFile(cfgPath); err != nil || !bytes.Equal(body, config.Template()) {
+		t.Errorf("config = %q, %v, want the template", body, err)
 	}
 }
 

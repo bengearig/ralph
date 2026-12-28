@@ -141,6 +141,19 @@ func TestInitRefusesUnsafeFileSystem(t *testing.T) {
 			write(body)
 			refused("init", "--dry-run")
 			refused("init")
+			refused("init", "--force", "--dry-run")
+			refused("init", "--force")
+
+			allowed := "storage:\n" + tc.setting + "  allow_unsafe_path: true\n"
+			write(tc.setting + "  allow_unsafe_path: true\n")
+			for _, args := range [][]string{{"init", "--force", "--dry-run"}, {"init", "--force"}} {
+				if err := Execute(context.Background(), rt, args); err != nil {
+					t.Errorf("%v: %v", args, err)
+				}
+				if got, err := os.ReadFile(cfgPath); err != nil || string(got) != allowed {
+					t.Errorf("%v: config = %q, %v", args, got, err)
+				}
+			}
 		})
 	}
 }
