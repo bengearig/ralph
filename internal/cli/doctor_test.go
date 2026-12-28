@@ -22,7 +22,8 @@ import (
 
 var doctorChecks = []string{"project.directory", "project.config", "git.version", "git.repository", "git.identity",
 	"git.base-branch", "database.path", "database.schema", "database.project", "database.store-id",
-	"loop.harness", "loop.integration", "loop.mcp", "loop.gitignore"}
+	"loop.harness", "loop.integration", "loop.mcp", "loop.gitignore", "services.pr", "services.issue-tracker",
+	"services.task-manager", "services.webhooks", "services.embeddings"}
 
 // doctorEnv is a runtime whose git sees no configuration but the repository's.
 func doctorEnv(t *testing.T) *planEnv {
@@ -37,7 +38,8 @@ func doctorEnv(t *testing.T) *planEnv {
 	return &planEnv{t: t, rt: rt, out: out, errOut: errOut}
 }
 
-// doctorEnviron has, ahead of the rest of PATH, the programs the loop runs.
+// doctorEnviron has, ahead of the rest of PATH, the programs the loop runs, and
+// turns embeddings off so that no check reaches the network.
 func doctorEnviron(t *testing.T, home string) []string {
 	t.Helper()
 	bin := t.TempDir()
@@ -47,7 +49,7 @@ func doctorEnviron(t *testing.T, home string) []string {
 	environ := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "RALPH_") || strings.HasPrefix(kv, "EMAIL=")
 	})
-	return append(environ, "HOME="+home, "XDG_CONFIG_HOME="+home,
+	return append(environ, config.EnvVar("embeddings.provider")+"=none", "HOME="+home, "XDG_CONFIG_HOME="+home,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
@@ -155,8 +157,13 @@ func TestDoctorHealthyProject(t *testing.T) {
 		var ids []string
 		for _, c := range report.Checks {
 			ids = append(ids, c.ID)
-			if c.Status != doctor.OK || c.Fix != "" || c.Message == "" {
-				t.Errorf("%v: check = %+v, want ok", args, c)
+			status := doctor.OK
+			// Nothing but webhooks is configured among the services.
+			if c.Group == "services" && c.ID != "services.webhooks" {
+				status = doctor.Skipped
+			}
+			if c.Status != status || c.Fix != "" || c.Message == "" {
+				t.Errorf("%v: check = %+v, want %s", args, c, status)
 			}
 		}
 		if code != 0 || report.Failures != 0 || report.Warnings != 0 || !slices.Equal(ids, doctorChecks) {
@@ -194,23 +201,23 @@ func TestDoctorFailures(t *testing.T) {
 	}{
 		"no project directory": {
 			setup: func(t *testing.T, e *planEnv) { initRepo(t, e.rt.WorkDir) },
-			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "no " + names.ProjectDir + " directory found",
 		},
 		"project-dir that does not exist": {
 			setup: healthy,
 			args:  []string{"--project-dir", "absent"},
-			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{failure, skip, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "absent",
 		},
 		"unknown setting": {
 			setup: configured("nope: 1\n"),
-			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  `unknown setting "nope"`,
 		},
 		"invalid values": {
 			setup: configured("log:\n  level: loud\n  format: xml\n"),
-			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "log.format",
 		},
 		"invalid variable": {
@@ -218,18 +225,18 @@ func TestDoctorFailures(t *testing.T) {
 				healthy(t, e)
 				e.rt.Environ = append(e.rt.Environ, "RALPH_LOG__LEVEL=loud")
 			},
-			want: []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
+			want: []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says: "log.level",
 		},
 		"missing extra file": {
 			setup: healthy,
 			args:  []string{"--config", "absent.yaml"},
-			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip},
+			want:  []doctor.Status{ok, failure, ok, ok, ok, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip, skip},
 			says:  "absent.yaml",
 		},
 		"outside git": {
 			setup: func(t *testing.T, e *planEnv) { initProject(t, e.rt) },
-			want:  []doctor.Status{ok, ok, ok, failure, skip, skip, ok, ok, ok, ok, ok, ok, ok, ok},
+			want:  []doctor.Status{ok, ok, ok, failure, skip, skip, ok, ok, ok, ok, ok, ok, ok, ok, skip, skip, skip, ok, skip},
 			says:  "is not in a git work tree",
 		},
 		"no git identity": {
@@ -239,7 +246,7 @@ func TestDoctorFailures(t *testing.T) {
 				publishMain(t, e.rt.WorkDir)
 				initProject(t, e.rt)
 			},
-			want: []doctor.Status{ok, ok, ok, ok, failure, ok, ok, ok, ok, ok, ok, ok, ok, ok},
+			want: []doctor.Status{ok, ok, ok, ok, failure, ok, ok, ok, ok, ok, ok, ok, ok, ok, skip, skip, skip, ok, skip},
 			says: "git cannot tell who commits",
 		},
 	} {
@@ -262,7 +269,9 @@ func TestDoctorFailures(t *testing.T) {
 						t.Errorf("failure = %+v, want a fix and %q", check, c.says)
 					}
 				case doctor.Skipped:
-					if check.Fix != "" || !strings.HasPrefix(check.Message, "needs ") {
+					unconfigured := check.Group == "services" &&
+						(strings.HasSuffix(check.Message, " is not set") || strings.HasSuffix(check.Message, " is none"))
+					if check.Fix != "" || !unconfigured && !strings.HasPrefix(check.Message, "needs ") {
 						t.Errorf("skipped = %+v", check)
 					}
 				}

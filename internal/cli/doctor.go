@@ -29,7 +29,12 @@ database and base branch checks are skipped. It checks that the loop can run:
 that the harness binary and the command of the MCP server in .mcp.json are
 found, that the integration files are current and that .gitignore has ralph's
 lines. Files listed in init.ignore are not reported as stale, customized or
-lacking lines.
+lacking lines. It checks the configured services: that the environment
+variables named for pull requests, the issue tracker, the task manager and
+webhook secrets are set, without showing their values, that Ollama answers and
+has the embedding model, and that Vertex AI credentials give a token, without
+embedding anything. With remote.url set, only the pull request service is
+checked.
 
 Every check is listed with its status (ok, warning, failure or skipped), and
 each problem with how to fix it. A check whose prerequisite failed is skipped.
@@ -63,9 +68,10 @@ func (b *builder) runDoctor(cmd *cobra.Command, _ []string) error {
 			}
 			return loaded.Config, nil
 		},
-		StoreOptions: b.rt.openOptions,
-		Git:          doctor.ExecGit(b.rt.Environ),
-		LookupEnv:    func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) },
+		StoreOptions:  b.rt.openOptions,
+		Git:           doctor.ExecGit(b.rt.Environ),
+		LookupEnv:     func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) },
+		VertexOptions: b.vertexOptions,
 	}
 	report, err := checkout.Run(cmd.Context())
 	if err != nil {

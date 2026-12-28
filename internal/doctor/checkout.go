@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/bengearig/ralph/internal/config"
+	"github.com/bengearig/ralph/internal/embed/vertex"
 	"github.com/bengearig/ralph/internal/git"
 	"github.com/bengearig/ralph/internal/names"
 	"github.com/bengearig/ralph/internal/store"
@@ -32,6 +33,8 @@ type Checkout struct {
 	Git          Git
 	// LookupEnv reads the environment of the command being run.
 	LookupEnv func(string) (string, bool)
+	// VertexOptions replace how the Vertex check reaches Google; only tests set them.
+	VertexOptions []vertex.Option
 }
 
 // Run runs the checks of the checkout.
@@ -53,6 +56,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 	)
 	db := &database{}
 	ready := &readiness{lookupEnv: c.LookupEnv}
+	external := &services{lookupEnv: c.LookupEnv, vertexOptions: c.VertexOptions}
 	specs := []Spec{
 		{ID: checkProjectDirectory, Run: func(context.Context) Finding {
 			found, err := c.ProjectDir()
@@ -73,6 +77,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			}
 			cfg = loaded
 			ready.dir, ready.cfg = dir, cfg
+			external.cfg = cfg
 			if cfg.Remote.URL == "" {
 				db.dir, db.cfg, db.opts = dir, cfg, c.StoreOptions(dir, cfg)
 			}
@@ -118,8 +123,18 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			return run(ctx)
 		}}
 	}
-	loop := func(id string, run func(context.Context) Finding) Spec {
+	// configured is a check of both a checkout and a connected clone.
+	configured := func(id string, run func(context.Context) Finding) Spec {
 		return Spec{ID: id, Needs: []string{checkProjectConfig}, Run: run}
+	}
+	// owned is a service that a connected clone leaves to its server.
+	owned := func(id string, run func(context.Context) Finding) Spec {
+		return Spec{ID: id, Needs: []string{checkProjectConfig}, Run: func(ctx context.Context) Finding {
+			if cfg.Remote.URL != "" {
+				return skipped("remote.url is set: the server uses this service, not the clone")
+			}
+			return run(ctx)
+		}}
 	}
 	return append(specs,
 		local(checkDatabasePath, db.path),
@@ -132,9 +147,19 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			}
 			return baseBranch(ctx, repo, cfg.Git, db.baseBranch)
 		}, checkGitRepository),
-		loop(checkLoopHarness, ready.harness),
-		loop(checkLoopIntegration, ready.integrationFiles),
-		loop(checkLoopMCP, ready.mcp),
-		loop(checkLoopGitignore, ready.gitignore),
+		configured(checkLoopHarness, ready.harness),
+		configured(checkLoopIntegration, ready.integrationFiles),
+		configured(checkLoopMCP, ready.mcp),
+		configured(checkLoopGitignore, ready.gitignore),
+		configured(checkServicesPR, external.pullRequest),
+		owned(checkServicesIssueTracker, external.issueTracker),
+		owned(checkServicesTaskManager, external.taskManager),
+		local(checkServicesWebhooks, func(ctx context.Context) Finding {
+			if !db.projectUsable {
+				return needs(checkDatabaseProject)
+			}
+			return external.webhooks(ctx, db.st, db.projectID)
+		}),
+		owned(checkServicesEmbeddings, external.embeddings),
 	), db.close
 }

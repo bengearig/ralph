@@ -41,7 +41,9 @@ type database struct {
 	st            store.Store
 	closeStore    func() error
 	projectUsable bool
-	baseBranch    string
+	// projectID is zero while the database holds no project.
+	projectID  int64
+	baseBranch string
 }
 
 func (d *database) close() error {
@@ -187,7 +189,7 @@ func (d *database) project(ctx context.Context) Finding {
 		}
 		found = p
 	}
-	d.projectUsable, d.baseBranch = true, found.Repository.BaseBranch
+	d.projectUsable, d.projectID, d.baseBranch = true, found.Project.ID, found.Repository.BaseBranch
 	return ok("project " + found.Project.Slug)
 }
 

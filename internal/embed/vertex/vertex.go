@@ -134,12 +134,9 @@ func (c *Client) embed(ctx context.Context, purpose embed.Purpose, texts []strin
 		err := fmt.Errorf("unknown embedding purpose %d", purpose)
 		return nil, fail(ctx, err.Error(), err)
 	}
-	client, err := c.connect(ctx)
-	if err == nil {
-		err = authorize(ctx, client)
-	}
+	client, err := c.session(ctx)
 	if err != nil {
-		return nil, fail(ctx, credentialsMessage(ctx, err), err)
+		return nil, err
 	}
 	vectors := make([][]float32, len(texts))
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -164,6 +161,29 @@ func (c *Client) embed(ctx context.Context, purpose embed.Purpose, texts []strin
 		return nil, err
 	}
 	return vectors, nil
+}
+
+// CheckCredentials gets a token as Embed does, without embedding anything. Its
+// error holds the cause, so it is for local output only.
+func (c *Client) CheckCredentials(ctx context.Context) error {
+	_, err := c.session(ctx)
+	var f *failure
+	if errors.As(err, &f) {
+		return fmt.Errorf("%w: vertex: %s: %w", embed.ErrUnavailable, f.message, f.cause)
+	}
+	return err
+}
+
+// session returns the SDK client once it can get a token.
+func (c *Client) session(ctx context.Context) (*genai.Client, error) {
+	client, err := c.connect(ctx)
+	if err == nil {
+		err = authorize(ctx, client)
+	}
+	if err != nil {
+		return nil, fail(ctx, credentialsMessage(ctx, err), err)
+	}
+	return client, nil
 }
 
 // authorize gets a token before any request, because a failure to get one

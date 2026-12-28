@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -526,5 +527,37 @@ func TestFromConfig(t *testing.T) {
 	}
 	if got := c.Model(); got != "vertex/gemini-embedding-001 dimensions=768" {
 		t.Errorf("Model = %q", got)
+	}
+}
+
+type brokenToken struct{ err error }
+
+func (b brokenToken) Token(context.Context) (*auth.Token, error) { return nil, b.err }
+
+func TestDoctorCheckCredentials(t *testing.T) {
+	t.Parallel()
+	var requests atomic.Int32
+	count := func(http.ResponseWriter, *http.Request) { requests.Add(1) }
+	if err := client(t, 128, count).CheckCredentials(t.Context()); err != nil {
+		t.Errorf("working credentials: %v", err)
+	}
+
+	for name, c := range map[string]struct {
+		err  error
+		says string
+	}{
+		"refused":     {errors.New("token refused"), msgCredentials},
+		"unreachable": {&url.Error{Op: "Post", URL: "https://token.invalid", Err: errors.New("no route")}, msgUnreachable},
+	} {
+		broken := auth.NewCredentials(&auth.CredentialsOptions{TokenProvider: brokenToken{c.err}})
+		err := client(t, 128, count, WithCredentials(broken)).CheckCredentials(t.Context())
+		if !errors.Is(err, embed.ErrUnavailable) || !errors.Is(err, c.err) ||
+			!strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), c.err.Error()) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+
+	if got := requests.Load(); got != 0 {
+		t.Errorf("requests = %d, want none", got)
 	}
 }

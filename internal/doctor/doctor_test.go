@@ -17,8 +17,9 @@ func found(f Finding) func(context.Context) Finding {
 	return func(context.Context) Finding { return f }
 }
 
+// loadDefault turns embeddings off, so that no check reaches the network.
 func loadDefault(string) (*config.Config, error) {
-	loaded, err := config.Load(config.Sources{})
+	loaded, err := config.Load(config.Sources{Environ: []string{config.EnvVar("embeddings.provider") + "=none"}})
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +160,8 @@ func TestDoctorGitThatDoesNotRun(t *testing.T) {
 		checkDatabasePath: OK, checkDatabaseSchema: Failure,
 		checkDatabaseProject: Skipped, checkDatabaseStoreID: Skipped,
 		checkLoopHarness: Failure, checkLoopIntegration: Warning, checkLoopMCP: Skipped, checkLoopGitignore: Warning,
+		checkServicesPR: Skipped, checkServicesIssueTracker: Skipped, checkServicesTaskManager: Skipped,
+		checkServicesWebhooks: Skipped, checkServicesEmbeddings: Skipped,
 	}
 	got := map[string]Status{}
 	for _, c := range report.Checks {
