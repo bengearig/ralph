@@ -30,11 +30,30 @@ const (
 // Each check that may reach a server has this deadline.
 const networkTimeout = 10 * time.Second
 
+// sqliteAdvice words who creates and migrates a SQLite database.
+type sqliteAdvice struct {
+	// missing and foreign fix a database that is not there or is not ralph's.
+	missing, foreign string
+	// migrator says who migrates an older one, and migrate has it do so.
+	migrator, migrate string
+}
+
+func checkoutAdvice() sqliteAdvice {
+	return sqliteAdvice{
+		missing: fmt.Sprintf("run %q", names.Binary+" init"),
+		foreign: fmt.Sprintf("set storage.path to this project's database, or move the file aside and run %q",
+			names.Binary+" init"),
+		migrator: "the next command",
+		migrate:  fmt.Sprintf("run %q", names.Binary+" status"),
+	}
+}
+
 // database holds what the database checks found, for the checks after them.
 type database struct {
-	dir  string
-	cfg  *config.Config
-	opts storeopen.Options
+	dir    string
+	cfg    *config.Config
+	opts   storeopen.Options
+	advice sqliteAdvice
 
 	pathUsable bool
 	// st is nil until the schema check finds a database it can read.
@@ -87,10 +106,9 @@ func (d *database) sqliteSchema(ctx context.Context) Finding {
 	st, schema, err := sqlite.OpenReadOnly(ctx, path, d.opts.SQLite...)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return failure(fmt.Sprintf("database %s does not exist", path), fmt.Sprintf("run %q", names.Binary+" init"))
+		return failure(fmt.Sprintf("database %s does not exist", path), d.advice.missing)
 	case errors.Is(err, sqlite.ErrNotRalph):
-		return failure(err.Error(), fmt.Sprintf("set storage.path to this project's database, or move the file aside and run %q",
-			names.Binary+" init"))
+		return failure(err.Error(), d.advice.foreign)
 	case err != nil:
 		return failure(err.Error(), "resolve the problem the message names")
 	case schema.Found > schema.Supported:
@@ -98,12 +116,12 @@ func (d *database) sqliteSchema(ctx context.Context) Finding {
 			schema.Found, schema.Supported), upgradeFix())
 	case schema.Found < schema.Supported:
 		// A database without any migration has nothing to back up.
-		migrates := "the next command migrates it"
+		migrates := d.advice.migrator + " migrates it"
 		if schema.Found > 0 {
 			migrates += " after writing a backup"
 		}
 		return warning(fmt.Sprintf("database schema version %d is behind this build (%d); %s", schema.Found, schema.Supported, migrates),
-			fmt.Sprintf("run %q", names.Binary+" status"))
+			d.advice.migrate)
 	}
 	d.st, d.closeStore = st, st.Close
 	return ok(fmt.Sprintf("schema version %d is current", schema.Found))

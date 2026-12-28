@@ -61,7 +61,7 @@ func (c Checkout) specs() ([]Spec, func() error) {
 		gitRuns bool
 		repo    git.Repo
 	)
-	db := &database{}
+	db := &database{advice: checkoutAdvice()}
 	ready := &readiness{lookupEnv: c.LookupEnv}
 	external := &services{lookupEnv: c.LookupEnv, vertexOptions: c.VertexOptions}
 	connected := &connection{lookupEnv: c.LookupEnv, configDir: c.ConfigDir, build: c.BuildVersion}

@@ -27,8 +27,7 @@ func (b *builder) openServerDatabase(ctx context.Context, cfg *config.Config) (i
 	// The default path of a project's database is not a server's.
 	if cfg.Storage.Driver == config.StorageDriverSQLite {
 		if cfg.Storage.Path == "" {
-			return nil, none, errors.New("no database path: set storage.path in the user config file or a --config file, or set " +
-				config.EnvVar("storage.path"))
+			return nil, none, storeopen.ErrNoServerPath
 		}
 		path, err := filepath.Abs(config.StoragePath(b.rt.WorkDir, cfg))
 		if err != nil {
@@ -42,8 +41,7 @@ func (b *builder) openServerDatabase(ctx context.Context, cfg *config.Config) (i
 	}
 	st, ok := opened.(identity.Store)
 	if !ok {
-		err := fmt.Errorf("the %s store holds no principals or API keys, which a server needs", cfg.Storage.Driver)
-		return nil, none, errors.Join(err, opened.Close())
+		return nil, none, errors.Join(storeopen.NoIdentities(cfg.Storage.Driver), opened.Close())
 	}
 	return st, database, nil
 }
@@ -99,16 +97,18 @@ func (b *builder) serverCommand() *cobra.Command {
 		Use:   "server",
 		Short: "Administer a server's database",
 		Long: `Administers the principals, API keys, grants, projects and search index in the
-database that "` + names.Binary + ` serve" serves, by opening it directly. It works while the
-server is running, and a change applies to the next request.
+database that "` + names.Binary + ` serve" serves, by opening it directly, and checks what serve
+would use. It works while the server is running, and a change applies to the
+next request.
 
 The database is chosen as "` + names.Binary + ` serve" chooses it, by storage.driver and the
 settings that go with it, in the user config file, a --config file or the
 environment. No project config file is read, and --project-dir has no effect.
 With sqlite, the default, it is the file at storage.path, which has no default
-and is created or migrated as needed. With postgres the connection URL is read
-from the environment variable that storage.postgres.url_env names, and the
-database must already have been migrated with "` + names.Binary + ` db migrate".
+and is created or migrated as needed by every command but doctor, which changes
+nothing. With postgres the connection URL is read from the environment variable
+that storage.postgres.url_env names, and the database must already have been
+migrated with "` + names.Binary + ` db migrate".
 
 Anyone who can open the database can use these commands. They are not held to
 the API's rule that a usable administrator key must remain, so they are how to
@@ -117,7 +117,7 @@ recover access.`,
 			"  " + config.EnvVar("storage.path") + "=/var/lib/" + names.Binary + "/server.db " + names.Binary + " server project list",
 	}
 	cmd.AddCommand(b.serverPrincipalCommand(), b.serverKeyCommand(), b.serverGrantCommand(), b.serverProjectCommand(),
-		b.serverReindexCommand())
+		b.serverReindexCommand(), b.serverDoctorCommand())
 	return cmd
 }
 

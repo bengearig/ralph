@@ -334,15 +334,22 @@ func TestDoctorBaseBranch(t *testing.T) {
 func TestDoctorUnusablePostgres(t *testing.T) {
 	t.Parallel()
 	const password = "hunter2secret"
-	// A port nothing listens on.
+	// Held open, so that no parallel test is given the port between two runs.
 	l, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
 	url := "postgres://ralph:" + password + "@" + l.Addr().String() + "/plan?sslmode=disable"
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
 	for name, c := range map[string]struct {
 		environ      []string
 		path, schema expected

@@ -14,6 +14,16 @@ import (
 	"github.com/bengearig/ralph/internal/store/sqlite"
 )
 
+// ErrNoServerPath refuses a server's SQLite database without a path: the
+// default is a project's.
+var ErrNoServerPath = errors.New("no database path: set storage.path in the user config file or a --config file, or set " +
+	config.EnvVar("storage.path"))
+
+// NoIdentities refuses a server a store that holds no identities.
+func NoIdentities(driver string) error {
+	return fmt.Errorf("the %s store holds no principals or API keys, which a server needs", driver)
+}
+
 // Options says which store to open and how.
 type Options struct {
 	Config *config.Config

@@ -10,6 +10,8 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/doctor"
 	"github.com/bengearig/ralph/internal/errs"
+	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/storeopen"
 )
 
 // exitCheckFailed is the status of a run with a failed check: it needs a person.
@@ -88,6 +90,73 @@ func (b *builder) runDoctor(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	return b.reportDoctor(report, asJSON)
+}
+
+func (b *builder) serverDoctorCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "doctor",
+		Short: "Check what serve would use and say how to fix what is wrong",
+		Long: `Checks what "` + names.Binary + ` serve" would use, with the settings it would load: the user
+config file, --config, ` + config.EnvPrefix + `* variables and flags. Run it where serve runs, with
+serve's environment and working directory. It needs no project directory and
+does not contact a running server.
+
+It checks that the configuration loads; that the database can be used and its
+schema matches this build; that it holds a project and an API key that is neither
+revoked nor expired; and whether server.listen needs serve's
+--allow-non-loopback. It checks the configured services: that the environment
+variables named for the issue tracker, the task manager and the webhook secrets
+of every project are set, without showing their values, that Ollama answers and
+has the embedding model, and that Vertex AI credentials give a token, without
+embedding anything. For every project that is not archived it checks what is
+queued: that no delivery or index item has failed and, with server.processor
+false, that no event waits to be dispatched.
+
+Every check is listed with its status (ok, warning, failure or skipped), and
+each problem with how to fix it. A check of one project names it. A check whose
+prerequisite failed is skipped. It changes nothing: it neither creates nor
+migrates the database.
+
+Exit status:
+  0  no check failed; warnings alone do not fail
+  1  the checks could not be run or the report could not be written
+  3  a check failed`,
+		Example: "  " + names.Binary + " server doctor --config /etc/" + names.Binary + "/server.yaml",
+		Args:    cobra.NoArgs,
+		RunE:    b.runServerDoctor,
+	}
+}
+
+func (b *builder) runServerDoctor(cmd *cobra.Command, _ []string) error {
+	flags := cmd.Flags()
+	asJSON, err := flags.GetBool("json")
+	if err != nil {
+		return err
+	}
+	server := doctor.Server{
+		LoadConfig: func() (*config.Config, error) {
+			loaded, err := loadLayers(b.rt, "", flags)
+			if err != nil {
+				return nil, err
+			}
+			return loaded.Config, nil
+		},
+		StoreOptions:  func(cfg *config.Config) storeopen.Options { return b.rt.openOptions(b.rt.WorkDir, cfg) },
+		LookupEnv:     func(name string) (string, bool) { return lookupEnviron(b.rt.Environ, name) },
+		Now:           b.clock,
+		VertexOptions: b.vertexOptions,
+	}
+	report, err := server.Run(cmd.Context())
+	if err != nil {
+		return err
+	}
+	return b.reportDoctor(report, asJSON)
+}
+
+// reportDoctor writes the report and turns a failed check into its exit status.
+func (b *builder) reportDoctor(report doctor.Report, asJSON bool) error {
+	var err error
 	if asJSON {
 		err = writeJSON(b.rt.Out, report)
 	} else {
@@ -108,7 +177,11 @@ func writeDoctorReport(w io.Writer, report doctor.Report) error {
 	var rows [][]string
 	for _, c := range report.Checks {
 		lines := cellLines(c.Message)
-		rows = append(rows, []string{string(c.Status), c.ID, lines[0]})
+		id := c.ID
+		if c.Project != "" {
+			id += " (" + c.Project + ")"
+		}
+		rows = append(rows, []string{string(c.Status), id, lines[0]})
 		lines = lines[1:]
 		if c.Fix != "" {
 			lines = append(lines, cellLines("fix: "+c.Fix)...)
