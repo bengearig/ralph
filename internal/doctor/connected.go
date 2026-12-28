@@ -92,6 +92,12 @@ func (c *connection) server(ctx context.Context) Finding {
 		return failure(err.Error(), "do what the message says")
 	}
 	c.client, c.project = client, project
+	if project.ArchivedAt != "" {
+		unarchive := " project unarchive " + project.Slug
+		return failure(fmt.Sprintf("project %s on the server at %s is archived", project.Slug, c.cfg.Remote.URL),
+			fmt.Sprintf("have an admin run %q, or %q on the server",
+				names.Binary+" remote"+unarchive, names.Binary+" server"+unarchive))
+	}
 	return ok(fmt.Sprintf("%s serves project %s", c.cfg.Remote.URL, project.Slug))
 }
 

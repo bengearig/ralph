@@ -206,6 +206,19 @@ func TestDoctorConnectedFailures(t *testing.T) {
 			setup: env("RALPH_API_KEY=nope"),
 			want:  unanswered("the server refused the API key"),
 		},
+		"archived project": {
+			setup: func(_ *testing.T, c *doctorClone) {
+				c.server.mustRun("project", "archive", "alpha")
+			},
+			want: map[string]expected{
+				"server.server": want(doctorFailure, "project alpha on the server at http://127.0.0.1:", " is archived",
+					`"ralph remote project unarchive alpha"`, `"ralph server project unarchive alpha" on the server`),
+				"server.repository":   want(doctorOK, "repository widget matches git remote origin"),
+				"git.base-branch":     want(doctorOK, "level with origin/main"),
+				"delivery.deliveries": want(doctorOK, "no failed webhook deliveries"),
+				"server.unreported":   want(doctorOK),
+			},
+		},
 		"unknown project": {
 			setup: env("RALPH_REMOTE__PROJECT=beta"),
 			want:  unanswered("check remote.project"),

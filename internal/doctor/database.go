@@ -13,6 +13,7 @@ import (
 	"github.com/bengearig/ralph/internal/config"
 	"github.com/bengearig/ralph/internal/fscheck"
 	"github.com/bengearig/ralph/internal/names"
+	"github.com/bengearig/ralph/internal/service"
 	"github.com/bengearig/ralph/internal/store"
 	"github.com/bengearig/ralph/internal/store/postgres"
 	"github.com/bengearig/ralph/internal/store/sqlite"
@@ -208,6 +209,11 @@ func (d *database) project(ctx context.Context) Finding {
 		found = p
 	}
 	d.projectUsable, d.projectID, d.baseBranch = true, found.Project.ID, found.Repository.BaseBranch
+	// The checks that read the project still apply to an archived one.
+	if err := service.ProjectWritable(found.Project); err != nil {
+		return failure(err.Error(), fmt.Sprintf("have an admin run %q",
+			names.Binary+" server project unarchive "+found.Project.Slug))
+	}
 	return ok("project " + found.Project.Slug)
 }
 

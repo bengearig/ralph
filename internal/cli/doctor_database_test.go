@@ -272,6 +272,44 @@ func TestDoctorSQLiteDatabase(t *testing.T) {
 	}
 }
 
+func TestDoctorArchivedProject(t *testing.T) {
+	t.Parallel()
+	e, _ := doctorProject(t)
+	e.mustRun("status")
+	active, _ := doctorRun(e)
+	slug := e.administerLocal("archive")
+
+	fix := `have an admin run "ralph server project unarchive ` + slug + `"`
+	doctorExpect(e, map[string]expected{
+		"database.project":    want(doctorFailure, `project "`+slug+`" is archived`, fix),
+		"database.store-id":   want(doctorOK, "last used"),
+		"git.base-branch":     want(doctorOK, "level with origin/main"),
+		"services.webhooks":   want(doctorOK),
+		"delivery.deliveries": want(doctorOK),
+		"delivery.index":      want(doctorOK),
+		"delivery.events":     want(doctorOK),
+	})
+	archived, code := doctorRun(e)
+	if code != exitCheckFailed || archived.Failures != 1 || archived.Warnings != active.Warnings {
+		t.Errorf("exit %d, %d failure(s), %d warning(s): %+v", code, archived.Failures, archived.Warnings, archived.Checks)
+	}
+	status := func(r doctor.Report) map[string]doctor.Status {
+		m := map[string]doctor.Status{}
+		for _, c := range r.Checks {
+			if c.ID != "database.project" {
+				m[c.ID] = c.Status
+			}
+		}
+		return m
+	}
+	if before, after := status(active), status(archived); !maps.Equal(before, after) {
+		t.Errorf("other checks: %v, want %v", after, before)
+	}
+
+	e.administerLocal("unarchive")
+	doctorExpect(e, map[string]expected{"database.project": want(doctorOK, "project "+slug)})
+}
+
 func TestDoctorStoreRecordWithoutIdentifier(t *testing.T) {
 	t.Parallel()
 	e, db := doctorProject(t)
