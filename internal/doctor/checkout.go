@@ -136,6 +136,20 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			return run(ctx)
 		}}
 	}
+	// queued is a check of the queues of the checkout's project.
+	queued := func(id string, check func(delivery, context.Context) Finding) Spec {
+		return local(id, func(ctx context.Context) Finding {
+			if !db.projectUsable {
+				return needs(checkDatabaseProject)
+			}
+			once := names.Binary + " process --once"
+			retry := fmt.Sprintf("run %q", once+" --retry-now")
+			return check(delivery{
+				st: db.st, projectID: db.projectID, automatic: cfg.Processor.Auto,
+				deliveriesFix: retry, indexFix: retry, waitFix: fmt.Sprintf("run %q", once),
+			}, ctx)
+		})
+	}
 	return append(specs,
 		local(checkDatabasePath, db.path),
 		local(checkDatabaseSchema, db.schema),
@@ -161,5 +175,8 @@ func (c Checkout) specs() ([]Spec, func() error) {
 			return external.webhooks(ctx, db.st, db.projectID)
 		}),
 		owned(checkServicesEmbeddings, external.embeddings),
+		queued(checkDeliveryDeliveries, delivery.deliveries),
+		queued(checkDeliveryIndex, delivery.index),
+		queued(checkDeliveryEvents, delivery.events),
 	), db.close
 }

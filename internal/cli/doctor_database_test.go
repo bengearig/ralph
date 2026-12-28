@@ -115,11 +115,14 @@ func TestDoctorSQLiteDatabase(t *testing.T) {
 	t.Parallel()
 	skippedAfter := func(check expected) map[string]expected {
 		return map[string]expected{
-			"database.path":     want(doctorOK),
-			"database.schema":   check,
-			"database.project":  want(doctorSkipped, "needs database.schema"),
-			"database.store-id": want(doctorSkipped, "needs database.schema"),
-			"git.base-branch":   want(doctorSkipped, "needs database.project"),
+			"database.path":       want(doctorOK),
+			"database.schema":     check,
+			"database.project":    want(doctorSkipped, "needs database.schema"),
+			"database.store-id":   want(doctorSkipped, "needs database.schema"),
+			"git.base-branch":     want(doctorSkipped, "needs database.project"),
+			"delivery.deliveries": want(doctorSkipped, "needs database.project"),
+			"delivery.index":      want(doctorSkipped, "needs database.project"),
+			"delivery.events":     want(doctorSkipped, "needs database.project"),
 		}
 	}
 	for name, c := range map[string]struct {
@@ -226,11 +229,14 @@ func TestDoctorSQLiteDatabase(t *testing.T) {
 				setConfig(t, e, "remote:\n  url: http://127.0.0.1:1\n  project: plan\n")
 			},
 			want: map[string]expected{
-				"database.path":     want(doctorSkipped, "remote.url is set"),
-				"database.schema":   want(doctorSkipped, "remote.url is set"),
-				"database.project":  want(doctorSkipped, "remote.url is set"),
-				"database.store-id": want(doctorSkipped, "remote.url is set"),
-				"git.base-branch":   want(doctorSkipped, "remote.url is set"),
+				"database.path":       want(doctorSkipped, "remote.url is set"),
+				"database.schema":     want(doctorSkipped, "remote.url is set"),
+				"database.project":    want(doctorSkipped, "remote.url is set"),
+				"database.store-id":   want(doctorSkipped, "remote.url is set"),
+				"git.base-branch":     want(doctorSkipped, "remote.url is set"),
+				"delivery.deliveries": want(doctorSkipped, "remote.url is set"),
+				"delivery.index":      want(doctorSkipped, "remote.url is set"),
+				"delivery.events":     want(doctorSkipped, "remote.url is set"),
 			},
 		},
 	} {

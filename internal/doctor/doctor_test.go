@@ -162,6 +162,7 @@ func TestDoctorGitThatDoesNotRun(t *testing.T) {
 		checkLoopHarness: Failure, checkLoopIntegration: Warning, checkLoopMCP: Skipped, checkLoopGitignore: Warning,
 		checkServicesPR: Skipped, checkServicesIssueTracker: Skipped, checkServicesTaskManager: Skipped,
 		checkServicesWebhooks: Skipped, checkServicesEmbeddings: Skipped,
+		checkDeliveryDeliveries: Skipped, checkDeliveryIndex: Skipped, checkDeliveryEvents: Skipped,
 	}
 	got := map[string]Status{}
 	for _, c := range report.Checks {

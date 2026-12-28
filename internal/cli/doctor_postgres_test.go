@@ -38,11 +38,14 @@ func TestDoctorPostgres(t *testing.T) {
 	}
 	unusable := func(schema expected) map[string]expected {
 		return map[string]expected{
-			"database.path":     want(doctorOK),
-			"database.schema":   schema,
-			"database.project":  want(doctorSkipped, "needs database.schema"),
-			"database.store-id": want(doctorSkipped, "needs database.schema"),
-			"git.base-branch":   want(doctorSkipped, "needs database.project"),
+			"database.path":       want(doctorOK),
+			"database.schema":     schema,
+			"database.project":    want(doctorSkipped, "needs database.schema"),
+			"database.store-id":   want(doctorSkipped, "needs database.schema"),
+			"git.base-branch":     want(doctorSkipped, "needs database.project"),
+			"delivery.deliveries": want(doctorSkipped, "needs database.project"),
+			"delivery.index":      want(doctorSkipped, "needs database.project"),
+			"delivery.events":     want(doctorSkipped, "needs database.project"),
 		}
 	}
 
@@ -56,6 +59,10 @@ func TestDoctorPostgres(t *testing.T) {
 		"database.project":  want(doctorOK, "project alpha"),
 		"database.store-id": want(doctorOK, "last used"),
 		"git.base-branch":   want(doctorOK, "level with origin/main"),
+
+		"delivery.deliveries": want(doctorOK, "0 queued"),
+		"delivery.index":      want(doctorOK, "0 queued"),
+		"delivery.events":     want(doctorOK, "0 event(s)"),
 	})
 
 	dimensions := config.EnvVar("storage.postgres.vector_dimensions") + "="
