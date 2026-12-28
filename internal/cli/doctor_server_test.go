@@ -260,6 +260,29 @@ func TestDoctorServerKeys(t *testing.T) {
 	keys(want(doctorFailure, fix))
 }
 
+func TestDoctorServerKeysOfDisabledPrincipals(t *testing.T) {
+	t.Parallel()
+	e := doctorServerEnv(t)
+	// The helper holds a failed check to exit code 3.
+	keys := func(w expected) {
+		t.Helper()
+		doctorExpectServer(e, map[string]expected{"server.api-keys": w})
+	}
+	e.mustRun("principal", "add", "alice")
+	e.createKey("alice")
+	e.mustRun("principal", "disable", "alice")
+	keys(want(doctorFailure, "belongs to an enabled principal", "ralph server key create <principal>",
+		"ralph server principal add <name>", "ralph server principal enable <name>"))
+
+	e.mustRun("principal", "enable", "alice")
+	keys(want(doctorOK, "1 usable API key"))
+
+	e.mustRun("principal", "add", "bob")
+	e.createKey("bob")
+	e.mustRun("principal", "disable", "alice")
+	keys(want(doctorOK, "1 usable API key"))
+}
+
 func TestDoctorServerWithoutProjects(t *testing.T) {
 	t.Parallel()
 	e := doctorHost(t)

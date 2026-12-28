@@ -180,7 +180,7 @@ func (d *database) served(ctx context.Context) Finding {
 	return f
 }
 
-// apiKeys requires a key that is neither revoked nor expired.
+// apiKeys requires a key the server would accept from some request.
 func (s Server) apiKeys(ctx context.Context, st store.Store) Finding {
 	identities, has := st.(store.IdentityStore)
 	if !has {
@@ -188,9 +188,18 @@ func (s Server) apiKeys(ctx context.Context, st store.Store) Finding {
 	}
 	ctx, cancel := context.WithTimeout(ctx, networkTimeout)
 	defer cancel()
+	unlisted := func(err error) Finding { return failure(err.Error(), "resolve the problem the message names") }
 	keys, err := identities.ListAPIKeys(ctx, 0)
 	if err != nil {
-		return failure(err.Error(), "resolve the problem the message names")
+		return unlisted(err)
+	}
+	principals, err := identities.ListPrincipals(ctx)
+	if err != nil {
+		return unlisted(err)
+	}
+	enabled := map[int64]bool{}
+	for _, p := range principals {
+		enabled[p.ID] = p.DisabledAt == nil
 	}
 	now := time.Now
 	if s.Now != nil {
@@ -198,15 +207,17 @@ func (s Server) apiKeys(ctx context.Context, st store.Store) Finding {
 	}
 	at, usable := now(), 0
 	for _, k := range keys {
-		if k.Usable(at) {
+		if k.Usable(at) && enabled[k.PrincipalID] {
 			usable++
 		}
 	}
 	if usable == 0 {
-		return failure("no API key is usable: there is none that is neither revoked nor expired",
-			fmt.Sprintf("run %q, after %q if there is no principal yet",
+		return failure("no API key is usable: there is none that is neither revoked nor expired "+
+			"and belongs to an enabled principal",
+			fmt.Sprintf("run %q, after %q if there is no principal yet; %q enables a disabled principal again",
 				names.Binary+" server key create <principal> --name <name>",
-				names.Binary+" server principal add <name> --admin"))
+				names.Binary+" server principal add <name> --admin",
+				names.Binary+" server principal enable <name>"))
 	}
 	return ok(fmt.Sprintf("%d usable API key(s)", usable))
 }

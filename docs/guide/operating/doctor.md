@@ -49,8 +49,9 @@ Give it the `--config`, `RALPH_*` variables, environment and working directory t
 directory and does not contact a running server.
 
 It checks the configuration, the database, that there is a project and a usable API key, the listen address, the
-services, and the background work of every project that is not archived. Webhook secrets are checked for every project.
-A check of one project names it.
+services, and the background work of every project that is not archived. A usable key is neither revoked nor expired and
+belongs to a principal that is not disabled. Webhook secrets are checked for every project. A check of one project names
+it.
 
 ## Read the report
 
